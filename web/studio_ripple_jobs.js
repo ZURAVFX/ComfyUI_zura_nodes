@@ -24,18 +24,23 @@ export function installRippleJobs(ui){
   const listen=(name,callback)=>{ui.api.addEventListener?.(name,callback);listeners.push([name,callback]);};
   const clear=()=>{ui.clearProgress();ui.render();};
 
-  async function checkModels(engine=ui.state.engine){
+  async function checkModels(engine=ui.state.engine,config=ui.config()){
+    const isCurrent=()=>{
+      if(disposed||ui.state.engine!==engine)return false;
+      const current=ui.config();
+      return current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction;
+    };
     if(!modelRequest){
       modelRequest=ui.fetch('/object_info').finally(()=>{modelRequest=null;});
     }
     try{
       const info=await modelRequest;if(disposed)return null;
       ui.modelInfo=info;
-      const availability=rippleStudioAvailability(info,engine);
-      if(ui.state.engine===engine){ui.availability=availability;ui.setAvailability?.(availability);ui.render();}
+      const availability=rippleStudioAvailability(info,engine,config);
+      if(isCurrent()){ui.availability=availability;ui.setAvailability?.(availability);ui.render();}
       return availability;
     }catch(error){
-      if(!disposed&&ui.state.engine===engine){ui.availability=null;ui.setAvailability?.(null);ui.message('Could not check installed models. Check the ComfyUI connection and try again.');ui.render();}
+      if(isCurrent()){ui.availability=null;ui.setAvailability?.(null);ui.message('Could not check installed models. Check the ComfyUI connection and try again.');ui.render();}
       return null;
     }
   }
@@ -106,10 +111,10 @@ export function installRippleJobs(ui){
     const invalid=rippleStudioValidation(config);if(invalid)throw Error(invalid);
     ui.submitting=true;ui.message('');ui.setProgress({title:'Checking models',detail:'Preparing your Ripple run'});ui.render();
     try{
-      const availability=await checkModels(config.engine);
+      const availability=await checkModels(config.engine,config);
       if(disposed)return;
-      if(!availability)throw Error('Could not check the models needed for Ripple.');
-      if(!availability.ready){ui.openModelSetup?.(config.engine,availability);throw Error('Install the models and extensions needed for this Ripple mode.');}
+      if(!availability)throw Error('Could not check the video models.');
+      if(!availability.ready){ui.openModelSetup?.(config.engine,availability);throw Error(config.plateH3Fill?'Install the models needed for MiniMax H3 masked edits.':'Install the models and extensions needed for this Ripple mode.');}
       const graph=buildRippleStudioGraph(config,ui.modelInfo);
       const submission=submitOwnedGraph(ui,graph,config,'auto',{zura_ripple:true});
       const pending=ui.pendingSubmission;

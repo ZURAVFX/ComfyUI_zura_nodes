@@ -103,5 +103,22 @@ class ZuraRippleH3Guide:
         return context, torch.cat(edited), working_count
 
 
-NODE_CLASS_MAPPINGS = {'ZuraRippleH3Guide': ZuraRippleH3Guide}
-NODE_DISPLAY_NAME_MAPPINGS = {'ZuraRippleH3Guide': 'Ripple · Preserve Source Timing'}
+class ZuraH3AdditionReference:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {'required': {'anchors': ('ZURA_ANCHORS',)}}
+
+    RETURN_TYPES = ('IMAGE',)
+    FUNCTION = 'image'
+    CATEGORY = 'Zura/Ripple'
+
+    def image(self, anchors):
+        if len(anchors) != 1:
+            raise ValueError('Choose one edited frame for the addition.')
+        return (anchors[0][1],)
+
+
+NODE_CLASS_MAPPINGS = {'ZuraRippleH3Guide': ZuraRippleH3Guide,
+                       'ZuraH3AdditionReference': ZuraH3AdditionReference}
+NODE_DISPLAY_NAME_MAPPINGS = {'ZuraRippleH3Guide': 'Ripple · Preserve Source Timing',
+                              'ZuraH3AdditionReference': 'H3 Addition Reference'}

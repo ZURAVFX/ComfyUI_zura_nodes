@@ -96,7 +96,7 @@ function activeTarget(owner){
         return {workspace:editor,kind,title:label+' · '+(kind==='mask'?'Mask':'Clean frame'),id:editor.toolJob?.id,
           draft:()=>{if(!editor.graphViewDraft)throw Error('Make a selection and start the mask or clean-frame step to inspect its graph.');return editor.graphViewDraft();}};
       }
-      if(owner.mode==='paintout'&&owner.plate?.propagation()){
+      if(owner.mode==='paintout'&&owner.plate?.usesVideoRunner()){
         const plate=owner.plate,runner=plate.runner;
         return {workspace:runner||w,kind:'ripple',title:label+' · Video',id:runner?.job?.id,draft:async()=>{
           const active=plate.ensureRunner();

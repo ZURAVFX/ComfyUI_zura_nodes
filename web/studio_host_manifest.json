@@ -2,7 +2,7 @@
   "hostSchema": 1,
   "uiVersion": "1.3.84",
   "backendVersion": "1.3.84",
-  "sourceSha256": "7b2f18deccfcdc93c6040e22a39adb1b1a974932af06f41efdb4e5bb111119ea",
+  "sourceSha256": "2480ac2ff0e258bfc0474d8ad31ecd2fdb9cf46d45c5881fc6c3b7778a7e902c",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
@@ -189,6 +189,7 @@
     "studio_panorama_controls.js",
     "studio_panorama_editor.js",
     "studio_plate.js",
+    "studio_plate_h3.js",
     "studio_plate_inline.css",
     "studio_plate_inline.js",
     "studio_plate_prompts.js",

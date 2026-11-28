@@ -93,4 +93,39 @@ assert.equal(rippleStudioValidation({...ltx,anchors:[{frame:11,file:'late.png'}]
 assert.match(rippleStudioValidation({...ltx,anchors:[...ltx.anchors,{frame:15,file:'another.png'}]}),/one visual reference/);
 assert.match(rippleStudioValidation({...selectedReference,anchors:[{frame:10,file:'outside.png'}]}),/inside the selected clip/);
 assert.match(rippleStudioValidation({...c,anchors:Array.from({length:17},(_,i)=>({frame:10+i,file:`${i}.png`}))}),/up to 16/);
+
+const masked={...c,plateH3Fill:true,anchors:[],maskProject:'project-mask',maskRevision:3,prompt:'Remove the cable'};
+for(const action of ['paint','remove','replace']){
+  const edit={...masked,plateAction:action,plateH3Reference:'reference.png',plateH3ReferenceFrame:10};
+  const graph=buildRippleStudioGraph(edit,info);
+  assert.equal(graph.source.class_type,'ZuraPaintoutEditorCrop');
+  assert.deepEqual(graph.mask.inputs,{project:'project-mask',revision:3});
+  assert.deepEqual(graph.inpaint.inputs.mask,['source',1]);
+  assert.deepEqual(graph.inpaint.inputs.source_video,['source',0]);
+  assert.deepEqual(graph.guider.inputs.model,['inpaint',0]);
+  assert.deepEqual(graph.save.inputs.plate,['source',2]);
+  assert.equal(graph.save.inputs.preserve_source_sdr,true);
+  if(action==='paint'){
+    assert.equal(graph.anchor.class_type,'MiniMaxH3AddGuide');
+    assert.deepEqual(graph.guider.inputs.conditioning,['anchor',0]);
+    assert.equal(graph.anchor.inputs.frame_idx,0);
+    assert.equal(graph.save.inputs.preserve_add_surrounds,true);
+    assert.equal(graph.source.inputs.framing_mode,'Smart crop (experimental)');
+    assert.deepEqual(graph.conditioning.inputs.width,['source',3]);
+    assert.deepEqual(graph.anchor.inputs.image,['reference',0]);
+  }else assert.equal(JSON.parse(graph.anchors.inputs.anchors)[0].frame,10);
+}
+const native=buildRippleStudioGraph({...masked,plateAction:'remove'},info);
+assert.equal(native.conditioning.class_type,'MiniMaxH3ReferenceToVideo');
+assert.deepEqual(native.inpaint.inputs.mask,['source',1]);
+assert.equal(native.save.inputs.preserve_source_sdr,true);
+assert.match(rippleStudioValidation({...masked,plateAction:'paint'}),/edited reference frame/);
+assert.match(rippleStudioValidation({...masked,plateAction:'paint',plateH3Reference:'cropped.jpg'}),/original footage dimensions/);
+assert.match(rippleStudioValidation({...masked,maskCoverage:[10,11]}),/through the selected clip/);
+assert.equal(g.save.inputs.preserve_source_sdr,undefined);
+const locked=buildRippleStudioGraph({...masked,plateAction:'paint',plateH3LockSurface:true,plateH3Reference:'aligned.png',plateH3ReferenceFrame:23},info);
+assert.equal(locked.save.inputs.addition_surface_frame,23);
+assert.equal(locked.anchor.inputs.frame_idx,13);
+assert.equal(native.save.inputs.addition_surface_frame,undefined);
+
 console.log('Ripple Studio recipes preserve source timing and extent, support ordered H3 anchors, and map one LTX visual reference without changing its saved identity.');

@@ -1,4 +1,5 @@
 import {applyAvailableAttention} from './studio_attention.js';
+import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availability, plateH3Validation} from './studio_plate_h3.js';
 // Dedicated Ripple workspace recipes. Keep the artist's source timeline intact;
 // model padding and full-resolution delivery happen inside the native nodes.
 import {buildRippleGraph, rippleAvailability, rippleValidation} from './paintout_studio/ripple_recipes.js';
@@ -27,7 +28,13 @@ export function rippleStudioProcessingSize(sourceWidth,sourceHeight,scale=1,engi
   return {width:Math.max(64,Math.ceil(Number(sourceWidth)*Number(scale)/step)*step),height:Math.max(64,Math.ceil(Number(sourceHeight)*Number(scale)/step)*step)};
 }
 
-export function rippleStudioAvailability(info={},engine='h3'){
+function maskedTimedGuide(c,info){
+  const frame=c.plateH3ReferenceFrame;
+  return c.plateAction!=='paint'&&c.plateH3Reference&&Number.isInteger(frame)&&frame>=c.startFrame&&frame<c.startFrame+c.frameCount&&rippleStudioAvailability(info,'h3').ready;
+}
+
+export function rippleStudioAvailability(info={},engine='h3',config={}){
+  if(engine==='h3'&&config.plateH3Fill)return {...plateH3Availability(info,maskedTimedGuide(config,info),config.plateAction),route:'h3_plate_fill'};
   if(engine==='ltx')return rippleAvailability(info);
   if(engine!=='h3')return {ready:false,missing:['Choose a Ripple model.']};
   const missing=H3_NODES.filter(name=>!info[name]);
@@ -47,6 +54,7 @@ export function rippleStudioValidation(c={}){
   if(![c.width,c.height].every(v=>Number.isInteger(v)&&v>=64&&v<=4096&&v%step===0))return `Choose processing dimensions from 64 to 4096 px on the ${step}-pixel grid.`;
   if(!Number.isSafeInteger(c.seed??42)||(c.seed??42)<0)return 'Choose a whole-number seed.';
   if(!['SDR video'].includes(c.outputMode||'SDR video'))return 'Choose SDR video for Ripple.';
+  if(c.engine==='h3'&&c.plateH3Fill)return plateH3Validation(c);
   const anchors=anchorsOf(c);
   if(!anchors.length)return 'Add an edited frame on the timeline.';
   if(c.engine==='ltx'&&anchors.length!==1)return 'LTX Ripple uses one visual reference. Select one edited frame.';
@@ -61,7 +69,11 @@ export function rippleStudioValidation(c={}){
 /** Build a graph for the selected model without changing source rate or range. */
 export function buildRippleStudioGraph(c,info={}){
   const error=rippleStudioValidation(c);if(error)throw Error(error);
-  const anchors=anchorsOf(c).sort((a,b)=>Number(a.frame)-Number(b.frame));
+  const masked=c.engine==='h3'&&c.plateH3Fill;
+  const frame=c.plateH3ReferenceFrame;
+  const timedGuide=masked&&maskedTimedGuide(c,info);
+  if(masked&&!timedGuide)return buildPlateH3Graph(c,info);
+  const anchors=timedGuide?[{frame,file:c.plateH3Reference}]:anchorsOf(c).sort((a,b)=>Number(a.frame)-Number(b.frame));
   if(c.engine==='ltx'){
     // LTX receives one prepended visual reference, not a timed mid-clip anchor.
     // Map only its internal guide slot to the clip start: keep the artist's
@@ -86,7 +98,8 @@ export function buildRippleStudioGraph(c,info={}){
     return graph;
   }
   const graph={},r=(id,slot=0)=>[id,slot],n=(id,class_type,inputs,title)=>{graph[id]={class_type,inputs,_meta:{title}};return r(id);};
-  n('source','ZuraPaintoutFullFrame',{plate_path:c.source,colour_space:c.sourceColour||'auto',start_frame:c.startFrame,frame_count:c.frameCount,sequence_fps:c.sequenceFps,context_pixels:128,max_crop_side:768,repair_grow:0,feather_pixels:0,processing_mode:'SDR (sRGB)',framing_mode:'Full frame (stretch to working size)',render_width:c.width,render_height:c.height},'Reading the selected source frames');
+  if(masked)addPlateH3Source(n,c);
+  else n('source','ZuraPaintoutFullFrame',{plate_path:c.source,colour_space:c.sourceColour||'auto',start_frame:c.startFrame,frame_count:c.frameCount,sequence_fps:c.sequenceFps,context_pixels:128,max_crop_side:768,repair_grow:0,feather_pixels:0,processing_mode:'SDR (sRGB)',framing_mode:'Full frame (stretch to working size)',render_width:c.width,render_height:c.height},'Reading the selected source frames');
   n('anchors','ZuraPaintoutAnchors',{plate:r('source',2),anchors:JSON.stringify(anchors.map(a=>({file:a.file,frame:Number(a.frame),strength:1,enabled:true,colour_space:a.colour_space||'srgb_display'})))},'Loading edited keyframes');
   n('ripple_guide','ZuraRippleH3Guide',{plate:r('source',2),anchors:r('anchors')},'Preparing source and edited keyframes');
   n('model','UNETLoader',{unet_name:choice(info,'UNETLoader','unet_name',H3_RIPPLE_FILES.model),weight_dtype:'default'},'Loading H3');
@@ -99,10 +112,12 @@ export function buildRippleStudioGraph(c,info={}){
   n('noise','RandomNoise',{noise_seed:c.seed??42},'Preparing noise');
   n('sampler','KSamplerSelect',{sampler_name:'lcm'},'Preparing sampler');
   n('sigmas','BasicScheduler',{model:r('attention'),scheduler:'simple',steps:6,denoise:1},'Preparing six sampling steps');
-  n('guider','BasicGuider',{model:r('attention'),conditioning:r('apply')},'Preparing H3 guidance');
+  const model=masked?addPlateH3Inpaint(n,info,r('attention'),r('video_vae'),r('source'),.45):r('attention');
+  n('guider','BasicGuider',{model,conditioning:r('apply')},'Preparing H3 guidance');
   n('sample','SamplerCustomAdvanced',{noise:r('noise'),guider:r('guider'),sampler:r('sampler'),sigmas:r('sigmas'),latent_image:r('apply',1)},c.plateAction==='paint'?'Adding the object throughout your clip':c.plateAction==='replace'?'Replacing the object throughout your clip':'Propagating edits through the clip');
   n('decode','VAEDecode',{samples:r('sample'),vae:r('video_vae')},'Decoding the video');
   n('save','ZuraPaintoutUncrop',{decoded_crop:r('decode'),plate:r('source',2),output_name:c.savePrefix||'ZURA STUDIO/ripple',precision:'float32',match_context:false,export_format:'SDR video',motion_preview:true},'Restoring source size, frame rate and audio');
+  if(masked)graph.save.inputs.preserve_source_sdr=true;
   if(c.intent==='relight')Object.assign(graph.save.inputs,{restore_source_size:c.returnSourceResolution!==false,verify_source_clock:true});
   return applyAvailableAttention(graph,info);
 }

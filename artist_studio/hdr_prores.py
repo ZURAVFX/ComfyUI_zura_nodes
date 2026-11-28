@@ -28,7 +28,7 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
                     audio_start=0., audio_duration=None, cancelled=None,
                     progress=None, executable=None, channels=3):
     from .model_downloads import _publish_verified
-    if source_space not in ('acescg','acescct','linear_rec709','srgb_display'):
+    if source_space not in ('acescg','acescct','linear_rec709','srgb_display','rec709_oetf','rec709_gamma24'):
         raise ValueError('Choose the working RGB space for ProRes delivery.')
     if channels not in (3,4):raise ValueError('ProRes delivery needs RGB or RGBA frames.')
     # A source clock is already exact. Only approximate decimal FPS inputs.
@@ -61,9 +61,10 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
         else:command+=['-map','0:v:0','-an']
         # The YCbCr matrix is a reversible codec representation, not a creative
         # gamut conversion. Do not label ACES working samples as Rec.2020 HLG.
+        signal='bt709' if source_space in ('rec709_oetf','rec709_gamma24') else 'unspecified'
         command+=['-frames:v',str(count),'-t',str(duration),'-vf','scale=in_range=full:out_range=tv:out_color_matrix=bt709',
                   '-c:v','prores_ks','-profile:v','4','-pix_fmt','yuva444p10le' if channels==4 else 'yuv444p10le','-alpha_bits','16','-vendor','apl0','-tag:v','ap4h',
-                  '-color_range','tv','-colorspace','bt709','-color_primaries','unspecified','-color_trc','unspecified',
+                  '-color_range','tv','-colorspace','bt709','-color_primaries',signal,'-color_trc',signal,
                   '-video_track_timescale',str(rate.numerator),'-metadata','comment=Zura working RGB: '+source_space,
                   '-movflags','+faststart+write_colr','-f','mov',str(output)]
         clipped=0;written=0

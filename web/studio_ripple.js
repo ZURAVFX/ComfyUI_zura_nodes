@@ -241,7 +241,7 @@ export class RippleWorkspace {
   setAvailability(availability){
     this.availability=availability;
     const missing=availability?.missing||[];
-    const route=this.state.engine==='h3'?'h3_ripple':'ltx_ripple';
+    const route=availability?.route||(this.state.engine==='h3'?'h3_ripple':'ltx_ripple');
     const previous=this.modelDownloads.missingContext;
     this.$('model-downloads').hidden=availability?.ready!==false;
     this.modelDownloads.setMissingContext(route,missing);

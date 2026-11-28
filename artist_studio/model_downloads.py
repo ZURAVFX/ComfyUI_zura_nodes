@@ -311,6 +311,17 @@ CATALOG["h3_ripple"] = dict(
         _file("loras", "minimax_H3_Ripple-v1.safetensors", "WepeNerd/H3_Ripple", "101969829e55a3510dcd496dfa638bc2de04138a", "minimax_H3_Ripple-v1.safetensors", 298280360, "557eee935073acf8e507f228c1763bfe7379b1aae03bb3da0770a20a62fc6232"),
     ])
 
+CATALOG["h3_plate_fill"] = dict(
+    name="MiniMax H3 · masked video edits", gated=False,
+    license_url="https://huggingface.co/Comfy-Org/MiniMax-H3",
+    note="MiniMax H3 reference model, inpainting ControlNet and fast adapter for Add, Remove and Replace.",
+    files=[*CATALOG["h3_reference_core"]["files"], *CATALOG["h3_control"]["files"],
+           _file("loras", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+                 "Comfy-Org/MiniMax-H3", "4b53a35191437de05370da548e59aeabe2a5a09a",
+                 "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", 1956193000,
+                 "5b9ab5ade15d0775676d01a907268a69a1468dc6033b3b0d3ded5502f3ebb84c")],
+)
+
 CATALOG["ltx_ripple"] = dict(
     name="LTX 2.5 Ripple · video edits", gated=True,
     license_url="https://huggingface.co/Lightricks/LTX-2.5",

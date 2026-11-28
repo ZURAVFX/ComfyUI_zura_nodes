@@ -315,7 +315,7 @@ export class PaintoutWorkspace{
   async info(path){return this.fetch('/zura/paintout/info?'+new URLSearchParams({file:path}));}
 
   applySourceInfo(info){
-    const file=info.path;this.state.source=file;this.state.activeMaskSegment=null;this.state.maskSegmentDraft=null;this.state.editorProject=null;this.state.maskProject=null;this.state.maskRevision=null;this.state.maskCoverage=null;this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;this.pendingHDR=null;this.sourceInfo=info;this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(81,info.frames);this.playhead=0;this.result=null;this.$('export-link').hidden=true;this.$('export-link').removeAttribute('href');this.$('start').value=0;this.$('count').value=this.state.frameCount;this.renderAnchors();this.changed();this.preview('source');this.state.editorStage='trim';this.state.clipTrimConfirmed=false;
+    const file=info.path;this.state.source=file;this.state.activeMaskSegment=null;this.state.maskSegmentDraft=null;this.state.editorProject=null;this.state.maskProject=null;this.state.maskRevision=null;this.state.maskCoverage=null;this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;this.pendingHDR=null;this.sourceInfo=info;this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(this.plate?.h3Masked()?360:81,info.frames);this.playhead=0;this.result=null;this.$('export-link').hidden=true;this.$('export-link').removeAttribute('href');this.$('start').value=0;this.$('count').value=this.state.frameCount;this.renderAnchors();this.changed();this.preview('source');this.state.editorStage='trim';this.state.clipTrimConfirmed=false;
   }
 
   async importStudioHDR(assetId,colour,output){
@@ -354,7 +354,7 @@ export class PaintoutWorkspace{
       this.state.colourPipeline=['acescg','acescct','hlg_rec2020','pq_rec2020','linear_rec709'].includes(this.state.sourceColour)?'hdr_hdr':'sdr_sdr';
       this.state.processingSpace=this.state.colourPipeline==='hdr_hdr'?'HDR (ACEScct)':'SDR (sRGB)';this.state.outputMode=this.state.colourPipeline==='hdr_hdr'?'EXR + HLG video':'SDR video';
       this.$('colour').value=this.state.sourceColour;this.$('processing').value=this.state.processingSpace;this.$('output').value=this.state.outputMode;
-      this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(81,info.frames);this.playhead=0;this.result=null;
+      this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(this.plate?.h3Masked()?360:81,info.frames);this.playhead=0;this.result=null;
       this.$('export-link').hidden=true;this.$('export-link').removeAttribute('href');this.$('start').value=0;this.$('count').value=this.state.frameCount;
       this.renderAnchors();this.changed();this.preview('source');this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;added=true;
     }catch(e){this.message(this.requestError(e));}
@@ -374,7 +374,9 @@ export class PaintoutWorkspace{
       this.message('Importing mask…');
       const project=this.editor.project;
       const doc=await this.fetch('/zura/paintout/editor/import-mask',{project:this.editor.project,source,mask:file,startFrame:this.state.startFrame,frameCount:this.state.frameCount,expected_revision:this.editor.revision});if(!current()||this.editor.project!==project)return;
-      this.editor.document=doc;this.editor.revision=doc.revision;this.state.maskProject=doc.id;this.state.maskRevision=doc.mask_revision;this.state.maskCoverage=doc.mask_coverage;this.state.maskSegmentDraft=null;this.state.activeMaskSegment=doc.segment_id||doc.mask_segments?.filter(m=>m.ready&&!m.tracked).at(-1)?.id||null;this.editor.frameKey=null;this.state.mask=file;this.maskInfo=info;this.save();this.picking=false;await this.editor.setStage('clean');this.message('Imported mask ready. Create a clean frame.');
+      this.editor.document=doc;this.editor.revision=doc.revision;this.state.maskProject=doc.id;this.state.maskRevision=doc.mask_revision;this.state.maskCoverage=doc.mask_coverage;this.state.maskSegmentDraft=null;this.state.activeMaskSegment=doc.segment_id||doc.mask_segments?.filter(m=>m.ready&&!m.tracked).at(-1)?.id||null;this.editor.frameKey=null;this.state.mask=file;this.maskInfo=info;this.save();this.picking=false;
+      const h3Masked=this.plate?.h3Masked();await this.editor.setStage(h3Masked?'render':'clean');
+      this.message(h3Masked?'': 'Imported mask ready. Create a clean frame.');
     }catch(error){if(current())this.message(this.requestError(error));}finally{this.picking=false;this.render();}
   }
 

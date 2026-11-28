@@ -8,7 +8,7 @@ import torch
 import numpy as np
 from .paintout import resize, sdr_view
 
-def correct_video_clock(path,fps,hdr=False):
+def correct_video_clock(path,fps,hdr=False,rec709=False):
     rate=Fraction(str(fps)).limit_denominator(100000)
     temp=path.with_name(path.stem+'_clock'+path.suffix)
     ticks=rate.denominator;timescale=rate.numerator
@@ -20,6 +20,12 @@ def correct_video_clock(path,fps,hdr=False):
     # final H.264 VUI and MP4 colour fields together, without re-encoding pixels.
     if hdr:expression+=',h264_metadata=colour_primaries=9:transfer_characteristics=18:matrix_coefficients=9'
     colour=['-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc'] if hdr else []
+    if rec709:
+        if path.suffix.lower()=='.mov':
+            expression+=',prores_metadata=color_primaries=bt709:color_trc=bt709:colorspace=bt709'
+        else:
+            expression+=',h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1'
+        colour=['-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-movflags','+write_colr']
     subprocess.run([find_media_tool('ffmpeg'),'-v','error','-i',str(path),'-map','0:v:0','-c:v','copy','-bsf:v',expression,*colour,'-video_track_timescale',str(timescale),'-y',str(temp)],check=True,capture_output=True)
     temp.replace(path)
 
@@ -38,11 +44,12 @@ def copy_source_audio(path,plate):
 class Delivery:
     def __init__(self,target,plate,format,preview):
         self.target=target;self.plate=plate;self.hdr='HLG' in format or 'ProRes' in format;self.sdr='SDR' in format;self.preview=preview
+        self.sdr_encoding=plate.get('sdr_delivery_encoding','srgb_display')
         self.hdr_chunks=[];self.sdr_chunks=[];self.preview_chunks=[];self.pending=[]
 
-    def append(self,linear):
+    def append(self,pixels):
         if not(self.hdr or self.sdr or self.preview):return
-        self.pending.append(linear)
+        self.pending.append(pixels)
         # Full-size frames never accumulate over the entire shot in RAM.
         if len(self.pending)>=4:self.flush()
 
@@ -51,13 +58,14 @@ class Delivery:
         if self.preview:
             from comfy_extras.nodes_video import CreateVideo
         x=torch.stack(self.pending);self.pending=[]
+        encoded='sdr_delivery_encoding' in self.plate
         if self.sdr:
             from .paintout import is_hdr
-            sdr=sdr_view(x,is_hdr(self.plate['space']))
+            sdr=x if encoded else sdr_view(x,is_hdr(self.plate['space']))
             h,w=sdr.shape[1:3]
             from ..artist_studio.hdr_prores import write_prores4444
             part=self.target/f'.prores_sdr_part_{len(self.sdr_chunks):05d}.mov'
-            self.sdr_chunks.append(write_prores4444(sdr,part,width=w,height=h,count=len(sdr),fps=self.plate['fps'],source_space='srgb_display'))
+            self.sdr_chunks.append(write_prores4444(sdr,part,width=w,height=h,count=len(sdr),fps=self.plate['fps'],source_space=self.sdr_encoding))
         if self.hdr:
             from ..artist_studio.hdr_prores import write_prores4444
             h,w=x.shape[1:3]
@@ -70,7 +78,8 @@ class Delivery:
             # SDR processing stays display-referred; HDR viewing uses a fixed shoulder.
             from .paintout import is_hdr
             shoulder=is_hdr(self.plate['space'])
-            sdr=sdr_view(resize(x,h,w),shoulder)
+            resized=resize(x,h,w)
+            sdr=resized if encoded else sdr_view(resized,shoulder)
             video=CreateVideo.execute(sdr,self.plate['fps'],bit_depth=8,color_space='sRGB',codec='none')[0]
             self.preview_chunks.append(self.encode_chunk(video))
 
@@ -98,6 +107,7 @@ class Delivery:
         if not(self.hdr_chunks or self.sdr_chunks or self.preview_chunks):return {}
         import folder_paths
         results=[]
+        rec709=self.sdr_encoding in ('rec709_oetf','rec709_gamma24')
         for name,chunks in [('paintout_ProRes4444.mov',self.hdr_chunks),('paintout_SDR_ProRes4444.mov',self.sdr_chunks),('motion_preview_SDR.mp4',self.preview_chunks)]:
             if not chunks:continue
             path=self.target/name
@@ -108,9 +118,10 @@ class Delivery:
                 listing.write_text(''.join("file '"+part.resolve().as_posix().replace("'","'\\''")+"'\n" for part in chunks),encoding='utf-8')
                 try:
                     subprocess.run([find_media_tool('ffmpeg'),'-v','error','-nostdin','-f','concat','-safe','0','-i',str(listing),'-c','copy','-movflags','+faststart+write_colr','-n',str(joined)],check=True,capture_output=True)
-                    correct_video_clock(joined,self.plate.get('fps_rational',self.plate['fps']))
+                    correct_video_clock(joined,self.plate.get('fps_rational',self.plate['fps']),
+                                        rec709=rec709 and '_SDR_' in name)
                     _publish_verified(joined,path)
-                    path.with_suffix('.mov.json').write_text(json.dumps({'codec':'prores4444','colour':{'encoding':'srgb_display' if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name},'samplePolicy':'working_rgb_no_transfer_or_gamut_transform'}),encoding='utf-8')
+                    path.with_suffix('.mov.json').write_text(json.dumps({'codec':'prores4444','colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name},'samplePolicy':'working_rgb_no_transfer_or_gamut_transform'}),encoding='utf-8')
                 finally:
                     listing.unlink(missing_ok=True);joined.unlink(missing_ok=True)
                     for part in chunks:part.unlink(missing_ok=True);part.with_suffix('.mov.json').unlink(missing_ok=True)
@@ -118,9 +129,9 @@ class Delivery:
                 from comfy_api.latest import InputImpl, Types
                 video=InputImpl.VideoFromList(chunks,codec=Types.VideoCodec.H264)
                 video.save_to(str(path),format=Types.VideoContainer.MP4,codec=Types.VideoCodec.AUTO)
-                correct_video_clock(path,self.plate.get('fps_rational',self.plate['fps']))
+                correct_video_clock(path,self.plate.get('fps_rational',self.plate['fps']),rec709=rec709)
             copy_source_audio(path,self.plate)
             rel=path.relative_to(Path(folder_paths.get_output_directory()))
-            results.append({'filename':rel.name,'subfolder':str(rel.parent).replace('\\','/'),'type':'output',**({'colour':{'encoding':'srgb_display' if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name}} if name.endswith('.mov') else {})})
+            results.append({'filename':rel.name,'subfolder':str(rel.parent).replace('\\','/'),'type':'output',**({'colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name}} if name.endswith('.mov') else {})})
         # Comfy's standard video preview UI supports playback, seeking and looping.
         return {'images':results,'animated':(True,)} if results else {}

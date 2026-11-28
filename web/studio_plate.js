@@ -21,8 +21,11 @@ export class PlateWorkspace{
   constructor(owner){this.owner=owner;this.storage=workspaceStorage(owner);this.action=this.storage.getItem(KEY)||'remove';if(!actions.some(([id])=>id===this.action))this.action='remove';this.switching=false;this.revision=0;}
   current(){return this.owner.paintout;}
   active(){return this.owner.mode==='paintout';}
-  propagation(){return this.action!=='remove';}
-  jobBusy(){const w=this.primary;return !!(w&&(w.job||w.submitting||w.picking||w.exporting||w.editor?.toolJob||w.editor?.maskStarting||w.editor?.submitting||w.editor?.importing||w.editor?.referenceUploading)||this.inline&&(this.owner.job||this.owner.pendingSubmission||this.owner.submitting||this.owner.uploading)||this.runner&&(this.runner.job||this.runner.pendingSubmission||this.runner.submitting));}
+  videoModel(){return this.action==='remove'?this.primary?.state.plateRemoveEngine||'remove':this.primary?.state.plateEngine||'ltx';}
+  h3Masked(){return this.videoModel()==='h3_fill';}
+  propagation(){return this.action!=='remove'&&!this.h3Masked();}
+  usesVideoRunner(){return this.h3Masked()||this.propagation();}
+  jobBusy(){const w=this.primary;return !!(this.referenceUploading||w&&(w.job||w.submitting||w.picking||w.exporting||w.editor?.toolJob||w.editor?.maskStarting||w.editor?.submitting||w.editor?.importing||w.editor?.referenceUploading)||this.inline&&(this.owner.job||this.owner.pendingSubmission||this.owner.submitting||this.owner.uploading)||this.runner&&(this.runner.job||this.runner.pendingSubmission||this.runner.submitting));}
   // Explicit compatibility modes retain their own saved instruction. Merely
   // restoring one must not classify it as a new Remove/Add/Replace draft.
   legacyPromptMode(){const mode=this.primary?.state.mode;return ['inpaint','ripple'].includes(mode)?mode:null;}
@@ -44,9 +47,13 @@ export class PlateWorkspace{
       if(staleFull){const removalPrompt=primary.$('prompt').value;primary.setMode('targeted');primary.$('prompt').value=removalPrompt;}
       else if(primary.state.mode==='ripple'||primary.state.mode==='inpaint')primary.setMode('targeted');
       this.applyPrompt();
-      if(!this.propagation()&&enteringRemove&&primary.state.source&&primary.state.clipTrimConfirmed&&(staleFull||!(primary.state.mask||primary.state.maskProject&&primary.state.maskRevision!=null)))await primary.editor.setStage('mask');
-      if(this.propagation()&&primary.state.source&&primary.state.clipTrimConfirmed&&primary.editor.stage==='mask')await primary.editor.setStage('clean');
-      if(this.propagation()){const runner=this.ensureRunner();runner.state.engine=primary.state.plateEngine;void runner.checkModels();}
+      if(this.h3Masked()&&primary.state.mode==='full')primary.setMode('targeted');
+      if(primary.state.source&&primary.state.clipTrimConfirmed){
+        if(this.h3Masked()&&primary.editor.stage==='clean')await primary.editor.setStage('mask');
+        else if(!this.usesVideoRunner()&&enteringRemove&&(staleFull||!(primary.state.mask||primary.state.maskProject&&primary.state.maskRevision!=null)))await primary.editor.setStage('mask');
+        else if(this.propagation()&&primary.editor.stage==='mask')await primary.editor.setStage('clean');
+      }
+      this.checkVideoModels();
       primary.save();primary.render();o.videoComposer?.syncWorkflow();
     }catch(error){o.paintout?.message(error.message);}
     finally{this.switching=false;this.sync();}
@@ -54,7 +61,7 @@ export class PlateWorkspace{
   attach(w){
     if(!w||this.primary===w)return;this.primary=w;w.plate=this;
     if(w.state.plateAction&&actions.some(([id])=>id===w.state.plateAction))this.action=w.state.plateAction;
-    w.state.plateEngine=['ltx','h3'].includes(w.state.plateEngine)?w.state.plateEngine:'ltx';w.state.plateScale=Number(w.state.plateScale)||1;
+    w.state.plateEngine=['ltx','h3','h3_fill'].includes(w.state.plateEngine)?w.state.plateEngine:'ltx';w.state.plateScale=Number(w.state.plateScale)||1;
     const doc=w.page.ownerDocument;
     installShotSelectionPreview(w.editor.viewer,()=>{
       const e=w.editor,a=e.selected(),area=a?.edit_area;
@@ -76,24 +83,25 @@ export class PlateWorkspace{
     this.frameToolbar=doc.createElement('div');this.frameToolbar.className='zplate-frame-toolbar';this.frameButton=doc.createElement('button');this.frameButton.type='button';this.frameButton.className='gs-primary';this.frameButton.onclick=()=>this.editFrame();this.newEditButton=doc.createElement('button');this.newEditButton.type='button';this.newEditButton.textContent='New edit';this.newEditButton.title='Start another edit while keeping the existing layers';this.newEditButton.onclick=()=>this.startNewFrameEdit();this.frameToolbar.append(this.frameButton,this.newEditButton);w.editor.viewerHost.prepend(this.frameToolbar);
     w.$('prompt').addEventListener('input',()=>{this.rememberPrompt(w.$('prompt').value);w.save();});
     this.trimButton=doc.createElement('button');this.trimButton.type='button';this.trimButton.textContent='Trim clip';this.trimButton.onclick=()=>w.editor.setStage('trim');w.page.querySelector('.zf-heading').append(this.trimButton);
-    this.engine=doc.createElement('label');this.engine.className='zc-tool zplate-engine';this.engine.innerHTML='<span>Video model</span><select aria-label="Video processing model"><option value="ltx">LTX 2.5</option><option value="h3">MiniMax H3</option></select>';
+    this.engine=doc.createElement('label');this.engine.className='zc-tool zplate-engine';this.engine.innerHTML='<span>Video model</span><select aria-label="Video processing model"><option value="ltx">LTX 2.5</option><option value="h3_fill">MiniMax H3</option><option value="h3">MiniMax H3 · Keyframes</option></select>';
     w.page.querySelector('.zf-model').parentElement.after(this.engine);
     this.engine.querySelector('select').value=w.state.plateEngine;
-    this.engine.querySelector('select').onchange=()=>{if(w.busy())return;w.state.plateEngine=this.engine.querySelector('select').value;if(this.runner)this.runner.state.engine=w.state.plateEngine;this.revision++;w.save();this.runner?.checkModels();w.render();};
-    const setup=w.openModelSetup.bind(w);w.openModelSetup=scope=>this.propagation()?this.ensureRunner().openModelSetup(w.state.plateEngine):setup(scope);
+    this.engine.querySelector('select').onchange=()=>this.chooseVideoModel(this.engine.querySelector('select').value);
     const render=w.render.bind(w),generate=w.generate.bind(w),graph=w.graph.bind(w),cancel=w.cancel.bind(w),busy=w.busy.bind(w);
     this.nativeGenerate=generate;this.nativeGraph=graph;this.nativeBusy=busy;
     w.render=(...args)=>{const value=render(...args);this.syncControls();return value;};
-    w.busy=()=>busy()||!!(this.inline&&(this.owner.job||this.owner.pendingSubmission||this.owner.submitting||this.owner.uploading))||!!(this.runner&&(this.runner.job||this.runner.pendingSubmission||this.runner.submitting));
-    w.generate=()=>this.propagation()?this.generate():generate();w.graph=()=>this.propagation()?this.ensureRunner().graph():graph();w.cancel=()=>this.runner?.job||this.runner?.pendingSubmission?this.runner.onCancel():cancel();
+    w.busy=()=>busy()||!!this.referenceUploading||!!(this.inline&&(this.owner.job||this.owner.pendingSubmission||this.owner.submitting||this.owner.uploading))||!!(this.runner&&(this.runner.job||this.runner.pendingSubmission||this.runner.submitting));
+    w.generate=()=>this.usesVideoRunner()?this.generate():generate();w.graph=()=>this.usesVideoRunner()?this.ensureRunner().graph():graph();w.cancel=()=>this.runner?.job||this.runner?.pendingSubmission?this.runner.onCancel():cancel();
     this.frameActions=w.page.querySelector('.zp-frame-actions');this.frameActionsHome=this.frameActions?.parentElement;
     const editor=w.editor,update=editor.updateControls.bind(editor),clean=editor.$('clean').onclick,confirm=editor.confirmClipTrim.bind(editor);
     this.nativeEditorUpdate=update;
     editor.updateControls=(...args)=>{const result=update(...args);this.syncControls();return result;};
     editor.$('clean').onclick=event=>this.propagation()?this.editFrame():clean(event);
+    const continueMask=editor.$('continue').onclick;
+    editor.$('continue').onclick=event=>this.h3Masked()?editor.setStage('render'):continueMask(event);
     editor.confirmClipTrim=async()=>{if(editor.loadingProject)await editor.ensureProject();this.paintAutoOpen=this.propagation();await confirm();if(this.propagation()&&w.state.clipTrimConfirmed&&!w.busy()){if(editor.stage!=='clean')await editor.setStage('clean');this.syncControls();}};
     const setMode=w.setMode.bind(w);w.setMode=(...args)=>{const result=setMode(...args);this.applyPrompt();w.save();return result;};
-    const reset=w.resetSource.bind(w);w.resetSource=async()=>{if(this.inline){await this.owner.rippleImage.leave();if(this.inline)return false;}const success=await reset();if(success!==false){delete w.state.platePrompts;this.applyPrompt();this.revision++;if(this.runner&&!this.runner.busy())this.runner.reset();w.save();}return success;};
+    const reset=w.resetSource.bind(w);w.resetSource=async()=>{if(this.inline){await this.owner.rippleImage.leave();if(this.inline)return false;}const success=await reset();if(success!==false){delete w.state.platePrompts;delete w.state.plateH3References;this.applyPrompt();this.revision++;if(this.runner&&!this.runner.busy())this.runner.reset();w.save();}return success;};
     for(const key of ['onSeek','onCreate','onSelect','onRemove','onEditFrame','onExportFrame','onImportFrame']){
       const callback=editor.timeline.callbacks[key];
       editor.timeline.callbacks[key]=async(...args)=>{
@@ -117,7 +125,28 @@ export class PlateWorkspace{
     this.surface=new PlateSurface(this);const message=w.message.bind(w);w.message=value=>{message(value);this.surface.sync();};
     this.syncControls();
   }
-  sync(){if(this.active()){this.attach(this.owner.paintout);this.syncControls();}}
+  checkVideoModels(){
+    if(!this.usesVideoRunner())return;
+    const runner=this.ensureRunner(), engine=this.h3Masked()?'h3':this.videoModel();
+    runner.state.engine=engine;
+    void runner.checkModels();
+  }
+  async chooseVideoModel(model){
+    const w=this.primary;
+    const choices=this.action==='remove'?['remove','h3_fill']:['ltx','h3_fill','h3'];
+    if(w.busy()||!choices.includes(model)||model===this.videoModel())return;
+    if(this.action==='remove')w.state.plateRemoveEngine=model;
+    else w.state.plateEngine=model;
+    this.paintAutoOpen=false;
+    this.revision++;
+    if(this.h3Masked()&&w.state.mode==='full')w.setMode('targeted');
+    if(w.state.source&&w.state.clipTrimConfirmed){
+      if(this.h3Masked())await w.editor.setStage('mask');
+      else if(this.propagation()&&w.editor.stage==='mask')await w.editor.setStage('clean');
+    }
+    w.save();w.render();this.checkVideoModels();
+  }
+  sync(){if(this.active()){this.attach(this.owner.paintout);this.syncControls();if(this.h3Masked()&&!this.runner)this.checkVideoModels();}}
   syncControls(){
     const w=this.primary;if(!w)return;const propagation=this.propagation(),e=w.editor,busy=w.busy();
     e.viewer?.draw();
@@ -141,8 +170,19 @@ export class PlateWorkspace{
     w.$('empty').querySelector('.zps-start-mode').hidden=propagation;
     e.$('instruction').closest('label').hidden=propagation;
     if(w.modelDownloads?.quick&&propagation)w.modelDownloads.quick.hidden=true;
-    if(!propagation&&this.runner?.modelDownloads.quick)this.runner.modelDownloads.quick.hidden=true;
+    if(!this.usesVideoRunner()&&this.runner?.modelDownloads.quick)this.runner.modelDownloads.quick.hidden=true;
     e.$('clean').hidden=propagation;
+    if(this.h3Masked()){
+      const error=rippleStudioValidation(this.config());
+      w.$('generate').disabled=busy||!w.state.clipTrimConfirmed||!!error;
+      w.$('generate').textContent=busy?'Generating…':'Generate video';
+      w.$('note').textContent=error;
+      w.$('note').hidden=!error;
+      w.$('note').classList.toggle('is-error',!!error);
+      e.nav.querySelector('[data-stage=clean]').hidden=true;
+      e.$('continue').querySelector('span').textContent='Review and generate';
+      if(this.action==='paint'&&e.stage==='mask')e.$('tool-help').textContent='Paint or import a mask where you want the new object to appear.';
+    }else e.nav.querySelector('[data-stage=clean]').hidden=!propagation&&w.state.mode==='full';
     if(propagation){
       e.$('clean').textContent=this.action==='paint'?'Draw / edit frame':'Edit frame';e.$('clean').disabled=busy||!e.selected();
       e.objectReferenceTools.hidden=true;e.guideTitle.textContent=this.action==='paint'?'Add to your frame':'Edit your frame';
@@ -174,10 +214,13 @@ export class PlateWorkspace{
     const max=Math.min(megapixelMaximum(VIDEO_CANVAS_LIMITS),Math.floor(PROCESSING_MAX_EDGE**2/ratio/50000)*.05);
     return {min:PROCESSING_MIN_MP,max:Math.max(PROCESSING_MIN_MP,Number(max.toFixed(2)))};
   }
-  processingSize(engine=this.primary.state.plateEngine||'ltx'){
+  processingSize(engine=this.videoModel()){
     const {state,sourceInfo:source}=this.primary;
     if(!source)return {width:0,height:0};
-    const step=engine==='h3'?32:64,chosen=state.plateProcessingMegapixels;
+    const masked=engine==='h3_fill';
+    const step=engine==='h3'||masked?32:64,chosen=masked
+      ?state.plateH3Megapixels??Math.min(.35,source.width*source.height/1e6)
+      :state.plateProcessingMegapixels;
     if(Number.isFinite(chosen)&&chosen>0){
       const {min,max}=this.processingRange();
       const target=Math.max(min,Math.min(max,chosen));
@@ -186,21 +229,30 @@ export class PlateWorkspace{
       });
     }
     if(chosen==null&&Number(state.processingMegapixelLimit)>0)return sourceMegapixelLimit(source.width,source.height,state.processingMegapixelLimit,{step});
-    return rippleStudioProcessingSize(source.width,source.height,chosen===0?1:state.plateScale||1,engine);
+    return rippleStudioProcessingSize(source.width,source.height,chosen===0?1:state.plateScale||1,masked?'h3':engine);
+  }
+  h3Reference(){
+    const {plateH3References,source}=this.primary.state,reference=plateH3References?.[this.action];
+    return reference?.source===source?reference:null;
   }
   config(){
     const w=this.primary;if(!w)return{};
-    const engine=w.state.plateEngine||'ltx',size=this.processingSize(engine);
+    const masked=this.h3Masked(),engine=masked?'h3':w.state.plateEngine||'ltx',size=this.processingSize(masked?'h3_fill':engine);
     const start=w.state.startFrame,end=start+w.state.frameCount,eligible=w.state.anchors.filter(a=>a.file&&a.enabled!==false&&a.frame>=start&&a.frame<end),selected=w.state.anchors[w.selected];
-    const anchors=engine==='ltx'?[eligible.find(a=>a===selected)||eligible[0]].filter(Boolean):eligible;
-    return aeFrameConfig({aeFrameBase:w.aeFrameBase,aeFrameMode:'ripple',state:{engine}},{engine,source:w.state.source,startFrame:start,frameCount:w.state.frameCount,sequenceFps:w.fps(),...size,resolutionMode:'plate',anchors:anchors.map(a=>({...a})),prompt:w.$('prompt').value,seed:Number(w.state.seed)||42,outputMode:'SDR video',sourceColour:w.state.sourceColour,detectedSourceColour:w.sourceInfo?.resolved_colour||'',plateAction:this.action,savePrefix:'ZURA STUDIO/plate'});
+    const anchors=masked?[]:engine==='ltx'?[eligible.find(a=>a===selected)||eligible[0]].filter(Boolean):eligible;
+    const config={engine,source:w.state.source,startFrame:start,frameCount:w.state.frameCount,sequenceFps:w.fps(),...size,resolutionMode:'plate',anchors:anchors.map(a=>({...a})),prompt:w.$('prompt').value,seed:Number(w.state.seed)||42,outputMode:'SDR video',sourceColour:w.state.sourceColour,detectedSourceColour:w.sourceInfo?.resolved_colour||'',plateAction:this.action,savePrefix:'ZURA STUDIO/plate'};
+    if(masked){
+      const reference=this.h3Reference();
+      Object.assign(config,{plateH3Fill:true,plateH3Reference:reference?.file,plateH3ReferenceFrame:reference?.frame,plateH3LockSurface:this.action==='paint'&&w.state.plateH3LockSurface===true,mask:w.state.mask,maskProject:w.state.maskProject,maskRevision:w.state.maskRevision,maskCoverage:w.state.maskCoverage});
+    }
+    return aeFrameConfig({aeFrameBase:w.aeFrameBase,aeFrameMode:'ripple',state:{engine}},config);
   }
   ensureRunner(){
     if(this.runner)return this.runner;
     const o=this.owner,w=this.primary,r=o.ensureRippleWorkspace('edit');this.runner=r;
     const nativeQuery=r.$.bind(r);this.runnerPanel=nativeQuery('model-downloads');r.$=key=>key==='model-downloads'?this.runnerPanel:nativeQuery(key);this.engine.after(this.runnerPanel);r.modelDownloads.mountQuick(w.page.querySelector('.zf-composer'));
     const render=r.render.bind(r),progress=r.setProgress.bind(r),clear=r.clearProgress.bind(r),message=r.message.bind(r),result=r.setResult.bind(r),config=r.config.bind(r);
-    r.state.engine=w.state.plateEngine;
+    r.state.engine=this.h3Masked()?'h3':w.state.plateEngine;
     r.render=(...args)=>{const value=render(...args);if(this.active())this.syncControls();return value;};
     r.config=()=>this.active()?this.config():config();
     r.setProgress=value=>{progress(value);if(this.active())this.progress(value);};
@@ -215,7 +267,19 @@ export class PlateWorkspace{
     if(Number.isFinite(value.value))w.$('bar').value=value.value;else w.$('bar').removeAttribute('value');w.$('cancel').disabled=false;
   }
   async generate(){
-    const w=this.primary;if(w.busy())return;let config=this.config();const delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(w,config)||config);if(error){w.message(error);return;}
+    const w=this.primary;if(w.busy())return;
+    if(this.h3Masked()){
+      const revision=this.revision;
+      try{
+        await w.editor.flushManual();
+        if(w.busy()||revision!==this.revision)return;
+        const error=rippleStudioValidation(this.config());
+        if(error)return w.message(error);
+        if(w.editor.stage!=='render')await w.editor.setStage('render');
+        if(w.busy()||revision!==this.revision)return;
+      }catch(error){w.message(error.message);return;}
+    }
+    let config=this.config();const delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(w,config)||config);if(error){w.message(error);return;}
     const r=this.ensureRunner();r.source=r.sourceInfo=w.sourceInfo;r.aeFrameBase=w.aeFrameBase;r.aeFrameMode='ripple';Object.assign(r.state,{engine:config.engine,sourcePath:w.state.source,sourceName:w.sourceInfo.name||'',startFrame:config.startFrame,frameCount:config.frameCount,sourceColour:config.sourceColour,anchors:w.state.anchors,prompt:config.prompt});
     try{config=await delivery?.prepareInferenceView?.(r,'paintout',config)||config;const invalid=rippleStudioValidation(config);if(invalid)throw Error(invalid);await r.onGenerate(config);if(r.job||r.pendingSubmission)w.preview('source');}catch(error){w.message(error.message);}finally{w.render();}
   }

@@ -102,7 +102,7 @@ def describe(path,cancel=None):
     probe=json.loads(payload);s=probe['streams'][0]
     comment=probe.get('format',{}).get('tags',{}).get('comment','')
     working_space=comment.removeprefix('Zura working RGB: ') if comment.startswith('Zura working RGB: ') and s.get('codec_name')=='prores' and s.get('codec_tag_string') in ('ap4h','ap4x') else None
-    if working_space not in ('acescg','acescct','linear_rec709','srgb_display'):working_space=None
+    if working_space not in ('acescg','acescct','linear_rec709','srgb_display','rec709_oetf','rec709_gamma24'):working_space=None
     rotations = [s.get('tags', {}).get('rotate', 0)] + [item.get('rotation', 0) for item in s.get('side_data_list', [])]
     if any(abs(float(value) % 360) > .01 for value in rotations):
         raise ValueError('Bake the video rotation into the pixels before importing this shot. Export a constant-frame-rate video with normal orientation.')
@@ -216,7 +216,7 @@ def protection_mask(descriptor, frame):
     return mask.astype(np.float32) / 255.
 
 
-def mask_frames(d,start,count):
+def _raw_mask_frames(d,start,count):
     if d['kind']=='painted_tracking':
         import cv2
         offset=start-d['start']
@@ -238,6 +238,12 @@ def mask_frames(d,start,count):
         for _ in range(count): yield a
     else:
         for a in frames(d,start,count): yield a[...,0]
+
+def mask_frames(d,start,count):
+    black_floor=d.get('mask_black_floor',0)
+    for mask in _raw_mask_frames(d,start,count):
+        # Suppress compression noise in nominally black matte regions.
+        yield np.clip((mask-black_floor)/(1-2*black_floor),0,1) if black_floor else mask
 
 def encode_ct(x):
     # ACES S-2016-001, same working curve as the official LTX 2.5 HDR path.
@@ -431,18 +437,19 @@ class ZuraPaintoutCrop:
         'colour_space':(COLOUR_SPACES,),
         'start_frame':integer(0),'frame_count':integer(81,1,993),'sequence_fps':floating(25,1,120),
         'context_pixels':integer(128,32,2048),'max_crop_side':integer(768,128,4096),
-        'repair_grow':integer(16,0,256),'feather_pixels':integer(0,0,256)},'optional':{'processing_mode':(PROCESSING_MODES,), 'framing_mode':(['Plate resolution (stretch to next grid)','Smart crop (experimental)','Full frame (original method)','Full frame (fit, no crop)','Source resolution (pad, no resize)','Full frame (stretch to working size)'],), 'render_width':integer(1152,64,4096), 'render_height':integer(640,64,4096), 'processing_scale':('FLOAT',{'default':1.0,'min':0.25,'max':1.0,'step':0.25})}}
+        'repair_grow':integer(16,0,256),'feather_pixels':integer(0,0,256)},'optional':{'processing_mode':(PROCESSING_MODES,), 'framing_mode':(['Plate resolution (stretch to next grid)','Smart crop (experimental)','Full frame (original method)','Full frame (fit, no crop)','Source resolution (pad, no resize)','Full frame (stretch to working size)'],), 'render_width':integer(1152,64,4096), 'render_height':integer(640,64,4096), 'processing_scale':('FLOAT',{'default':1.0,'min':0.25,'max':1.0,'step':0.25}), 'mask_black_floor':('FLOAT',{'default':0.,'min':0.,'max':.20,'step':.01})}}
     RETURN_TYPES=('IMAGE','MASK','ZURA_PLATE','INT','INT','INT','FLOAT','STRING')
     RETURN_NAMES=('crop_frames','crop_mask','plate','width','height','padded_frames','fps','crop_report')
     FUNCTION='prepare'; CATEGORY=CATEGORY
     @classmethod
     def IS_CHANGED(cls,**kw):return float('nan')
     @cpu_frames
-    def prepare(self,plate_path,mask_path,colour_space,start_frame,frame_count,sequence_fps,context_pixels,max_crop_side,repair_grow,feather_pixels,processing_mode='HDR (ACEScct)',framing_mode='Smart crop (experimental)',render_width=1152,render_height=640,processing_scale=1.0):
+    def prepare(self,plate_path,mask_path,colour_space,start_frame,frame_count,sequence_fps,context_pixels,max_crop_side,repair_grow,feather_pixels,processing_mode='HDR (ACEScct)',framing_mode='Smart crop (experimental)',render_width=1152,render_height=640,processing_scale=1.0,mask_black_floor=0.0):
         if processing_scale not in (1.,.75,.5,.25):raise ValueError('Choose a supported processing scale')
         if not str(plate_path).strip():raise ValueError('Select the original footage before running the paintout')
         if not isinstance(mask_path,dict) and not str(mask_path).strip():raise ValueError('Select matching removal-mask footage: white = remove, black = keep')
         d=describe(plate_path);m=mask_path if isinstance(mask_path,dict) else describe(mask_path)
+        if mask_black_floor:m={**m,'mask_black_floor':mask_black_floor}
         colour_space=selected_space(d,colour_space)
         if (m['width'],m['height'])!=(d['width'],d['height']):raise ValueError('Mask and plate dimensions must match exactly')
         if d['kind']=='video' and m['kind']=='video' and abs(d['fps']-m['fps'])>.001:raise ValueError('Mask/plate fps mismatch')
@@ -503,6 +510,7 @@ class ZuraPaintoutCrop:
         ims=[];ms=[];progress=frame_progress(frame_count)
         for a,b in zip(frames(d,start_frame,frame_count),mask_frames(m,start_frame,frame_count)):
             if a.shape[:2]!=(H,W) or b.shape!=(H,W):raise ValueError('Sequence resolution changes mid-shot')
+            if mask_black_floor:b=(b>.5).astype(np.float32)
             ims.append(crop_work(a,c,colour_space));ms.append(crop_work(b,c,colour_space,True)[...,0])
             progress(len(ims))
         image=torch.cat(ims);mask=torch.cat(ms)
@@ -772,11 +780,15 @@ def _full_frame_delivery(plate,match_context):
 
 class ZuraPaintoutUncrop:
     @classmethod
-    def INPUT_TYPES(cls):return {'required':{'decoded_crop':('IMAGE',),'plate':('ZURA_PLATE',),'output_name':string('paintout/take'),'precision':(['float32','float16'],),'match_context':('BOOLEAN',{'default':True})},'optional':{'export_format':(EXPORT_FORMATS,), 'motion_preview':('BOOLEAN',{'default':True}), 'ae_frame_contract':string(''), 'restore_source_size':('BOOLEAN',{'default':True}), 'verify_source_clock':('BOOLEAN',{'default':False})}}
+    def INPUT_TYPES(cls):return {'required':{'decoded_crop':('IMAGE',),'plate':('ZURA_PLATE',),'output_name':string('paintout/take'),'precision':(['float32','float16'],),'match_context':('BOOLEAN',{'default':True})},'optional':{'export_format':(EXPORT_FORMATS,), 'motion_preview':('BOOLEAN',{'default':True}), 'ae_frame_contract':string(''), 'restore_source_size':('BOOLEAN',{'default':True}), 'verify_source_clock':('BOOLEAN',{'default':False}), 'preserve_source_sdr':('BOOLEAN',{'default':False}), 'preserve_add_surrounds':('BOOLEAN',{'default':False}), 'addition_surface_frame':integer(-1,-1)}}
     RETURN_TYPES=('STRING',);RETURN_NAMES=('saved_sequence',);OUTPUT_NODE=True;FUNCTION='save';CATEGORY=CATEGORY
     @cpu_frames
-    def save(self,decoded_crop,plate,output_name,precision,match_context,export_format='EXR sequence',motion_preview=False,ae_frame_contract='',restore_source_size=True,verify_source_clock=False):
+    def save(self,decoded_crop,plate,output_name,precision,match_context,export_format='EXR sequence',motion_preview=False,ae_frame_contract='',restore_source_size=True,verify_source_clock=False,preserve_source_sdr=False,preserve_add_surrounds=False,addition_surface_frame=-1):
         import folder_paths
+        if preserve_source_sdr:
+            if export_format!='SDR video' or plate['space'] not in ('srgb_display','rec709_oetf','rec709_gamma24'):
+                raise ValueError('Source signal preservation requires sRGB or Rec.709 SDR video.')
+            plate={**plate,'sdr_delivery_encoding':plate['space']}
         if ae_frame_contract:
             from ..comfylink.frame_contract import validate_interval
             source=plate['source']
@@ -786,6 +798,9 @@ class ZuraPaintoutUncrop:
         ph,pw=plate['padded'];rh,rw=plate['resized'];x,y,w,h=plate['rect']
         if tuple(decoded_crop.shape[1:3])!=(ph,pw):raise ValueError('Decoded crop size differs from crop metadata')
         full_frame=_full_frame_delivery(plate,match_context)
+        if addition_surface_frame >= 0 and (not preserve_add_surrounds or not restore_source_size
+                or not plate['start'] <= addition_surface_frame < plate['start']+plate['count']):
+            raise ValueError('Select a surface reference frame inside the addition clip.')
         if not restore_source_size and (ae_frame_contract or not full_frame):
             raise ValueError('This delivery needs the source dimensions. Enable Return at source resolution.')
         base=Path(folder_paths.get_output_directory());relative=Path(output_name)
@@ -803,7 +818,7 @@ class ZuraPaintoutUncrop:
         try:
             still_exports=[]
             metrics=[]; shared_fit=None
-            if match_context and not plate.get('subtitle_full_crop'):
+            if match_context and not preserve_add_surrounds and not plate.get('subtitle_full_crop'):
                 # One robust correction for the whole selected shot, avoiding framewise grade pumping.
                 fits=[]
                 fit_frames=set(np.linspace(0,plate['count']-1,min(12,plate['count']),dtype=int).tolist())
@@ -821,7 +836,23 @@ class ZuraPaintoutUncrop:
                 working=unworking(raw,plate['space'],plate.get('processing','HDR (ACEScct)'))
                 return (resize(working,h,w) if restore_source_size else working)[0]
 
-            if full_frame:
+            surface=None
+            if addition_surface_frame >= 0:
+                from .addition_matte import addition_matte
+                from .addition_surface import AdditionSurface
+                plate_source=plate['source']
+                source_anchor=next(frames(plate_source,addition_surface_frame,1))[y:y+h,x:x+w]
+                selection=next(mask_frames(plate['mask'],addition_surface_frame,1))[y:y+h,x:x+w]
+                protected=protection_mask(plate['mask'],addition_surface_frame)[y:y+h,x:x+w]
+                anchor=addition_surface_frame-plate['start']
+                generated=decoded_frame(anchor)
+                rendered=from_linear(generated,plate['space']).numpy()
+                matte=addition_matte(source_anchor,rendered,selection)
+                matte[protected>.001]=0
+                surface=AdditionSurface(generated.numpy(),matte,(x,y),(plate_source['width'],plate_source['height']))
+                motion=surface.track(frames(plate_source,plate['start'],plate['count']),anchor,plate['count'])
+                originals=frames(plate_source,plate['start'],plate['count'])
+            elif full_frame:
                 # The entire source raster is replaced. Its pixels and matte
                 # distances cannot affect the result, so avoid a second decode.
                 originals=range(plate['count'])
@@ -829,25 +860,46 @@ class ZuraPaintoutUncrop:
                 originals=zip(frames(plate['source'],plate['start'],plate['count']),
                               mask_frames(plate['mask'],plate['start'],plate['count']))
             for i,original in enumerate(originals):
-                generated=decoded_frame(i)
-                if full_frame:
+                if surface is not None:
+                    a=original
+                    protected=protection_mask(plate['mask'],plate['start']+i)
+                    src=to_linear(torch.from_numpy(a),plate['space']).numpy()
+                    result,matte=surface.composite(src,motion[i],protected)
+                    support=matte>0
+                    a[support]=from_linear(torch.from_numpy(result[support]),plate['space']).numpy()
+                    fit=dict(gain=[1,1,1],offset=[0,0,0])
+                    mask_exports.append(matte)
+                elif full_frame:
+                    generated=decoded_frame(i)
                     a=from_linear(generated,plate['space']).numpy()
                     fit=dict(gain=[1,1,1],offset=[0,0,0])
                     mask_exports.append_full_frame()
                 else:
+                    generated=decoded_frame(i)
                     a,m=original
                     src=to_linear(torch.from_numpy(a[y:y+h,x:x+w].copy()),plate['space']).numpy()
                     protected=protection_mask(plate['mask'],plate['start']+i)[y:y+h,x:x+w]
-                    if plate.get('subtitle_full_crop'):
+                    if preserve_add_surrounds:
+                        from .addition_matte import addition_matte
+                        rendered=from_linear(generated,plate['space']).numpy()
+                        matte=addition_matte(a[y:y+h,x:x+w],rendered,m[y:y+h,x:x+w])
+                        matte[protected>.001]=0
+                        support=matte>0
+                        result=src.copy()
+                        weight=matte[support,None]
+                        result[support]+=(generated.numpy()[support]-src[support])*weight
+                        fit=dict(gain=[1,1,1],offset=[0,0,0])
+                    elif plate.get('subtitle_full_crop'):
                         result,support=composite_subtitle_crop(src,generated.numpy(),plate['rect'],(a.shape[1],a.shape[0]),plate.get('subtitle_feather',16))
+                        matte=subtitle_matte(plate['rect'],(a.shape[1],a.shape[0]),plate.get('subtitle_feather',16))
                         fit=dict(gain=[1,1,1],offset=[0,0,0])
                     else:
                         result,fit=composite_crop(src,generated.numpy(),m[y:y+h,x:x+w],plate['grow'],plate['feather'],False,shared_fit,protection=protected)
-                    matte=subtitle_matte(plate['rect'],(a.shape[1],a.shape[0]),plate.get('subtitle_feather',16)) if plate.get('subtitle_full_crop') else repair_matte(m[y:y+h,x:x+w],plate['grow'],plate['feather'],protected)[0]
+                        matte=repair_matte(m[y:y+h,x:x+w],plate['grow'],plate['feather'],protected)[0]
                     full_matte=np.zeros(a.shape[:2],dtype=np.float32);full_matte[y:y+h,x:x+w]=matte;mask_exports.append(full_matte)
                     encoded=from_linear(torch.from_numpy(result),plate['space']).numpy()
                     # Keep original encoded values outside the matte, including negatives and HDR highlights.
-                    if not plate.get('subtitle_full_crop'):
+                    if not preserve_add_surrounds and not plate.get('subtitle_full_crop'):
                         matte=maximum_filter(m[y:y+h,x:x+w]>.001,size=2*plate['grow']+1)
                         support=distance_transform_edt(~matte)<plate['feather'] if plate['feather'] else matte
                         support|=matte
@@ -855,17 +907,21 @@ class ZuraPaintoutUncrop:
                         if not matte.any():support[:]=False
                     region=a[y:y+h,x:x+w].copy();region[support]=encoded[support]
                     a[y:y+h,x:x+w]=region
-                linear=to_linear(torch.from_numpy(a),plate['space'])
+                pixels=torch.from_numpy(a)
                 if export_format not in ('HLG video','SDR video'):
                     # Preserve original ACEScg EXR pixels exactly. Other sources are delivered in ACEScg.
-                    master=a if plate['space']=='acescg' else linear.numpy()
+                    master=a if plate['space']=='acescg' else to_linear(pixels,plate['space']).numpy()
                     save_exr(target/f'frame_{plate["start"]+i:06d}.exr',master,'acescg',precision=='float16')
                 if plate['count']==1 and not is_hdr(plate['space']) and export_format=='SDR video':still_exports.append(save_still_png(target,base,a))
-                delivery.append(linear)
+                delivery.append(pixels if preserve_source_sdr else to_linear(pixels,plate['space']))
                 metrics.append(fit)
                 progress(i+1)
             exports=mask_exports.finish()+sequence_exports(target,base)+still_exports
             metadata=dict(exports=exports,plate={k:v for k,v in plate.items() if not k.startswith('_')},precision=precision,match_context=match_context,colour_fits=metrics,notes='RGB only. Source alpha/AOV/header metadata are not copied. Video exports copy source audio when present, trimmed to the selected range. Sequence fps is authoritative.')
+            if surface is not None:
+                metadata['surface_track']=dict(reference_frame=addition_surface_frame,
+                                               contact=surface.contact.tolist(),
+                                               transforms=np.asarray(motion).tolist())
             (target/'paintout.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8')
             previews=delivery.finish()
             if verify_source_clock:

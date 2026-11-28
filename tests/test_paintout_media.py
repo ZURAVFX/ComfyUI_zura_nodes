@@ -9,6 +9,7 @@ import types
 import unittest
 
 import numpy as np
+import cv2
 from scipy.signal import correlate, correlation_lags
 
 
@@ -16,6 +17,8 @@ package = types.ModuleType('zura_media_test')
 package.__path__ = [str(Path(__file__).resolve().parents[1] / 'paintout')]
 sys.modules.setdefault('zura_media_test', package)
 media = importlib.import_module('zura_media_test.media')
+addition_matte = importlib.import_module('zura_media_test.addition_matte').addition_matte
+AdditionSurface = importlib.import_module('zura_media_test.addition_surface').AdditionSurface
 
 
 def ffmpeg(*args):
@@ -70,6 +73,44 @@ class AudioDeliveryTests(unittest.TestCase):
             lag = correlation_lags(len(decoded), len(expected))[int(np.argmax(correlation))]
             self.assertLessEqual(abs(int(lag)), 2)
             self.assertGreater(float(np.corrcoef(decoded, expected)[0, 1]), .8)
+
+
+class AdditionMatteTests(unittest.TestCase):
+    def test_excludes_the_surrounding_patch_and_keeps_the_new_object(self):
+        y, x = np.ogrid[:160, :180]
+        selection = (((x - 90) / 65) ** 2 + ((y - 84) / 66) ** 2 < 1).astype(np.float32)
+        source = np.broadcast_to((.4 + .012 * np.cos(x / 3) * np.sin(y / 3))[..., None],
+                                 (160, 180, 3)).astype(np.float32)
+        generated = source.copy()
+        generated[selection > 0] -= .06
+        generated[42:111, 81:98] = (.7, .25, .12)
+        generated[59:73, 81:98] = source[59:73, 81:98] - .06
+        generated[104:117, 74:107] = (.09, .09, .09)
+        matte = addition_matte(source, generated, selection)
+        self.assertEqual(float(matte[65, 90]), 1)
+        self.assertGreater(float(matte[110, 84]), .95)
+        self.assertEqual(float(matte[80, 42]), 0)
+        self.assertEqual(float(matte[selection == 0].max()), 0)
+
+    def test_locks_an_insert_in_both_directions_and_respects_foreground(self):
+        random = np.random.default_rng(26)
+        textured = cv2.GaussianBlur(random.random((168, 224), dtype=np.float32), (3, 3), .5)
+        source = np.repeat(textured[..., None], 3, axis=-1)
+        shifts = [(-7, 4), (0, 0), (7, -4)]
+        frames = [cv2.warpAffine(source, np.float32([[1, 0, dx], [0, 1, dy]]), (224, 168))
+                  for dx, dy in shifts]
+        surface = AdditionSurface(np.full((40, 32, 3), .8, np.float32),
+                                  np.ones((40, 32), np.float32), (100, 74), (224, 168))
+        motion = surface.track(frames, 1, 3)
+        reference = np.append(surface.contact, 1)
+        for shift, transform in zip(shifts, motion, strict=True):
+            np.testing.assert_allclose(transform @ reference - surface.contact, shift, atol=.35)
+        protection = np.zeros((168, 224), dtype=np.float32)
+        protection[70:111, 108:143] = 1
+        composite, matte = surface.composite(frames[2], motion[2], protection)
+        self.assertGreater(np.count_nonzero(matte), 0)
+        np.testing.assert_array_equal(composite[protection > 0], frames[2][protection > 0])
+        np.testing.assert_array_equal(composite[matte == 0], frames[2][matte == 0])
 
 
 if __name__ == '__main__':

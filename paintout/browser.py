@@ -119,9 +119,9 @@ def pick(kind):
     # All dialog text is fixed; no request text is interpolated into shell code.
     filters={
         'model':'Model files (*.safetensors;*.pt;*.pth;*.onnx;*.ckpt;*.bin)|*.safetensors;*.pt;*.pth;*.onnx;*.ckpt;*.bin',
-        'footage':'Footage (*.mov;*.mp4;*.mxf;*.mkv;*.avi)|*.mov;*.mp4;*.mxf;*.mkv;*.avi|Images (*.exr;*.tif;*.tiff;*.png)|*.exr;*.tif;*.tiff;*.png',
+        'footage':'Footage (*.mov;*.mp4;*.mxf;*.mkv;*.avi;*.webm)|*.mov;*.mp4;*.mxf;*.mkv;*.avi;*.webm|Images (*.exr;*.tif;*.tiff;*.png)|*.exr;*.tif;*.tiff;*.png',
         'anchor':'Edited frames (*.png;*.jpg;*.jpeg;*.exr;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.exr;*.tif;*.tiff',
-        'mask':'Grayscale mask image or video (*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.mov;*.mp4;*.mkv)|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.mov;*.mp4;*.mkv'}
+        'mask':'Grayscale mask image or video (*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.mov;*.mp4;*.mkv;*.webm)|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.mov;*.mp4;*.mkv;*.webm'}
     if kind=='sequence':
         dialog="$d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Select the frame sequence folder'; if($d.ShowDialog($owner) -eq 'OK') { ConvertTo-Json -InputObject @($d.SelectedPath) -Compress }"
     else:
