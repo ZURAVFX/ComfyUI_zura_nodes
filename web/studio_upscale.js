@@ -1,3 +1,4 @@
+import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph,studioGraphReceipt} from './studio_graph_view.js';
 import {workspaceStorage} from './studio_storage.js';
 import {ClipTrimmer} from './studio_trim.js';
@@ -7,9 +8,10 @@ import {playbackFile} from './studio_delivery_formats.js';
 import {captureResultExports,installResultExportStyles} from './studio_result_exports.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 import {durationLabel,installOwnedNodeProgress} from './studio_progress.js';
+import {ResolutionPicker} from './studio_resolution.js';
 import {buildUpscaleGraph,DEFAULT_UPSCALE_MODEL,H3_IC_REFINE,UPSCALE_MODELS,h3RefineProblem,RTX_UPSCALE,rtxCapabilities,rtxSize,upscaleAvailability,upscaleFrameConfig,addUpscaleFramePreviews} from './studio_upscale_recipes.js';
 
-import {EXTEND_DEFAULT,EXTEND_MODELS,EXTEND_SETTINGS,buildExtendGraph,extendAvailability,extendPlan} from './studio_extend_recipes.js';
+import {EXTEND_DEFAULT,EXTEND_MODELS,EXTEND_SETTINGS,EXTEND_OUTPUT_LIMITS,EXTEND_OUTPUT_DEFAULT,buildExtendGraph,extendAvailability,extendOutputSize,extendPlan,supportsExtendOutput} from './studio_extend_recipes.js';
 
 const KEY='zura-upscale-workspace-v1';
 const HDR_REFINE='ltx25_hdr_refine_x2';
@@ -55,6 +57,7 @@ export class UpscaleWorkspace{
     this.refineOutput=saved.refineOutput==='sdr'?'sdr':'hdr';
     this.model=Object.hasOwn(this.models,saved.model)?saved.model:extending?EXTEND_DEFAULT:DEFAULT_UPSCALE_MODEL;
     this.extension=extending?{...EXTEND_SETTINGS,...saved.extension}:null;
+    this.extendOutput=extending?{...EXTEND_OUTPUT_DEFAULT,...saved.extendOutput}:null;
     this.result=saved.result||null;
     this.job=saved.job||null;
     this.pendingSubmission=saved.pendingSubmission||null;
@@ -83,9 +86,9 @@ export class UpscaleWorkspace{
         <div class="zalpha-attachments"><button type="button" class="zc-attachment" data-source hidden>Replace video</button><input type="file" data-file accept=".mp4,.mov,.mkv,.webm,video/*" hidden><span data-source-meta></span></div>
         <details data-trim class="zalpha-trim" hidden><summary><span>Trim clip</span><span data-range></span></summary><div data-trimmer></div><div class="zalpha-trim-fields"><label>In frame <input type="number" min="1" step="1" data-in></label><label>Out frame <input type="number" min="1" step="1" data-out></label><button type="button" data-full>Use full clip</button></div></details>
         <label data-prompt-control class="zup-prompt" hidden><span>${extending?'Extension prompt':'Refinement prompt'} <small>Optional</small></span><textarea data-prompt class="zc-shared-prompt" aria-label="${extending?'Extension prompt':'Refinement prompt'}" placeholder="Describe how the refinement should look" maxlength="1000"></textarea></label>
-        ${extending?'<div class="zup-extension-controls"><label>Add seconds <input type="number" data-seconds min="0.25" max="10" step="0.25"></label><label>Ending context (s) <input type="number" data-context min="0.25" max="4.25" step="0.25"></label><label>Processing (MP) <input type="number" data-megapixels min="0.16" max="1.05" step="0.01"></label><details class="zc-tool-popup zup-extend-settings"><summary>Settings</summary><div><label>Steps <input type="number" data-steps min="4" max="50"></label><label>Seed <input type="number" data-seed min="0" max="9007199254740991"></label><label data-turbo-control>Turbo strength <input type="number" data-turbo-strength min="0" max="1" step="0.05"></label><label><input type="checkbox" data-audio> Generate audio for the extension</label></div></details></div>':''}
+        ${extending?'<div class="zup-extension-controls"><label>Add seconds <input type="number" data-seconds min="0.25" max="10" step="0.25"></label><label>Ending context (s) <input type="number" data-context min="0.25" max="4.25" step="0.25"></label><details class="zc-tool-popup zup-extend-settings"><summary>Settings</summary><div><label>H3 processing (MP) <input type="number" data-megapixels min="0.16" max="1.05" step="0.01"></label><label>Steps <input type="number" data-steps min="4" max="50"></label><label>Seed <input type="number" data-seed min="0" max="9007199254740991"></label><label data-turbo-control>Turbo strength <input type="number" data-turbo-strength min="0" max="1" step="0.05"></label><label><input type="checkbox" data-audio> Generate audio for the extension</label></div></details></div>':''}
         <details class="zup-negative" data-negative-control hidden><summary>Avoid… <span data-negative-status hidden>Added</span></summary><textarea data-negative class="zc-shared-prompt" aria-label="Negative prompt" placeholder="Describe changes to avoid, such as halos, smearing or altered lettering" maxlength="1000"></textarea></details>
-        <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><label class="zup-model">Model <select data-model aria-label="Video model"></select></label><span class="zc-tool" data-resolution>2×</span><label data-rtx-scale-control hidden>Scale <select data-rtx-scale aria-label="RTX upscale factor"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label><label data-rtx-quality-control hidden>Quality <select data-rtx-quality aria-label="RTX quality"></select></label><label class="zup-detail" data-rtx-strength-control hidden>Strength <input data-rtx-strength type="range" min="0" max="1" step="0.05" aria-label="RTX effect strength"><output data-rtx-strength-value></output></label><label data-h3-size-control hidden>Size <select data-h3-size aria-label="H3 refinement resolution"><option value="2">1080p class</option><option value="3.5">2K class</option></select></label><label data-refine-scale-control hidden>Size <select data-refine-scale aria-label="Refine output size"><option value="1">Original size</option><option value="2">2×</option></select></label><label class="zup-detail" data-detail-control title="0% uses the bicubic base. 100% keeps all detail added by the Flash decoder.">Flash detail <input data-detail type="range" min="0" max="1" step="0.05" aria-label="Detail enhancement"><output data-detail-value></output></label><details class="zc-tool-popup gs-model-help" data-models hidden></details><label class="zc-output-choice">Output:<select data-refine-output aria-label="Output range"><option value="sdr">SDR</option><option value="hdr">HDR</option></select></label></div><div class="zalpha-actions"><button type="button" data-frame-preview hidden title="Preview the current frame with the selected model">Preview frame</button><button type="button" class="gs-primary" data-generate>Upscale video</button></div></div>
+        <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><label class="zup-model">Model <select data-model aria-label="Video model"></select></label><span class="zc-tool" data-resolution>2×</span>${extending?'<details class="zc-tool-popup" data-extend-size><summary aria-label="Output resolution">Resolution</summary><div class="zc-tool-panel"></div></details>':''}<label data-rtx-scale-control hidden>Scale <select data-rtx-scale aria-label="RTX upscale factor"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label><label data-rtx-quality-control hidden>Quality <select data-rtx-quality aria-label="RTX quality"></select></label><label class="zup-detail" data-rtx-strength-control hidden>Strength <input data-rtx-strength type="range" min="0" max="1" step="0.05" aria-label="RTX effect strength"><output data-rtx-strength-value></output></label><label data-h3-size-control hidden>Size <select data-h3-size aria-label="H3 refinement resolution"><option value="2">1080p class</option><option value="3.5">2K class</option></select></label><label data-refine-scale-control hidden>Size <select data-refine-scale aria-label="Refine output size"><option value="1">Original size</option><option value="2">2×</option></select></label><label class="zup-detail" data-detail-control title="0% uses the bicubic base. 100% keeps all detail added by the Flash decoder.">Flash detail <input data-detail type="range" min="0" max="1" step="0.05" aria-label="Detail enhancement"><output data-detail-value></output></label><details class="zc-tool-popup gs-model-help" data-models hidden></details><label class="zc-output-choice">Output:<select data-refine-output aria-label="Output range"><option value="sdr">SDR</option><option value="hdr">HDR</option></select></label></div><div class="zalpha-actions"><button type="button" data-frame-preview hidden title="Preview the current frame with the selected model">Preview frame</button><button type="button" class="gs-primary" data-generate>Upscale video</button></div></div>
         <p class="zalpha-status" data-range-hint hidden></p>
         <p class="zalpha-status" data-detail-hint hidden>Blends detail from the Flash decoder. 0% keeps the bicubic upscale, 100% keeps all model detail.</p>
         <p class="zalpha-status" data-status role="status"></p>
@@ -112,7 +115,11 @@ export class UpscaleWorkspace{
         this.setFrames(first,Math.max(first,last));
       },
     });
-    this.$('add').onclick=this.$('source').onclick=()=>this.$('file').click();
+    this.$('add').onclick=()=>this.$('file').click();
+    this.$('source').hidden=false;
+    this.$('source').textContent='Source video';
+    this.$('source').onclick=()=>{if(this.source)this.preview('source');else this.$('file').click();};
+    this.sourceAttachment=removableAttachment(this.$('source'),'Remove source video',()=>this.reset());
     this.$('file').onchange=event=>{
       const file=event.target.files?.[0];
       event.target.value='';
@@ -140,6 +147,17 @@ export class UpscaleWorkspace{
       void this.checkModels();
     };
     if(extending){
+      this.extendSizePicker=new ResolutionPicker(this.$('extend-size'),{
+        prefix:'zup-extend-size',cap:EXTEND_OUTPUT_LIMITS,change:patch=>{
+          if(this.busy())return;
+          const previous=this.extendOutput;
+          const size=extendOutputSize(this.source?.width,this.source?.height,previous);
+          const next={...previous,...(patch.shape==='custom'&&size?size:{}),...patch};
+          try{extendOutputSize(this.source?.width,this.source?.height,next);this.extendOutput=next;this.message('');this.save();}
+          catch(error){this.message(error.message);}
+          this.render();
+        },
+      });
       this.$('prompt').placeholder='Describe what should happen after the last frame';
       for(const [field,key] of Object.entries({seconds:'seconds',context:'context',megapixels:'megapixels',steps:'steps',seed:'seed','turbo-strength':'turboStrength'})){
         const control=this.$(field);
@@ -212,7 +230,7 @@ export class UpscaleWorkspace{
     this.render();
   }
 
-  $(name){return this.page.querySelector(`[data-${name}]`);}
+  $(name){return this.page.querySelector(name==='source'?'button[data-source]':`[data-${name}]`);}
   fetch(path,body){return this.owner.fetch(path,body);}
   fileURL(file){return this.api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:(file.subfolder||'').replaceAll('\\','/'),type:file.type}));}
   sourceURL(){
@@ -272,11 +290,11 @@ export class UpscaleWorkspace{
   }
   busy(){return !!(this.uploadController||this.submitting||this.job||this.pendingSubmission);}
   refining(){return ['ltx25_tiled_x2',HDR_REFINE,H3_IC_REFINE].includes(this.model);}
-  config(){const {id,width,height,frames,fps}=this.source||{};return {...this.extension,sourceId:id,fps,file:this.source?.file,start:this.range?.start||0,duration:this.range?.duration||0,detail:this.detail,model:this.model,width,height,rtxScale:this.rtxScale,rtxQuality:this.rtxQuality,rtxStrength:this.rtxStrength,prompt:this.prompt,negativePrompt:this.negativePrompt,refineScale:this.refineScale,refineOutput:this.refineOutput,h3Megapixels:this.h3Megapixels,frames:this.range?Math.round(this.range.duration*fps):frames};}
+  config(){const {id,width,height,frames,fps}=this.source||{};return {...this.extension,outputSize:this.extendOutput??undefined,sourceId:id,fps,file:this.source?.file,start:this.range?.start||0,duration:this.range?.duration||0,detail:this.detail,model:this.model,width,height,rtxScale:this.rtxScale,rtxQuality:this.rtxQuality,rtxStrength:this.rtxStrength,prompt:this.prompt,negativePrompt:this.negativePrompt,refineScale:this.refineScale,refineOutput:this.refineOutput,h3Megapixels:this.h3Megapixels,frames:this.range?Math.round(this.range.duration*fps):frames};}
   save(){
     try{
       const {source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}=this;
-      this.storage.setItem(this.key,JSON.stringify({extension:this.extension,source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}));
+      this.storage.setItem(this.key,JSON.stringify({extension:this.extension,extendOutput:this.extendOutput,source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}));
       return true;
     }catch{return false;}
   }
@@ -317,7 +335,13 @@ export class UpscaleWorkspace{
     const busy=this.busy(),source=this.source;
     const needsSetup=this.availability?.ready===false;
     this.$('add').disabled=this.$('source').disabled=this.$('detail').disabled=this.$('full').disabled=this.$('model').disabled=busy;
-    this.$('source').hidden=!source;
+    this.sourceAttachment.slot.hidden=!source;
+    this.sourceAttachment.remove.hidden=!source;
+    this.sourceAttachment.remove.disabled=busy;
+    this.$('source').disabled=!source&&busy;
+    this.$('source').classList.toggle('has-media',!!source);
+    this.$('source').title=source?.name||'Source video';
+    setAttachmentVideoThumbnail(this.$('source'),source?.thumbnailURL&&this.api.apiURL(source.thumbnailURL),source&&this.sourceURL());
     this.$('source-meta').textContent=source?`${source.name} · ${source.width} × ${source.height} · ${Number(source.fps.toFixed(3))} fps`:'';
 
     const refine=this.refining(),rtx=this.model===RTX_UPSCALE,h3IC=this.model===H3_IC_REFINE;
@@ -325,10 +349,10 @@ export class UpscaleWorkspace{
     const scale=refine?this.refineScale:this.models[this.model].scale||2;
     const plan=this.extending&&source?extendPlan(this.config()):null;
     const size=source&&(rtx?rtxSize(source.width,source.height,this.rtxScale):{width:source.width*scale,height:source.height*scale});
-    this.$('resolution').hidden=h3IC;
+    this.$('resolution').hidden=this.extending||h3IC;
     this.$('h3-size-control').hidden=!h3IC;
     this.$('h3-size').disabled=busy;
-    this.$('resolution').textContent=plan?plan.width+' × '+plan.height+' processing':size?size.width+' × '+size.height:'';
+    this.$('resolution').textContent=size?size.width+' × '+size.height:'';
     const rtxOutOfRange=rtx&&size&&Object.values(size).some(n=>n<64||n>8192);
     this.$('rtx-scale-control').hidden=this.$('rtx-quality-control').hidden=!rtx;
     this.$('rtx-scale').disabled=this.$('rtx-quality').disabled=this.$('rtx-strength').disabled=busy;
@@ -356,6 +380,12 @@ export class UpscaleWorkspace{
     if(this.extending){
       for(const field of ['seconds','context','megapixels','steps','seed','turbo-strength','audio'])this.$(field).disabled=busy;
       this.$('turbo-control').hidden=this.model!==EXTEND_DEFAULT;
+      const outputSize=plan?.output??extendOutputSize(source?.width,source?.height,this.extendOutput);
+      const locked=!!this.modelInfo&&!supportsExtendOutput(this.modelInfo);
+      const hint=locked?'Restart ComfyUI to change the output size.':plan
+        ?`H3 generates at ${plan.width} × ${plan.height}. Both exports use the selected output size. Different aspect ratios add padding.`
+        :'Add a video to match its resolution or proportions.';
+      this.extendSizePicker.sync(this.extendOutput,outputSize,{busy,locked,hint});
     }
     const output=this.$('refine-output'),canChooseOutput=this.model===HDR_REFINE;
     output.value=canChooseOutput?this.refineOutput:'sdr';
@@ -380,7 +410,8 @@ export class UpscaleWorkspace{
     const hint=wrongSource?(this.extending?'Add an SDR video to extend.':source.hdr?'Choose LTX Refine (HDR) for this source.':'LTX Refine (HDR) needs an HDR source video.'):rtxOutOfRange?'Choose an RTX scale that gives dimensions between 64 and 8192 pixels.':'';
     this.$('range-hint').hidden=!(hint||h3Problem);
     this.$('range-hint').textContent=hint||h3Problem;
-    this.$('generate').disabled=busy||(!needsSetup&&(!source||wrongSource||rtxOutOfRange||!!h3Problem));
+    const needsResize=plan&&source&&(plan.output.width!==source.width||plan.output.height!==source.height);
+    this.$('generate').disabled=busy||(!needsSetup&&(!source||wrongSource||rtxOutOfRange||!!h3Problem||(needsResize&&!supportsExtendOutput(this.modelInfo))));
     this.$('frame-preview').hidden=this.extending||h3IC;
     this.$('frame-preview').disabled=busy||!source||!!wrongSource||!!rtxOutOfRange;
     this.$('generate').textContent=busy?'Working…':needsSetup?'Set up '+this.models[this.model].label:this.extending?'Extend video':refine?'Refine video':'Upscale video';
@@ -440,7 +471,7 @@ export class UpscaleWorkspace{
       const fps=Number(info.fps),duration=Number(asset.duration);
       if(![fps,duration,info.width,info.height].every(value=>Number.isFinite(value)&&value>0)||!Number.isInteger(info.frames)||info.frames<1)throw Error('Could not read this clip’s dimensions or timing.');
       this.source={id:asset.id,file:asset.file,name:asset.name||file.name,width:info.width,
-        height:info.height,frames:info.frames,fps,duration,hdr};
+        height:info.height,frames:info.frames,fps,duration,hdr,thumbnailURL:asset.thumbnail_url||info.thumbnail_url};
       this.setPlayback(info);
       if(!this.extending&&(hdr&&this.model!==HDR_REFINE||!hdr&&this.model===HDR_REFINE)){
         this.model=hdr?HDR_REFINE:DEFAULT_UPSCALE_MODEL;

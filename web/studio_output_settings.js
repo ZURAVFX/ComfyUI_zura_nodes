@@ -3,6 +3,7 @@ import {EXRExportPreference,hasEXROutput} from './studio_exr_precision.js';
 import {StudioDeliveryControls} from './studio_delivery_controls.js';
 import {installStudioModelViews} from './studio_model_view.js';
 import {StudioMediaImport} from './studio_media_import.js';
+import {StudioOpenAISettings} from './studio_openai.js';
 const IMAGE_FORMATS=new Map([['png8',['PNG · 8-bit','uint8',8]],['png16',['PNG · 16-bit storage','uint16',16]],['tiff16',['TIFF · 16-bit storage','uint16',16]],['exr_float',['EXR · SDR float (advanced)','float32',32]]]);
 const imageFolder=file=>typeof (file?.subfolder||'')==='string'?(file.subfolder||'').replaceAll('\\','/'):null;
 const imageFile=file=>{const folder=imageFolder(file);return file?.type==='output'&&typeof file.filename==='string'&&file.filename.length>0&&!/[\\/\0]/.test(file.filename)&&folder!==null&&!/[:\0]/.test(folder)&&!folder.startsWith('/')&&!folder.split('/').some(part=>part==='.'||part==='..');};
@@ -31,6 +32,7 @@ export class StudioOutputSettings {
     panel.addEventListener('toggle',()=>{if(panel.open)void this.load();});
     this.form.onsubmit=event=>{event.preventDefault();void this.save(this.input.value);};
     panel.querySelector('[data-default]').onclick=()=>void this.save('');
+    this.openAI=new StudioOpenAISettings(this.form,api,enabled=>owner?.openAIAvailabilityChanged(enabled));
     this.delivery=new StudioDeliveryControls(root,api,owner,this);
     installStudioModelViews(this.delivery,api);
     this.mediaImport=new StudioMediaImport(this.delivery,api);
@@ -52,7 +54,7 @@ export class StudioOutputSettings {
     catch(error){this.status.textContent=error.message;}
   }
   async save(folder){
-    const buttons=this.form.querySelectorAll('button');buttons.forEach(button=>button.disabled=true);this.status.textContent='Checking folder…';
+    const buttons=this.form.querySelectorAll('.zc-output-actions > [data-default], .zc-output-actions > [type=submit]');buttons.forEach(button=>button.disabled=true);this.status.textContent='Checking folder…';
     try{const settings=await this.request('output-settings',{folder});this.folder=settings.folder;this.input.value=settings.folder;this.status.textContent='Saved. New finished work will appear here.';}
     catch(error){this.status.textContent=error.message;}
     finally{buttons.forEach(button=>button.disabled=false);}

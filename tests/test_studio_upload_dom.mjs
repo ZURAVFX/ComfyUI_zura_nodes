@@ -15,7 +15,7 @@ const {document,window}=parseHTML('<html><body></body></html>');
 // linkedom does not implement browser select setters/selectedOptions or media
 // playback. Supply those host APIs, without mocking Studio render or binding.
 Object.defineProperties(window.HTMLSelectElement.prototype,{
-  value:{configurable:true,get(){return this.querySelector('option[selected]')?.value ?? this.querySelector('option')?.value ?? '';},set(value){for(const option of this.querySelectorAll('option'))option.selected=option.value===String(value);}},
+  value:{configurable:true,get(){return this.querySelector('option[selected]')?.value ?? this.querySelector('option')?.value ?? '';},set(value){const options=[...this.querySelectorAll('option')];for(const option of options)option.removeAttribute('selected');options.find(option=>option.value===String(value))?.setAttribute('selected','');}},
   selectedOptions:{configurable:true,get(){return [...this.querySelectorAll('option')].filter(option=>option.selected);}},
 });
 Object.defineProperty(window.HTMLInputElement.prototype,'checked',{
@@ -444,3 +444,55 @@ assert.equal(ui.viewportKeyframeError([{frame:1}]),'Choose only one finished ima
 assert.ok(viewportRequests.includes('/zura/studio/upload?kind=video'));
 assert.ok(viewportRequests.includes('/zura/studio/upload?kind=image'));
 console.log('LTX viewport guides upload independently, persist their frame numbers and preserve the opening image.');
+
+ui.project=null;ui.source=null;ui.references=[];ui.readyAsset=null;ui.viewportFootage=null;ui.lookMode='build';
+ui.config={...ui.config,engine:'h3',workflow_mode:'viewport',edit_area:'scene',viewport_audio:'auto',audio_id:'',lip_sync:false};
+ui.modelStatus={...status,h3_viewport_footage:true};
+let viewportImagePath;
+api.fetchApi=async(path,options)=>{
+  viewportImagePath=path;
+  return {ok:true,json:async()=>({id:'e'.repeat(32),asset_kind:'image',file:'genj_studio/test/layout.png',name:'layout.png',width:1280,height:720})};
+};
+ui.syncForm();ui.render();
+await ui.upload('source',new File(['layout fixture'],'layout.png',{type:'image/png'}));
+assert.equal(viewportImagePath,'/zura/studio/upload?kind=image');
+assert.equal(ui.sourcePlayback(),null);
+assert.equal(ui.$('opening').hidden,false);
+assert.equal(ui.$('audio-settings').hidden,false);
+assert.equal(ui.$('audio-mode').value,'generate');
+assert.equal(ui.$('primary').disabled,false);
+assert.equal(ui.$('duration-setting').hidden,false);
+assert.equal(ui.projectBody().source,'e'.repeat(32));
+ui.viewportFootage={id:'f'.repeat(32),has_audio:true};
+ui.render();
+ui.$('audio-mode').value='footage';
+assert.equal(ui.$('audio-mode').value,'footage');
+assert.equal(ui.viewportAudioMode('footage'),'footage');
+assert.equal(ui.readConfig().viewport_audio,'footage');
+ui.audio={id:'a'.repeat(32)};
+ui.$('audio-mode').value='reference';
+assert.equal(ui.readConfig().viewport_audio,'reference');
+assert.equal(ui.readConfig().audio_id,'a'.repeat(32));
+console.log('H3 still source uploads, previews, duration, and soundtrack choices pass in the Studio DOM.');
+
+assert.equal(ui.$('viewport-guide-setting').hidden,true,'Still images do not offer video guidance');
+ui.audio=null;ui.viewportFootage=null;
+ui.source={id:'guide-video',asset_kind:'video',file:'guide.mp4',duration:3,width:1280,height:720};
+ui.references=[{id:'appearance',url:'/reference.png',name:'Appearance'}];
+ui.config={...ui.config,h3_viewport_direct:true,viewport_audio:'generate',audio_id:''};
+ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union:true}};
+ui.syncForm();ui.render();
+const guideSelect=ui.$('h3_viewport_guide');
+assert.equal(ui.$('viewport-guide-setting').hidden,false);
+for(const [value,note] of [['depth',/grayscale depth video/],['clay',/grey-shaded viewport/],['reference',/more freedom/]]){
+  guideSelect.value=value;
+  guideSelect.dispatchEvent(new window.Event('change',{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(ui.projectBody().config.h3_viewport_guide,value);
+  assert.match(ui.$('viewport-guide-note').textContent,note);
+}
+guideSelect.value='depth';ui.config=ui.readConfig();
+ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union:false}};ui.render();
+assert.equal(ui.$('primary').disabled,true);
+assert.match(ui.$('primary').textContent,/Union 2.0 setup needed/);
+console.log('H3 viewport guidance persists per shot and checks Union availability.');

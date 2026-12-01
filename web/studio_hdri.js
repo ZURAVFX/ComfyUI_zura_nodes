@@ -1,4 +1,5 @@
-import {imageDimensions} from './image_recipes.js';
+import {IMAGE_MODELS,imageDimensions} from './image_recipes.js';
+import {modelRasterOptions} from './source_model_resolution.js';
 import {workspaceStorage} from './studio_storage.js';
 import {openPanoramaEditor} from './studio_panorama_editor.js';
 import {StudioModelDownloads} from './studio_model_download.js';
@@ -7,11 +8,18 @@ const KEY='zura-hdri-builder-v1',ERP='flux-2-klein-9B-360-erp-outpaint-lora_V1.s
 const view=file=>'/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||'output'});
 const clone=value=>JSON.parse(JSON.stringify(value));
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function environmentSize(config){
+  const cap=modelRasterOptions(IMAGE_MODELS.find(model=>model.id===config.model));
+  const maxHeight=Math.floor(Math.min(cap.max/2,Math.sqrt(cap.maxPixels/2))/cap.step)*cap.step;
+  const area=Math.max(256*512,Number(config.width||2048)*Number(config.height||1024));
+  const requested=config.shape==='custom'?Number(config.height):Math.round(Math.sqrt(area/2)/32)*32;
+  const height=Math.max(256,Math.min(maxHeight,requested));
+  return {width:height*2,height};
+}
+
 export function environmentGeneration(config){
   if(config.hdri_prepared)return config;
-  const area=Math.max(256*512,Number(config.width||2048)*Number(config.height||1024));
-  const height=Math.max(256,Math.min(2048,Math.round(Math.sqrt(area/2)/32)*32));
-  return {...config,image_intent:'hdri',shape:'landscape',width:height*2,height,
+  return {...config,image_intent:'hdri',...environmentSize(config),shape:'custom',processingResolution:'manual',deliveryResolution:'custom',
     prompt:'Create a seamless 360-degree equirectangular environment panorama, full sphere, 2:1 aspect ratio, level horizon, matching left and right edges. Fill any green missing regions from the surrounding scene. Do not draw a border or labels. '+config.prompt};
 }
 

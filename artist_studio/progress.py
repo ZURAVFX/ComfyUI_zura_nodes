@@ -12,6 +12,7 @@ def _friendly_node(class_type, stage=None):
     low = name.lower()
     if stage == "design":
         if 'zurachatgptimage' in low: return 'Creating image with ChatGPT · browser account'
+        if 'zuraopenaiimage' in low: return 'Creating image with OpenAI · API key'
         if 'zurageminiimage' in low: return 'Creating image with Gemini · browser account'
         if "textencodeqwenimage21" in low or "textencodeqwenimageeditplus" in low:
             return "Preparing image references and prompt"

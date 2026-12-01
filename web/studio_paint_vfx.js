@@ -1,5 +1,7 @@
+import {AttachmentPreview,setAttachmentThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {BrushSizeControl} from './studio_brush_size.js';
+import {ResolutionPicker,RESOLUTION_SHAPES,resolutionSize} from './studio_resolution.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {paintToolIcon,PAINT_SWATCHES as SWATCHES} from './studio_paint_toolbar.js';
 import {workspaceStorage} from './studio_storage.js';
@@ -8,10 +10,12 @@ import {buildPaintVfxGraph,paintVfxAvailability,paintVfxValidation,PAINT_VFX_CAP
 import {StudioModelDownloads} from './studio_model_download.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 const KEY='zura-paint-vfx-v1';
+const CANVAS_LIMITS={step:64,min:256,max:1920,maxPixels:1920*1920};
+const CANVAS_SHAPES=RESOLUTION_SHAPES.filter(([id])=>id!=='source'&&id!=='source_size');
 const assetUrl=(api,file,type='input')=>api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||type}));
 const blob=canvas=>new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Could not save the painted frame.')),'image/png'));
 const clone=value=>JSON.parse(JSON.stringify(value));
-const initialPaintState=()=>({width:512,height:512,frames:121,fps:24,prompt:'',seed:42,colour:'#ff6347',brush:48,background:'#000000',keys:[{frame:0},{frame:120}]});
+const initialPaintState=()=>({width:512,height:512,sizeShape:'custom',sizeMegapixels:.25,frames:121,fps:24,prompt:'',seed:42,colour:'#ff6347',brush:48,background:'#000000',keys:[{frame:0},{frame:120}]});
 export function paintVfxSlots(frames){const slots=[0];for(let frame=1;frame<=frames-8;frame+=8)slots.push(frame);if(slots.at(-1)!==frames-1)slots.push(frames-1);return slots;}
 export class PaintVFXWorkspace{
   constructor(owner,{Viewer=PaintoutMaskViewer}={}){
@@ -30,20 +34,28 @@ export class PaintVFXWorkspace{
       </nav><div class="zvfx-stage"><div class="zvfx-canvas" data-vfx="canvas"></div><video data-vfx="result" controls playsinline hidden></video><a data-vfx="download" class="zvfx-download" download hidden>Download video</a></div></div>
       <div class="zvfx-timeline"><div class="zvfx-keyframes" data-vfx="keys" role="group" aria-label="Painted keyframes"></div><div class="zvfx-frame-actions" role="group" aria-label="Add painted frame"><select data-vfx="key-frame" aria-label="Frame to add"></select><button type="button" data-vfx="add-key" title="Add a painted keyframe">${paintToolIcon('addFrame')}<span>Add frame</span></button></div><span data-vfx="key-status" role="status"></span></div>
       <div class="zvfx-progress" data-vfx="progress" hidden><strong data-vfx="progress-title"></strong><progress data-vfx="bar" aria-label="Paint VFX progress"></progress><span data-vfx="progress-detail"></span><button type="button" data-vfx="cancel">Cancel run</button></div>
-      <form class="zvfx-composer"><label>Describe the effect<textarea data-vfx="prompt" rows="2" maxlength="12000" placeholder="An orange explosion expands into thick grey smoke…"></textarea></label><div class="zvfx-settings"><label class="zvfx-model">Model<select data-vfx="engine" aria-label="Paint VFX model"><option value="ltx_paint_vfx">LTX 2.5</option></select></label><details class="zvfx-settings-advanced"><summary>Settings</summary><div><label>Width<input data-vfx="width" type="number" min="256" max="1920" step="64"></label><label>Height<input data-vfx="height" type="number" min="256" max="1920" step="64"></label><label>Frames<input data-vfx="frames" type="number" min="9" max="321" step="8"></label><label>FPS<select data-vfx="fps"><option>24</option><option>25</option><option>50</option></select></label><label>Seed<input data-vfx="seed" type="number" min="0" step="1"></label></div></details><details class="zc-tool-popup" data-vfx="models"></details><button type="button" data-vfx="refresh">Check models</button><button type="submit" class="gs-primary" data-vfx="generate">Generate VFX</button></div><p data-vfx="readiness" role="status"></p><p data-vfx="message" role="status" aria-live="polite"></p><p class="zvfx-note">Painted controls are SDR sRGB. A background is a visual guide. Generated video may change it. Alpha extraction is a separate operation.</p></form><div class="zvfx-history" data-vfx="history" aria-label="Generated effects"></div>`;
+      <form class="zvfx-composer"><label>Describe the effect<textarea data-vfx="prompt" rows="2" maxlength="12000" placeholder="An orange explosion expands into thick grey smoke…"></textarea></label><div class="zvfx-settings"><label class="zvfx-model">Model<select data-vfx="engine" aria-label="Paint VFX model"><option value="ltx_paint_vfx">LTX 2.5</option></select></label><details class="zc-tool-popup" data-vfx="canvas-size"><summary aria-label="Canvas resolution">Resolution</summary><div class="zc-tool-panel"></div></details><details class="zvfx-settings-advanced"><summary>Settings</summary><div><label>Frames<input data-vfx="frames" type="number" min="9" max="321" step="8"></label><label>FPS<select data-vfx="fps"><option>24</option><option>25</option><option>50</option></select></label><label>Seed<input data-vfx="seed" type="number" min="0" step="1"></label></div></details><details class="zc-tool-popup" data-vfx="models"></details><button type="button" data-vfx="refresh">Check models</button><button type="submit" class="gs-primary" data-vfx="generate">Generate VFX</button></div><p data-vfx="readiness" role="status"></p><p data-vfx="message" role="status" aria-live="polite"></p><p class="zvfx-note">Painted controls are SDR sRGB. A background is a visual guide. Generated video may change it. Alpha extraction is a separate operation.</p></form><div class="zvfx-history" data-vfx="history" aria-label="Generated effects"></div>`;
     owner.root.append(this.page);const link=doc.createElement('link');link.rel='stylesheet';link.href=new URL('./studio_paint_vfx.css',import.meta.url).href;doc.head.append(link);
     this.modelDownloads=new StudioModelDownloads(this.$('models'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.refreshSetup());
     this.modelDownloads.mountQuick(this.page.querySelector('.zvfx-composer'));
     this.modelPicker=this.modelDownloads.attachPicker(this.$('engine'),{resolveOption:()=>({key:'ltx_paint_vfx',readyOverride:this.availability?.ready})});
-    for(const id of ['width','height','frames','fps','seed','prompt','colour','background']){this.$(id).value=this.state[id];this.$(id).addEventListener(id==='prompt'?'input':'change',()=>void this.change(id));}
+    this.resolutionPicker=new ResolutionPicker(this.$('canvas-size'),{prefix:'zvfx-size',cap:CANVAS_LIMITS,shapes:CANVAS_SHAPES,title:'Canvas resolution',change:patch=>void this.resizeCanvas(patch)});
+    for(const id of ['frames','fps','seed','prompt','colour','background']){this.$(id).value=this.state[id];this.$(id).addEventListener(id==='prompt'?'input':'change',()=>void this.change(id));}
     this.$('brush').addEventListener('input',()=>this.setBrush(this.$('brush').value));this.brushControl=new BrushSizeControl(this.$('brush'),{number:this.$('brush-number')});
     this.$('colour').addEventListener('input',()=>void this.change('colour'));
     this.page.querySelectorAll('[data-vfx-swatch]').forEach(button=>button.onclick=()=>{if(this.busy())return;this.$('colour').value=button.dataset.vfxSwatch;void this.change('colour');});
     this.page.querySelectorAll('[data-tool]').forEach(button=>button.onclick=()=>{this.tool=button.dataset.tool;this.viewer?.setTool(this.tool);this.render();});
     this.$('edit').onclick=()=>{this.review=false;this.render();this.viewer?.resize();};
     this.$('undo').onclick=()=>{this.viewer?.undo();this.render();};this.$('redo').onclick=()=>{this.viewer?.redo?.();this.render();};this.$('clear').onclick=()=>this.viewer?.clear();this.$('fit').onclick=()=>this.viewer?.fit();
-    this.$('add-background').onclick=()=>this.$('background-file').click();this.$('background-file').onchange=event=>void this.importBackground(event.target.files?.[0]);
-    this.$('remove-background').onclick=()=>this.run(async()=>{await this.flushKey();this.state.backgroundImage=null;this.invalidateControls();await this.loadKey();});
+    this.backgroundPreview=new AttachmentPreview(this.page.querySelector('.zvfx-stage'));
+    const backgroundButton=this.$('add-background');backgroundButton.classList.add('zc-attachment');backgroundButton.textContent='';backgroundButton.append(doc.createElement('span'));
+    backgroundButton.onclick=()=>{
+      const asset=this.state.backgroundImage;
+      if(!asset){this.$('background-file').click();return;}
+      this.page.querySelector('.zvfx-background').open=false;
+      this.backgroundPreview.show({kind:'image',url:assetUrl(this.api,asset),name:asset.name||'Background image'},this.page.querySelector('.zvfx-background summary'));
+    };this.$('background-file').onchange=event=>void this.importBackground(event.target.files?.[0]);
+    this.$('remove-background').onclick=()=>this.run(async()=>{await this.flushKey();this.backgroundPreview.close();this.state.backgroundImage=null;this.invalidateControls();await this.loadKey();});
     this.$('add-key').onclick=()=>this.run(async()=>{if(this.busy())return;await this.flushKey();const frame=Number(this.$('key-frame').value);if(this.state.keys.some(key=>key.frame===frame)||this.state.keys.length>=33)return;this.state.keys.push({frame});await this.selectKey(frame);});
 
     this.page.querySelector('form').onsubmit=event=>{event.preventDefault();void this.generate();};this.$('refresh').onclick=()=>this.run(async()=>{await this.refreshSetup();if(!this.viewer)await this.loadKey();});this.$('cancel').onclick=()=>cancelOwnedJob(this);
@@ -58,7 +70,7 @@ export class PaintVFXWorkspace{
     const response=await api.fetchApi(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error?.message||data.error||'Paint VFX request failed.'),{status:response.status});return data;
   }
-  busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.saving||this.uploading||this.loading||this.preparing);}
+  busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.saving||this.uploading||this.loading||this.preparing||this.sizing);}
   key(){return this.state.keys.find(key=>key.frame===this.selected);}
   setBrush(value){
     if(this.busy())return;const size=Math.max(1,Math.min(1000,Math.round(Number(value)||1)));
@@ -69,17 +81,37 @@ export class PaintVFXWorkspace{
   save(){try{this.storage.setItem(KEY,JSON.stringify({state:this.state,items:this.items,job:this.job,pendingSubmission:this.pendingSubmission}));return true;}catch{this.message('Browser storage is full. Free storage before generating.');return false;}}
   message(value=''){this.$('message').textContent=value;}
   invalidateControls(){for(const key of this.state.keys){key.image=null;key.painted=!!key.sketch;}this.revision++;this.save();}
+  async resizeCanvas(patch){
+    if(this.busy())return;
+    const {width,height,sizeShape,sizeMegapixels}=this.state;
+    const choice={shape:sizeShape,megapixels:sizeMegapixels,width,height,...patch};
+    const ratio=CANVAS_SHAPES.find(([id])=>id===choice.shape)?.[2];
+    const size=ratio?resolutionSize(ratio,choice.megapixels,CANVAS_LIMITS):{width:choice.width,height:choice.height};
+    this.sizing=true;
+    try{
+      if(size.width!==width||size.height!==height){
+        await this.flushKey();
+        Object.assign(this.state,size,{sizeShape:choice.shape,sizeMegapixels:choice.megapixels});
+        this.invalidateControls();
+        await this.loadKey();
+      }else{
+        Object.assign(this.state,{sizeShape:choice.shape,sizeMegapixels:choice.megapixels});
+        this.save();
+      }
+      this.message('');
+    }catch(error){this.message(error.message);}
+    finally{this.sizing=false;this.render();}
+  }
   async change(id){
-    if(this.busy())return;try{if(['width','height','frames','background'].includes(id))await this.flushKey();
-      const value=['width','height','frames','fps','seed','brush'].includes(id)?Number(this.$(id).value):this.$(id).value;
-      if(['width','height'].includes(id)&&(!Number.isInteger(value)||value<256||value>1920||value%64))throw Error('Use whole dimensions on the 64-pixel grid.');
+    if(this.busy())return;try{if(['frames','background'].includes(id))await this.flushKey();
+      const value=['frames','fps','seed','brush'].includes(id)?Number(this.$(id).value):this.$(id).value;
       if(id==='frames'){
         if(!Number.isInteger(value)||value<9||value>321||(value-1)%8)throw Error('Use 8n + 1 frames, from 9 to 321.');
         if(this.state.keys.some(key=>key.frame!==this.state.frames-1&&key.frame>=value))throw Error('Remove later intermediate keys before shortening this shot.');
         const last=this.state.keys.find(key=>key.frame===this.state.frames-1);if(last){if(this.selected===last.frame)this.selected=value-1;last.frame=value-1;}
       }
       this.state[id]=value;this.revision++;this.save();
-      if(['width','height','background'].includes(id)){this.invalidateControls();await this.loadKey();}
+      if(id==='background'){this.invalidateControls();await this.loadKey();}
       if(id==='colour')this.viewer?.setDrawColor(value);if(id==='brush')this.viewer?.setBrushSize(value);this.message('');
     }catch(error){this.$(id).value=this.state[id];this.message(error.message);}this.render();
   }
@@ -128,6 +160,7 @@ export class PaintVFXWorkspace{
   async open(){if(!this.active)this.admissionEpoch++;this.active=true;this.closed=false;this.modelDownloads.resume();this.owner.outputSettings?.delivery?.bind(this,'paint_vfx');if(!this.viewer)await this.loadKey();await this.refreshSetup();if(this.job||this.pendingSubmission)this.startPolling();}
   render(){
     if(!this.page)return;const busy=this.busy();this.$('canvas').hidden=!!this.review;this.$('result').hidden=!this.review;this.$('edit').hidden=!this.review;this.$('download').hidden=!this.review;this.page.querySelector('.zvfx-tools').hidden=!!this.review;this.page.querySelector('.zvfx-workbench').classList.toggle('is-review',!!this.review);
+    this.resolutionPicker.sync({shape:this.state.sizeShape,megapixels:this.state.sizeMegapixels,width:this.state.width,height:this.state.height},this.state,{busy,hint:'LTX uses a 64-pixel grid for both the painted canvas and the saved effect.'});
     this.$('canvas').style.pointerEvents=busy?'none':'';for(const control of this.page.querySelectorAll('button,input,textarea,select'))if(control!==this.$('cancel')&&!control.closest('[data-vfx=models]'))control.disabled=busy;
     this.page.querySelectorAll('[data-tool]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.tool===(this.tool||'draw'))));this.$('brush-label').textContent=this.state.brush+' px';this.$('brush').value=String(this.state.brush);this.$('brush-number').value=String(this.state.brush);this.brushControl?.sync();this.$('colour').value=this.state.colour;
     this.page.querySelectorAll('[data-vfx-swatch]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.vfxSwatch===this.state.colour)));
@@ -143,6 +176,9 @@ export class PaintVFXWorkspace{
     }));
     this.$('key-frame').replaceChildren(...paintVfxSlots(this.state.frames).filter(frame=>!this.state.keys.some(key=>key.frame===frame)).map(frame=>{const option=this.page.ownerDocument.createElement('option');option.value=frame;option.textContent='Frame '+frame;return option;}));
     this.$('add-key').disabled=busy||!this.$('key-frame').children.length||this.state.keys.length>=33;this.$('remove-background').hidden=!this.state.backgroundImage;
+    const backgroundButton=this.$('add-background'),background=this.state.backgroundImage;
+    backgroundButton.querySelector('span').textContent=background?'Background image':'Add background image';backgroundButton.classList.toggle('has-media',!!background);
+    setAttachmentThumbnail(backgroundButton,background&&assetUrl(this.api,background));
     const painted=frame=>this.state.keys.some(key=>key.frame===frame&&key.painted&&key.image);
     const paintHint=!painted(0)?'Paint the starting shape on First frame.':!painted(this.state.frames-1)?'Select Last frame and paint the ending shape.':'Both frames are ready. Describe the effect, then generate.';
     this.$('key-status').textContent='Frame '+this.selected+' of '+(this.state.frames-1)+' · '+paintHint;this.$('progress').hidden=!this.job&&!this.pendingSubmission&&!this.submitting;
@@ -157,7 +193,7 @@ export class PaintVFXWorkspace{
     this.state=initialPaintState();this.selected=0;this.tool='draw';this.result=null;this.review=false;
     const video=this.$('result');video.pause();video.removeAttribute('src');video.load();
     this.$('download').removeAttribute('href');this.$('background-file').value='';
-    for(const id of ['width','height','frames','fps','seed','prompt','colour','background','brush'])this.$(id).value=this.state[id];
+    for(const id of ['frames','fps','seed','prompt','colour','background','brush'])this.$(id).value=this.state[id];
     this.message('');this.save();await this.loadKey();return true;
   }
   showResult(item){this.result=item;this.review=true;this.$('result').src=assetUrl(this.api,playbackFile(item.file),'output');this.$('download').href=assetUrl(this.api,item.file,'output');this.render();}

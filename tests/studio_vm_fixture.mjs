@@ -4,12 +4,13 @@ import {normalStudioStorage} from '../web/studio_storage.js';
 import {aeFrameConfig,assertAEFrameConfig} from '../web/studio_ae_frame_contract.js';
 import {navigateStudioMode} from '../web/studio_mode_adapters.js';
 import {scopedStudioAPI} from '../web/studio_ae_lifecycle.js';
+import {isStudioOpenAI} from '../web/studio_openai.js';
 
 // These fixtures remove ESM import declarations to evaluate the Studio class in
 // an isolated VM. Restore its real dependencies and resolve module-relative URLs
 // using the real source location; no application methods are replaced.
 export function runStudioVMInContext(source,context,...options){
-  Object.assign(context,{normalStudioStorage,aeFrameConfig,assertAEFrameConfig,navigateStudioMode,scopedStudioAPI,CharacterSwapFlow});
+  Object.assign(context,{normalStudioStorage,aeFrameConfig,assertAEFrameConfig,navigateStudioMode,scopedStudioAPI,CharacterSwapFlow,isStudioOpenAI});
   // The real module imports Comfy's API. Import-stripped constructor fixtures
   // must supply one, but must never make an accidental real request.
   context.api??={fetchApi(){throw Error('Provide a fixture API before making requests');}};

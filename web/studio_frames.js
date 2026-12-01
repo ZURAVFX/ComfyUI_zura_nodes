@@ -1,4 +1,5 @@
 import {openStudioGraph} from './studio_graph_view.js';
+import {AttachmentPreview,attachmentFileURL} from './studio_composer_patterns.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {selectedEXRStorage} from './studio_exr_precision.js';
 import {workspaceStorage} from './studio_storage.js';
@@ -110,8 +111,14 @@ export class FrameVideoWorkspace{
     this.$('source-size').onclick=()=>{this.$('size-preset').value='source';this.sourceSize=true;applySize();};
     this.applySourceSize();
     for(const key of ['width','height'])editableDimension(this.$(key),()=>{this.$('size-preset').value='custom';this.normaliseDimensions();this.save();this.render();},()=>({step:this.recipe().dimensionStep,min:this.recipe().minDimension||256,max:this.recipe().maxDimension||1536}));
+    this.attachmentPreview=new AttachmentPreview(this.page.querySelector('.zf-viewer'));
     for(const id of ['first','last']){
-      const button=this.page.querySelector(`[data-frame="${id}"]`);button.onclick=()=>this.$(id).click();
+      const button=this.page.querySelector(`[data-frame="${id}"]`);
+      button.onclick=()=>{
+        const asset=this.assets[id];
+        if(!asset){this.$(id).click();return;}
+        this.attachmentPreview.show({kind:'image',url:view(this.api,asset,'input'),name:asset.name||button.textContent.trim()},button);
+      };
       this.$(id).onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)this.upload(id,file);};
       button.ondragover=e=>{e.preventDefault();e.stopPropagation();};button.ondrop=e=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer?.files?.[0])this.upload(id,e.dataTransfer.files[0]);};
       button.onfocus=()=>this.pasteTarget=id;
@@ -119,7 +126,11 @@ export class FrameVideoWorkspace{
     }
     this.$('swap').onclick=()=>{if(this.busy())return;[this.assets.first,this.assets.last]=[this.assets.last,this.assets.first];this.applySourceSize();this.selectAvailability();this.save();this.render();this.$('result').pause();this.$('result').hidden=true;this.preview();};
     this.$('remove-audio').onclick=()=>{if(this.busy())return;delete this.assets.audio;this.$('audio-enabled').checked=false;this.$('audio-file').value='';this.save();this.render();this.$('audio-enabled').focus({preventScroll:true});};
-    this.$('audio-file-button').onclick=()=>this.$('audio-file').click();this.$('audio-file').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)this.upload('audio',file);};
+    this.$('audio-file-button').onclick=()=>{
+      const audio=this.assets.audio,button=this.$('audio-file-button');
+      if(audio)this.attachmentPreview.show({kind:'audio',url:attachmentFileURL(this.api,audio),name:audio.name||audio.filename},button);
+      else this.$('audio-file').click();
+    };this.$('audio-file').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)this.upload('audio',file);};
     this.$('cancel').onclick=()=>this.cancel();
     this.page.addEventListener('keydown',e=>{if(e.key==='Escape')for(const d of this.page.querySelectorAll('details'))if(d.open){d.open=false;d.querySelector('summary').focus({preventScroll:true});e.stopPropagation();}});
     this.page.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.open)for(const d of this.page.querySelectorAll('details'))if(d!==e.target&&!d.contains(e.target))d.open=false;},true);
@@ -182,6 +193,7 @@ export class FrameVideoWorkspace{
   }
   async paste(event){const item=Array.from(event.clipboardData?.items||[]).find(i=>i.kind==='file'&&i.type.startsWith('image/'));if(!item)return;event.preventDefault();event.stopPropagation();const file=item.getAsFile();if(file)await this.upload(this.pasteTarget||(!this.assets.first?'first':'last'),file);}
   preview(slot='first'){
+    this.attachmentPreview?.close();
     if(this.masterDownload&&this.$('result').hidden)this.masterDownload.hidden=true;
     if(!this.$('result').hidden)return;this.selectedResult=null;this.$('convert-hdr').hidden=true;const asset=this.assets[slot]||this.assets.first||this.assets.last;
     this.$('image-slot').hidden=!asset;this.$('empty').hidden=!!asset;if(asset){let image=this.$('image-slot').querySelector('img');if(!image){image=document.createElement('img');image.alt='Selected endpoint';this.$('image-slot').append(image);}image.onload=()=>this.rememberFrameSize(asset,image.naturalWidth,image.naturalHeight);image.src=view(this.api,asset,'input');}
@@ -194,8 +206,8 @@ export class FrameVideoWorkspace{
     this.$('steps').min=cap.minSteps;this.$('steps').max=cap.maxSteps;this.$('steps').disabled=busy||cap.minSteps===cap.maxSteps;this.$('output').querySelector('option[value="sdr"]').disabled=hasHDREndpoint(c);this.$('output-control').title=hasHDREndpoint(c)?'Native HDR generation from your original EXR endpoints.':'HDR adds an LTX conversion pass after generation. The SDR take is retained.';this.$('recipe-hint').textContent=cap.hint;
     if(c.engine==='ltx'&&!hasHDREndpoint(c)){const w=c.fast||c.twoStage?Math.ceil(c.width/64)*32:c.width,h=c.fast||c.twoStage?Math.ceil(c.height/64)*32:c.height;this.$('recipe-hint').textContent+=` · Samples at ${w} × ${h}${c.fast?' then upscales without refinement':c.twoStage?' then upscales and refines':''}.`;}
     this.$('audio-enabled').closest('label').hidden=!cap.supportsAudioReference;this.$('output-control').hidden=c.engine!=='ltx';this.$('fast-control').hidden=c.engine!=='ltx'||hasHDREndpoint(c);this.$('two-stage-control').hidden=c.engine!=='ltx'||hasHDREndpoint(c);
-    for(const slot of ['first','last']){this.$(slot).accept=c.engine==='ltx'&&this.nativeHDR.info?.enabled?'image/png,image/jpeg,image/webp,.exr':'image/png,image/jpeg,image/webp';const button=this.page.querySelector(`[data-frame="${slot}"]`),asset=this.assets[slot],remove=this.$('remove-'+slot);button.disabled=busy;remove.disabled=busy;remove.hidden=!asset;let image=button.querySelector('img');if(asset){if(!image){image=document.createElement('img');image.alt='';button.prepend(image);}image.onload=()=>this.rememberFrameSize(asset,image.naturalWidth,image.naturalHeight);image.src=view(this.api,asset,'input');button.title=`${slot==='first'?'First':'Last'} frame · ${asset.name||asset.filename}`;}else {image?.remove();button.title=`Choose ${slot} frame`;}button.classList.toggle('has-media',!!asset);}
-    this.$('audio-slot').hidden=!cap.supportsAudioReference||(!c.audioEnabled&&!this.assets.audio);this.$('audio-file-button').disabled=busy;this.$('remove-audio').hidden=!this.assets.audio;this.$('remove-audio').disabled=busy;this.$('audio-file-button').querySelector('span').textContent=this.assets.audio?.name||'Add audio reference';
+    for(const slot of ['first','last']){this.$(slot).accept=c.engine==='ltx'&&this.nativeHDR.info?.enabled?'image/png,image/jpeg,image/webp,.exr':'image/png,image/jpeg,image/webp';const button=this.page.querySelector(`[data-frame="${slot}"]`),asset=this.assets[slot],remove=this.$('remove-'+slot);button.disabled=busy&&!asset;remove.disabled=busy;remove.hidden=!asset;let image=button.querySelector('img');if(asset){if(!image){image=document.createElement('img');image.alt='';button.prepend(image);}image.onload=()=>this.rememberFrameSize(asset,image.naturalWidth,image.naturalHeight);image.src=view(this.api,asset,'input');button.title=`${slot==='first'?'First':'Last'} frame · ${asset.name||asset.filename}`;}else {image?.remove();button.title=`Choose ${slot} frame`;}button.classList.toggle('has-media',!!asset);}
+    this.$('audio-slot').hidden=!cap.supportsAudioReference||(!c.audioEnabled&&!this.assets.audio);this.$('audio-file-button').disabled=busy&&!this.assets.audio;this.$('remove-audio').hidden=!this.assets.audio;this.$('remove-audio').disabled=busy;this.$('audio-file-button').querySelector('span').textContent=this.assets.audio?.name||'Add audio reference';
     this.$('swap').hidden=!this.assets.first||!this.assets.last;
     this.page.querySelector('[data-frame="last"] span').textContent=this.assets.last?'Last frame':'Last frame (optional)';
     this.$('megapixels').max=megapixelMaximum(cap);this.$('megapixels').updateReadout?.();
@@ -220,7 +232,7 @@ export class FrameVideoWorkspace{
     if(!error&&!setup&&c.hdrOutput!=='sdr'){this.$('note').textContent+=hasHDREndpoint(c)?' \u00b7 Native HDR: two passes with an SDR viewing preview.':' · HDR adds a conversion pass; SDR is retained. Longer HDR delivery is a preview.';}this.$('note').hidden=!error&&!setup&&!this.dimensionNotice&&!longClip&&c.hdrOutput==='sdr';
   }
   renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${(item.config.frames/24).toFixed(2)}s</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}
-  showResult(file){this.selectedResult=file;const take=this.items.find(item=>item.file===file||item.file?.filename===file?.filename&&item.file?.subfolder===file?.subfolder&&item.file?.type===file?.type);const convert=this.$('convert-hdr');if(convert)convert.hidden=!!take?.hdrFiles||take?.config?.engine!=='ltx'||typeof this.owner.openHDR!=='function';this.showHDRDownloads?.(take?.hdrFiles||[]);this.nativeSamplePreview?.clear();this.$('empty').hidden=true;this.$('image-slot').hidden=true;this.$('result').hidden=false;this.$('result').src=view(this.api,playbackFile(file));this.previewZoom?.update(this.$('result').src);this.$('history').open=false;
+  showResult(file){this.attachmentPreview?.close();this.selectedResult=file;const take=this.items.find(item=>item.file===file||item.file?.filename===file?.filename&&item.file?.subfolder===file?.subfolder&&item.file?.type===file?.type);const convert=this.$('convert-hdr');if(convert)convert.hidden=!!take?.hdrFiles||take?.config?.engine!=='ltx'||typeof this.owner.openHDR!=='function';this.showHDRDownloads?.(take?.hdrFiles||[]);this.nativeSamplePreview?.clear();this.$('empty').hidden=true;this.$('image-slot').hidden=true;this.$('result').hidden=false;this.$('result').src=view(this.api,playbackFile(file));this.previewZoom?.update(this.$('result').src);this.$('history').open=false;
     if(!this.masterDownload){this.masterDownload=this.page.ownerDocument.createElement('a');this.masterDownload.className='zc-tool';this.masterDownload.textContent='Download master';this.page.querySelector('.zf-heading').append(this.masterDownload);}
     this.masterDownload.hidden=!!take?.hdrFiles;this.masterDownload.href=view(this.api,file);this.masterDownload.download=file.filename;
   }

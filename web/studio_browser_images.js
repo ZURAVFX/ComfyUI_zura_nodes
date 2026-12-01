@@ -9,9 +9,9 @@ export class BrowserImageConnection {
     this.select.onchange=()=>{this.choices[this.provider]=this.select.value;this.owner.render();};
     this.button.onclick=()=>this.connect();
   }
-  connected(model){const status=this.states[model?.provider];return !model?.provider||status?.state==='connected'&&(!status.browser||!this.choices[model.provider]||status.browser===this.choices[model.provider]);}
+  connected(model){const status=this.states[model?.provider];return !model?.provider||model.provider==='openai'||status?.state==='connected'&&(!status.browser||!this.choices[model.provider]||status.browser===this.choices[model.provider]);}
   sync(model){
-    this.model=model;const provider=model?.provider;
+    this.model=model?.provider==='openai'?null:model;const provider=this.model?.provider;
     this.host.hidden=!provider;if(!provider){this.stop();return;}
     if(provider!==this.provider){this.stop();this.provider=provider;if(!this.closed)void this.refresh(provider);}
     const status=this.states[provider]||{},pending=['checking','setting_up','signing_in'].includes(status.state),label=model.name;

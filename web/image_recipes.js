@@ -2,6 +2,7 @@
 import {applyImageEditArea} from './studio_image_area_graph.js';
 import {FLUX3_PROMPT_SYSTEMS} from './flux3_prompt_upsampling.js';
 import {editSourceRaster,modelRasterOptions,sourceModelRaster} from './source_model_resolution.js';
+import {STUDIO_OPENAI_MODELS,OPENAI_RASTER,studioOpenAIInputs,studioOpenAIRaster} from './studio_openai.js';
 export const IMAGE_MODELS = [
   {id:"flux2",maxReferences:4,name:"FLUX.2 Klein 9B",hint:"Detailed images with optional visual references",model:"flux-2-klein-9b-fp8.safetensors",text:"qwen_3_8b_fp4mixed.safetensors",vae:"flux2-vae.safetensors",type:"flux2",steps:4,latent:"EmptyFlux2LatentImage",url:"https://huggingface.co/black-forest-labs/FLUX.2-klein-9B"},
   {id:"flux2bf16",maxReferences:4,name:"FLUX.2 Klein 9B · BF16 test",hint:"Full-precision diffusion weights for comparison. Shares the installed FP4 text encoder and VAE with the FP8 option; slower and may offload on 16 GB GPUs.",model:"flux-2-klein-9b.safetensors",text:"qwen_3_8b_fp4mixed.safetensors",vae:"flux2-vae.safetensors",type:"flux2",steps:4,latent:"EmptyFlux2LatentImage",url:"https://huggingface.co/black-forest-labs/FLUX.2-klein-9B"},
@@ -17,8 +18,11 @@ export const IMAGE_MODELS = [
   {id:"qwen21edit",minReferences:1,maxReferences:10,edit:true,name:"Qwen Image 2.1 · Preview",hint:"Full 40-step edit with INT8 weights and its own image encoder. Reference cache uses RAM to leave room on a 16 GB GPU. Quality testing in progress.",model:"qwen_image_2.1_int8_convrot.safetensors",text:"qwen3vl_8b_int8_convrot.safetensors",vae:"qwen_image_2.1_vae_bf16.safetensors",type:"qwen_image",steps:40,sizeStep:32,maxDimension:4096,url:"https://huggingface.co/Qwen/Qwen-Image-2.1"},
   {id:"flux2devedit",minReferences:1,maxReferences:4,edit:true,name:"FLUX.2 dev · Preview",hint:"Full FLUX.2 dev, distinct from Klein. 20 steps, NVFP4 weights and Mistral encoder. Uses RAM offloading on 16 GB GPUs and can be slow. Quality testing in progress.",model:"flux2-dev-nvfp4.safetensors",text:"mistral_3_small_flux2_fp8.safetensors",vae:"flux2-vae.safetensors",type:"flux2",steps:20,latent:"EmptyFlux2LatentImage",url:"https://huggingface.co/black-forest-labs/FLUX.2-dev-NVFP4"},
   ...['chatgpt','gemini'].flatMap(provider=>[false,true].map(edit=>({id:provider+(edit?'edit':''),provider,edit,minReferences:edit?1:0,maxReferences:8,name:provider==='chatgpt'?'ChatGPT Image':'Gemini Image',node:provider==='chatgpt'?'ZuraChatGPTImage':'ZuraGeminiImage',hint:'Sign in through your browser. Uses your website account allowance, with no Zura or paid API credits. References are sent to the selected provider.',url:provider==='chatgpt'?'https://chatgpt.com':'https://gemini.google.com'}))),
+  ...STUDIO_OPENAI_MODELS.flatMap(model=>[false,true].map(edit=>({...model,...OPENAI_RASTER,id:model.id+(edit?'edit':''),
+    provider:'openai',edit,minReferences:edit?1:0,maxReferences:16,node:'ZuraOpenAIImage',
+    hint:'Uses your OpenAI API key and project credits. Reference images are sent to OpenAI.'}))),
 ];
-export const IMAGE_SIZES={auto:[1024,1024],square:[1024,1024],landscape:[1152,768],portrait:[768,1152]};
+export const IMAGE_SIZES={auto:[1024,1024],square:[1024,1024],landscape:[1152,768],portrait:[768,1152],custom:[1024,1024]};
 const processingDelivery=(processing,original)=>{
   const scale=Math.min(processing.width/original.width,processing.height/original.height);
   return {width:Math.max(1,Math.round(original.width*scale)),height:Math.max(1,Math.round(original.height*scale))};
@@ -28,6 +32,14 @@ export function imageResolutionPlan({model,shape="square",width,height,reference
   if(!preset)throw new Error("Choose an available image shape.");
   const recipe=IMAGE_MODELS.find(item=>item.id===model);
   const first=references[0],sourceEdit=!!first&&!recipe?.provider&&(recipe?.edit||operation==='edit');
+  const explicit=shape==='custom'&&processingResolution!=='auto';
+  const exact=explicit&&(!first||operation!=='edit'&&!recipe?.edit||deliveryResolution==='custom');
+  const custom=exact?{width,height}:null;
+  if(custom){
+    const cap=modelRasterOptions(recipe);
+    if([width,height].some(n=>!Number.isInteger(n)||n<cap.min||n>cap.max)||width*height>cap.maxPixels)
+      throw Error('Choose exact dimensions within the selected model’s size limits.');
+  }
   if(sourceEdit){
     const sourceWidth=Number(first.width),sourceHeight=Number(first.height),manual=processingResolution==='manual';
     let raster;
@@ -38,22 +50,23 @@ export function imageResolutionPlan({model,shape="square",width,height,reference
       raster=sourceModelRaster({width:Math.ceil(sourceWidth*scale),height:Math.ceil(sourceHeight*scale)},modelRasterOptions(recipe,{editArea:!!edit_area?.enabled}));
     }else raster=editSourceRaster(references,recipe,{editArea:!!edit_area?.enabled});
     const processing={width:raster.width,height:raster.height},original={width:sourceWidth,height:sourceHeight};
-    return {processing,output:deliveryResolution==='processing'?processingDelivery(processing,original):original,original,sourceEdit:true,auto:!manual,delivery:deliveryResolution==='processing'?'processing':'original'};
+    return {processing,output:custom||(deliveryResolution==='processing'?processingDelivery(processing,original):original),original,sourceEdit:true,auto:!manual,delivery:custom?'custom':deliveryResolution==='processing'?'processing':'original'};
   }
   let size;
   const auto=shape==='auto'&&processingResolution!=='manual';
   if(auto&&first?.width&&first?.height){
-    const raster=sourceModelRaster(first,modelRasterOptions(recipe));
+    const raster=recipe?.apiModel?studioOpenAIRaster(first.width,first.height):sourceModelRaster(first,modelRasterOptions(recipe));
     size=[raster.width,raster.height];
   }else size=auto?[1024,1024]:[width??preset[0],height??preset[1]];
   if(size.some(v=>!Number.isInteger(v)))throw new Error("Width and height must be whole numbers.");
   if(!recipe?.provider){const raster=sourceModelRaster({width:size[0],height:size[1]},modelRasterOptions(recipe));size=[raster.width,raster.height];}
-  const processing={width:size[0],height:size[1]},original=Number.isInteger(first?.width)&&Number.isInteger(first?.height)?{width:first.width,height:first.height}:null;
-  const originalDelivery=deliveryResolution==='original'&&!!original&&(operation==='edit'||recipe?.edit);
-  return {processing,output:originalDelivery?original:processing,original,sourceEdit:false,auto,delivery:originalDelivery?'original':'processing'};
+  const requested={width:size[0],height:size[1]},processing=recipe?.apiModel?studioOpenAIRaster(...size):requested;
+  const original=Number.isInteger(first?.width)&&Number.isInteger(first?.height)?{width:first.width,height:first.height}:null;
+  const originalDelivery=(deliveryResolution==='original'||!deliveryResolution&&recipe?.apiModel)&&!!original&&(operation==='edit'||recipe?.edit);
+  return {processing,output:custom||(originalDelivery?original:recipe?.apiModel&&!auto?requested:processing),original,sourceEdit:false,auto,delivery:custom?'custom':originalDelivery?'original':'processing'};
 }
 export function imageDimensions(config={}){const {processing}=imageResolutionPlan(config);return [processing.width,processing.height];}
-function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,height,references=[],loras=[],edit_area,processingResolution,deliveryResolution,operation}={}){
+function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,height,references=[],loras=[],edit_area,processingResolution,deliveryResolution,operation,openAIQuality,openAIBackground}={}){
   const recipe=IMAGE_MODELS.find(m=>m.id===model);
   if(!recipe || !IMAGE_SIZES[shape])throw new Error("Choose an available model and image shape.");
   if(typeof prompt!=="string" || !prompt.trim())throw new Error("Describe the image you want to create.");
@@ -66,9 +79,11 @@ function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,
   const restoreSize=sourceRaster?plan.original:{width,height};
   if(recipe.provider){
     if(loras.length)throw new Error('Custom LoRAs apply to local image models only.');
-    const inputs={prompt:prompt.trim(),size:plan.auto?'Auto':'Custom',custom_width:width,custom_height:height,timeout_seconds:300};
-    const graph={};references.forEach((ref,i)=>{graph[`reference_${i+1}`]={class_type:'LoadImage',inputs:{image:ref.file}};inputs[`reference_${i+1}`]=[`reference_${i+1}`,0];});
-    graph.browser_image={class_type:recipe.node,_meta:{title:`Generate with ${recipe.name} · browser account`},inputs};
+    const inputs=recipe.apiModel?studioOpenAIInputs({prompt:prompt.trim(),apiModel:recipe.apiModel,
+      size:plan.auto&&!references.length?'auto':'Custom',width,height,quality:openAIQuality,background:openAIBackground})
+      :{prompt:prompt.trim(),size:plan.auto?'Auto':'Custom',custom_width:width,custom_height:height,timeout_seconds:300};
+    const graph={};references.forEach((ref,i)=>{graph[`reference_${i+1}`]={class_type:'LoadImage',inputs:{image:ref.file}};inputs[recipe.apiModel&&!i?'reference':`reference_${i+1}`]=[`reference_${i+1}`,0];});
+    graph.browser_image={class_type:recipe.node,_meta:{title:`Generate with ${recipe.name} · ${recipe.apiModel?'OpenAI API key':'browser account'}`},inputs};
     graph.save={class_type:'SaveImage',inputs:{images:['browser_image',0],filename_prefix:'zura_images/'+recipe.provider}};
     return graph;
   }
@@ -237,17 +252,20 @@ export function buildImageGraph(config={}){
     canonical=['canonical_layer_size',0];
   }
   if(config.retain_layer_context===true&&config.image_layer_base)graph.save_layer={...graph.save,_meta:{title:'Retain source-sized image layer'},inputs:{...graph.save.inputs,images:canonical}};
-  const output=plan.output,needsDeliveryScale=plan.delivery==='processing'&&!!plan.original&&(config.operation==='edit'||IMAGE_MODELS.find(item=>item.id===model)?.edit)&&(!provider||config.deliveryResolution==='processing')||plan.delivery==='original'&&provider;
+  const output=plan.output,recipe=IMAGE_MODELS.find(item=>item.id===model);
+  const needsDeliveryScale=plan.delivery==='custom'||!!recipe?.apiModel&&(!plan.auto||!!config.references?.length)&&!config.edit_area?.enabled||
+    plan.delivery==='processing'&&!!plan.original&&(config.operation==='edit'||recipe?.edit)&&(!provider||config.deliveryResolution==='processing')||
+    plan.delivery==='original'&&provider&&!config.edit_area?.enabled&&(!config.retain_layer_context||!config.image_layer_base);
   if(needsDeliveryScale){
-    const image=!config.edit_area?.enabled&&graph.output_size?.inputs?.image&&plan.delivery==='processing'?graph.output_size.inputs.image:canonical;
-    graph.delivery_size={class_type:'ImageScale',_meta:{title:plan.delivery==='original'?'Deliver original source dimensions':'Deliver processing dimensions'},inputs:{image,upscale_method:'lanczos',width:output.width,height:output.height,crop:'disabled'}};
+    const image=!config.edit_area?.enabled&&graph.output_size?.inputs?.image&&plan.delivery!=='original'?graph.output_size.inputs.image:canonical;
+    graph.delivery_size={class_type:'ImageScale',_meta:{title:plan.delivery==='original'?'Deliver original source dimensions':plan.delivery==='custom'?'Deliver exact dimensions':'Deliver processing dimensions'},inputs:{image,upscale_method:'lanczos',width:output.width,height:output.height,crop:plan.delivery==='custom'?'center':'disabled'}};
     graph.save.inputs.images=['delivery_size',0];
   }
   return graph;
 }
-export function imageAvailability(info){
+export function imageAvailability(info, {openAIEnabled=true}={}){
   const files=(type,key)=>{const field=info[type]?.input?.required?.[key];return field?.[0]==="COMBO"?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
-  return IMAGE_MODELS.map(model=>{
+  return IMAGE_MODELS.filter(model=>!model.apiModel||openAIEnabled).map(model=>{
     const graph=buildImageGraph({model:model.id,prompt:"Availability check",references:model.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]});
     const missing=Object.values(graph).map(n=>n.class_type).filter(type=>!info[type]);
     if(!model.provider){

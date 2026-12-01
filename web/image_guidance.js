@@ -4,8 +4,7 @@ import { api } from "/scripts/api.js";
 const CLASS = "ZuraImageGuidance";
 const LAYERS = {
   mask: ["Edit mask", "Paint the area you want ChatGPT to edit. White is the editable area."],
-  markup: ["Markup", "Draw notes directly on the frame with a brush, arrow or box."],
-  alpha: ["Markup alpha", "Hide or restore parts of the markup. The overlay starts with the transparency of your marks."],
+  markup: ["Markup", "Draw with a brush, arrow or box. Erase marks to make those areas transparent again."],
 };
 
 function sourceFile(node) {
@@ -88,7 +87,6 @@ function openEditor(node, drawing, captured) {
       <nav aria-label="Drawing layer">
         <button type="button" data-layer="mask">Edit mask</button>
         <button type="button" data-layer="markup">Markup</button>
-        <button type="button" data-layer="alpha">Markup alpha</button>
       </nav>
       <div class="zg-tools" role="group" aria-label="Drawing tools">
         <button type="button" data-tool="brush">Brush</button>
@@ -130,12 +128,15 @@ function openEditor(node, drawing, captured) {
   const buffers = Object.fromEntries(Object.keys(LAYERS).map((name) => [name, document.createElement("canvas")]));
   const composite = document.createElement("canvas");
   const transient = document.createElement("canvas");
-  const records = { mask: [], markup: [], alpha: [] };
-  const redo = { mask: [], markup: [], alpha: [] };
+  const records = { mask: [], markup: [] };
+  const redo = { mask: [], markup: [] };
   let state;
   try { state = JSON.parse(drawing.value || "{}"); } catch { state = {}; }
   for (const name of Object.keys(LAYERS)) {
-    if (state?.version === 1 && Array.isArray(state[name])) records[name] = state[name];
+    if ([1, 2].includes(state?.version) && Array.isArray(state[name])) records[name] = state[name];
+  }
+  if (state?.version === 1 && state.alpha?.length) {
+    records.markup.push({ tool: "apply_visibility", strokes: state.alpha });
   }
   let layer = "mask";
   let tool = "brush";
@@ -159,11 +160,23 @@ function openEditor(node, drawing, captured) {
     const buffer = buffers[name];
     const draw = buffer.getContext("2d");
     draw.clearRect(0, 0, buffer.width, buffer.height);
-    if (name === "alpha") {
-      draw.fillStyle = "#fff";
-      draw.fillRect(0, 0, buffer.width, buffer.height);
+    for (const stroke of records[name]) {
+      const { width, height } = buffer;
+      if (stroke.tool !== "apply_visibility") {
+        paint(draw, stroke, preview.naturalWidth, width, height, name);
+        continue;
+      }
+      const matte = composite.getContext("2d");
+      matte.fillStyle = "#fff";
+      matte.fillRect(0, 0, width, height);
+      for (const oldStroke of stroke.strokes) {
+        paint(matte, oldStroke, preview.naturalWidth, width, height, "alpha");
+      }
+      draw.save();
+      draw.globalCompositeOperation = "destination-in";
+      draw.drawImage(composite, 0, 0);
+      draw.restore();
     }
-    for (const stroke of records[name]) paint(draw, stroke, preview.naturalWidth, buffer.width, buffer.height, name);
   }
 
   function drawScene() {
@@ -187,15 +200,10 @@ function openEditor(node, drawing, captured) {
       draw.fillStyle = "rgba(64,230,179,.46)";
       draw.fillRect(0, 0, width, height);
       draw.globalCompositeOperation = "source-over";
+      context.drawImage(composite, 0, 0);
     } else {
-      const draw = composite.getContext("2d");
-      draw.clearRect(0, 0, width, height);
-      draw.drawImage(layer === "markup" ? layerImage : buffers.markup, 0, 0);
-      draw.globalCompositeOperation = "destination-in";
-      draw.drawImage(layer === "alpha" ? layerImage : buffers.alpha, 0, 0);
-      draw.globalCompositeOperation = "source-over";
+      context.drawImage(layerImage, 0, 0);
     }
-    context.drawImage(composite, 0, 0);
   }
 
   function scheduleDraw() {
@@ -214,8 +222,6 @@ function openEditor(node, drawing, captured) {
     for (const button of dialog.querySelectorAll("[data-tool]")) {
       button.hidden = ["arrow", "box"].includes(button.dataset.tool) && layer !== "markup";
       button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
-      if (button.dataset.tool === "brush") button.textContent = layer === "alpha" ? "Hide" : "Brush";
-      if (button.dataset.tool === "erase") button.textContent = layer === "alpha" ? "Restore" : "Eraser";
     }
     query(".zg-colour").hidden = layer !== "markup";
     query("output").value = `${brush.value} px`;
@@ -374,7 +380,7 @@ function openEditor(node, drawing, captured) {
     button.onclick = () => dialog.close();
   }
   actions("save").onclick = () => {
-    const data = JSON.stringify({ version: 1, width: preview.naturalWidth, height: preview.naturalHeight, ...records });
+    const data = JSON.stringify({ version: 2, width: preview.naturalWidth, height: preview.naturalHeight, ...records });
     if (data.length > 2_000_000) {
       status.textContent = "The drawing is too large. Clear or undo some strokes.";
       return;
@@ -405,6 +411,19 @@ app.registerExtension({
   name: "Zura.ImageGuidancePainter",
   beforeRegisterNodeDef(nodeType, data) {
     if (data.name !== CLASS) return;
+    const alphaIndex = data.output_name?.indexOf("markup alpha") ?? -1;
+    if (alphaIndex >= 0) {
+      for (const name of ["output", "output_name", "output_is_list"]) data[name]?.splice(alphaIndex, 1);
+    }
+    const configure = nodeType.prototype.configure;
+    nodeType.prototype.configure = function (saved) {
+      const legacy = saved.outputs?.find((slot) => slot.name === "markup alpha");
+      if (legacy && !this.outputs?.some((slot) => slot.name === legacy.name)) {
+        if (legacy.links?.length) this.addOutput(legacy.name, "MASK");
+        else saved = { ...saved, outputs: saved.outputs.filter((slot) => slot.name !== legacy.name) };
+      }
+      return configure.call(this, saved);
+    };
     const created = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function (...args) {
       const result = created?.apply(this, args);

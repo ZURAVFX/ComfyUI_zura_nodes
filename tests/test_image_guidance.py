@@ -39,6 +39,22 @@ class PainterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the frame"):
             guidance._render(json.dumps(state), 80, 64)
 
+    def test_migrated_visibility_allows_repainting_and_eraser_updates_rgba(self):
+        original = [stroke("brush", .25, .5), stroke("brush", .75, .5)]
+        legacy = [stroke("brush", .25, .5)]
+        base = {"width": 80, "height": 64}
+        _, before, _ = guidance._render(json.dumps({
+            **base, "version": 1, "markup": original, "alpha": legacy,
+        }), 80, 64)
+        migrated = [*original, {"tool": "apply_visibility", "strokes": legacy}]
+        _, after, _ = guidance._render(json.dumps({**base, "version": 2, "markup": migrated}), 80, 64)
+        self.assertTrue(torch.equal(before, after))
+        _, repainted, _ = guidance._render(json.dumps({
+            **base, "version": 2, "markup": [*migrated, stroke("brush", .25, .5), stroke("erase", .75, .5)],
+        }), 80, 64)
+        self.assertEqual(repainted[0, 32, 20, 3].item(), 1)
+        self.assertEqual(repainted[0, 32, 59, 3].item(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

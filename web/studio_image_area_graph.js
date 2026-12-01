@@ -48,8 +48,8 @@ export function applyImageEditArea(graph,{edit_area,smart_crop_schema,recipe,sha
   // Every model's output canvas and native scheduler must use the actual crop
   // dimensions rather than the full-source dimensions entered in the UI.
   for(const entry of Object.values(graph)){
-    for(const key of ['width','custom_width'])if(Object.hasOwn(entry.inputs,key))entry.inputs[key]=dimensions;
-    for(const key of ['height','custom_height'])if(Object.hasOwn(entry.inputs,key))entry.inputs[key]=heightDimensions;
+    for(const key of ['width','custom_width','output_width'])if(Object.hasOwn(entry.inputs,key))entry.inputs[key]=dimensions;
+    for(const key of ['height','custom_height','output_height'])if(Object.hasOwn(entry.inputs,key))entry.inputs[key]=heightDimensions;
     // A painted crop changes the actual source raster. Retarget only the
     // primary source-size stretch so it still removes grid rounding before the
     // final stitcher restores the full original image.
@@ -60,7 +60,11 @@ export function applyImageEditArea(graph,{edit_area,smart_crop_schema,recipe,sha
     }
   }
   if(recipe.provider)graph.browser_image.inputs.size='Custom';
-  const generated=graph.save.inputs.images;
+  let generated=graph.save.inputs.images;
+  if(recipe.apiModel){
+    graph.zura_area_openai_fit=node('ImageScale','Register OpenAI edit to the crop',{image:generated,width:dimensions,height:heightDimensions,upscale_method:'lanczos',crop:'disabled'});
+    generated=['zura_area_openai_fit',0];
+  }
   graph.zura_area_mask_image=node('LoadImage','Load painted edit area',{image:mask});
   graph.zura_area_mask=node('ZuraImageEditMask','Prepare edit area',{image:['reference_1',0],painted_mask:['zura_area_mask_image',0],feather_pixels:feather});
   const crop={image:['reference_1',0],mask:['zura_area_mask',0],resolution_mode:'Automatic',max_resolution:8192,min_resolution:256,manual_width:1024,manual_height:1024,mask_grow_pixels:schema.contextPadding?0:context,patch_mask_holes:false,no_mask_mode:'Bypass',force_divisibility:step};

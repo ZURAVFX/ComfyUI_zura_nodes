@@ -148,18 +148,38 @@
 #genj-studio .zf-composer>strong{font-size:14px;line-height:24px;font-weight:600}
 #genj-studio .zr-attachments{flex-wrap:wrap;max-height:128px;overflow:auto;padding:8px 4px;margin:-4px}
 #genj-studio .zr-assets{display:contents}
+#genj-studio .zc-media-trigger>[aria-hidden="true"],
+#genj-studio .zc-attachment>video{flex:none}
+#genj-studio .zc-attachment>video{width:34px;height:34px;object-fit:cover;border-radius:4px;pointer-events:none}
+#genj-studio .zc-media-trigger:has(img,video)>svg{display:none}
+#genj-studio .zc-media-trigger small{font-size:10px;color:var(--gs-muted)}
+#genj-studio .zc-media-trigger[aria-pressed="true"]{border-color:var(--gs-accent)}
+#genj-studio .zc-media-preview{
+ position:absolute;inset:0;z-index:8;display:grid;grid-template-rows:auto minmax(0,1fr);
+ background:var(--zc-canvas,var(--gs-bg));color:var(--zc-text);text-align:left;
+}
+#genj-studio .zc-media-preview>header{
+ display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 12px;
+ border-bottom:1px solid var(--gs-line);background:var(--gs-panel);
+}
+#genj-studio .zc-media-preview>header>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+#genj-studio .zc-media-preview>header>button{
+ flex:none;padding:6px 10px;border:1px solid var(--gs-line);border-radius:6px;
+ color:var(--zc-text);background:var(--gs-panel);cursor:pointer;
+}
+#genj-studio .zc-media-preview>header>button:hover{background:var(--zc-input,var(--gs-bg))}
+#genj-studio .zc-media-preview-content{position:relative;display:grid;place-items:center;min-height:0}
+#genj-studio .zc-media-preview-content>:is(img,video){width:100%;height:100%;min-height:0;object-fit:contain}
+#genj-studio .zc-media-preview-content>audio{width:min(480px,90%)}
+#genj-studio .zc-media-preview-content>p{position:absolute;top:8px;padding:8px 12px;background:var(--gs-panel);border-radius:6px}
+#genj-studio .zc-image-scroll.zc-inspecting-media{overflow:hidden}
+#genj-studio[data-workspace] .zc-reference>.zc-image-reference-preview{
+ position:static;display:grid;gap:2px;width:100%;height:auto;min-width:0;min-height:0;padding:0;
+ border:0;background:transparent;color:var(--gs-muted);text-align:left;font-size:12px;
+}
+#genj-studio[data-workspace] .zc-reference>.zi-main-button{display:inline-flex;align-items:center;color:var(--zc-text)}
+#genj-studio .gs-reference-preview{display:block;width:100%;padding:0;border:0;background:none}
 #genj-studio .zr-kind-group{display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;margin-right:8px}
-#genj-studio .zr-reference{position:relative;display:inline-flex;align-items:center;gap:8px;height:48px;min-height:48px;padding:10px 16px;border:1px solid var(--gs-line);border-radius:9px;background:transparent;font-size:12px;white-space:nowrap}
-#genj-studio .zr-reference img{width:34px;height:34px;object-fit:cover;border-radius:4px}
-#genj-studio .zr-reference.zr-picture{width:112px;padding:0}
-#genj-studio .zr-picture>img{width:100%;height:100%;border-radius:8px;object-fit:cover}
-#genj-studio .zr-picture>span{position:absolute;bottom:0;left:0;right:0;padding:2px 8px;border-radius:0 0 8px 8px;background:rgba(0,0,0,.7);color:#fff;font-size:10px;line-height:16px}
-#genj-studio .zr-picture>small{position:absolute;top:3px;left:4px;padding:1px 4px;background:rgba(0,0,0,.7);border-radius:3px;color:#fff;font-size:9px;line-height:13px}
-#genj-studio .zr-picture.is-first-frame{border-color:var(--zc-text)}
-#genj-studio .zr-reference button{position:absolute;top:-10px;right:-10px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none;color:#222;cursor:pointer}
-#genj-studio .zr-reference button:before{content:'';position:absolute;inset:4px;border-radius:50%;background:#f2f2f2}
-#genj-studio .zr-reference button>svg{position:relative;width:12px;height:12px}
-#genj-studio .zr-reference button:hover:before{background:#fff}
 #genj-studio .zr-timing{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:16px;padding-top:12px;border-top:1px solid var(--gs-line)}
 #genj-studio .zr-timing>strong{grid-column:1/-1;font-size:12px;font-weight:600}
 #genj-studio .zr-timing label{font-size:12px;line-height:1.5}
@@ -207,8 +227,6 @@
  #genj-studio .zc-prompt-tools{gap:0}
  #genj-studio .zc-tool-group{border:0;padding-right:4px;gap:0}
  #genj-studio .zr-attachments{max-height:112px;padding:12px 6px;margin:-6px}
- #genj-studio .zr-reference button{width:44px;height:44px;top:-18px;right:-18px}
- #genj-studio .zr-reference button:before{inset:12px}
  #genj-studio .zc-tool,#genj-studio .zc-tool-popup>summary,#genj-studio .zc-composer-audio>details>summary{padding:8px;min-height:44px}
  #genj-studio .zc-tool-popup{position:static}
  #genj-studio .zc-tool-panel,#genj-studio .zc-composer-audio>details>.gs-advanced-body{left:12px;right:12px;bottom:calc(100% + 8px);width:auto;max-width:none}

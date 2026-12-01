@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -15,7 +16,10 @@ from PIL import Image
 import torch
 
 
-SPEC = importlib.util.spec_from_file_location("openai_image", Path(__file__).resolve().parents[1] / "openai_image.py")
+PACKAGE = types.ModuleType("zura_openai_tests")
+PACKAGE.__path__ = [str(Path(__file__).resolve().parents[1])]
+sys.modules[PACKAGE.__name__] = PACKAGE
+SPEC = importlib.util.spec_from_file_location("zura_openai_tests.openai_image", Path(PACKAGE.__path__[0]) / "openai_image.py")
 node = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(node)
 
@@ -62,7 +66,7 @@ class OpenAIImageTests(unittest.IsolatedAsyncioTestCase):
         }), patch.object(node, "_call_images", call), patch.object(node, "_api_key", return_value="sk-test"):
             result = await node.ZuraOpenAIImage().generate(
                 "Edit the white area", "gpt-image-2.6-flare", "Edit", "Custom", 1021, 761,
-                "auto", reference=torch.zeros((1, 761, 1021, 3)), edit_mask=torch.ones((1, 761, 1021)),
+                "auto", size_fit="Resize", reference=torch.zeros((1, 761, 1021, 3)), edit_mask=torch.ones((1, 761, 1021)),
                 api_references="file-other-reference", background="transparent",
             )
             images, masks, sizes, files, receipt = result["result"]
@@ -120,6 +124,38 @@ class OpenAIImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resized[0].get("viewBox"), "0 0 8 4")
         self.assertEqual(resized[0][0].get("d"), "M0 0H8V4")
 
+
+    async def test_custom_1080p_requests_1088_and_crops_alpha_without_resampling(self):
+        with io.BytesIO() as buffer:
+            image = Image.new("RGBA", (1920, 1088), (75, 150, 225, 127))
+            image.paste((255, 0, 0, 255), (0, 0, 1920, 4))
+            image.paste((255, 0, 0, 255), (0, 1084, 1920, 1088))
+            image.save(buffer, format="PNG")
+            original = buffer.getvalue()
+        call = AsyncMock(return_value=([original], {}))
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            sys.modules, {**comfy_modules(), "folder_paths": types.SimpleNamespace(get_output_directory=lambda: directory)}
+        ), patch.object(node, "_call_images", call), patch.object(node, "_api_key", return_value="sk-test"), patch.object(
+            node, "_cropped_previews", return_value=[{"filename": "crop.png", "type": "temp"}]
+        ) as preview:
+            output = await node.ZuraOpenAIImage().generate(
+                "Make a cutout", "gpt-image-2.6-sunburst", "Generate", "Custom", 1920, 1080,
+                "high", background="transparent",
+            )
+            self.assertEqual(call.await_args.args[2]["json"]["size"], "1920x1088")
+            images, masks, sizes, files, receipt = output["result"]
+            self.assertEqual(tuple(images[0].shape), (1, 1080, 1920, 4))
+            self.assertEqual(tuple(masks[0].shape), (1, 1080, 1920))
+            for y in (0, 1079):
+                self.assertEqual((images[0][0, y, 0] * 255).round().tolist(), [75, 150, 225, 127])
+                self.assertAlmostEqual(masks[0][0, y, 0].item(), 1 - 127 / 255, places=6)
+            self.assertEqual(sizes, ["1920x1080"])
+            self.assertEqual(json.loads(receipt)["requested_size"], "1920x1080")
+            self.assertEqual(json.loads(receipt)["api_size"], "1920x1088")
+            self.assertEqual(Path(files[0]).read_bytes(), original)
+            self.assertEqual(output["ui"]["images"][0]["filename"], "crop.png")
+            self.assertIs(preview.call_args.args[0], images)
+
     async def test_edit_sizes_mask_and_mixed_references(self):
         call = AsyncMock(return_value=([image_bytes((32, 16))], {}))
         with patch.dict(sys.modules, comfy_modules()), patch.object(node, "_call_images", call), patch.object(node, "_api_key", return_value="sk-test"):
@@ -144,15 +180,55 @@ class OpenAIImageTests(unittest.IsolatedAsyncioTestCase):
         request = types.SimpleNamespace(
             host="localhost:8188", remote="127.0.0.1", method="POST",
             headers={"Origin": "http://localhost:8188"}, content_length=43,
-            json=AsyncMock(return_value={"key": "sk-keyexample123456789"}),
+            json=AsyncMock(return_value={"key": "sk-keyexample123456789", "remember": False}),
         )
-        with patch.dict(sys.modules, comfy_modules()), patch.object(node, "_session_key", ""):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, comfy_modules()), patch.object(
+            node, "_key_path", return_value=Path(directory) / "key.dpapi"
+        ), patch.object(node, "_session_key", ""), patch.object(node, "_studio_enabled", False):
             response = await list(routes)[0].handler(request)
-            self.assertEqual(json.loads(response.body), {"source": "session"})
+            self.assertEqual(json.loads(response.body), {"source": "session", "persistent": os.name == "nt", "studio_enabled": False})
             self.assertEqual(node._api_key(), "sk-keyexample123456789")
+            request.method = "PUT"
+            request.json.return_value = {"enabled": True}
+            self.assertEqual(json.loads((await list(routes)[0].handler(request)).body),
+                             {"source": "session", "persistent": os.name == "nt", "studio_enabled": True})
+            request.method = "DELETE"
+            self.assertFalse(json.loads((await list(routes)[0].handler(request)).body)["studio_enabled"])
             request.headers = {"Origin": "https://other.example"}
             with self.assertRaises(web.HTTPForbidden):
                 await list(routes)[0].handler(request)
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    async def test_windows_remembers_encrypted_key_and_clear_removes_it(self):
+        routes = web.RouteTableDef()
+        node.register_credentials(routes)
+        dummy = "sk-testfixture000000000"
+        request = types.SimpleNamespace(
+            host="localhost:8188", remote="127.0.0.1", method="POST",
+            headers={"Origin": "http://localhost:8188"}, content_length=64,
+            json=AsyncMock(return_value={"key": dummy}),
+        )
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, comfy_modules()), patch.object(
+            node, "_key_path", return_value=Path(directory) / "key.dpapi"
+        ), patch.object(node, "_session_key", ""):
+            response = await list(routes)[0].handler(request)
+            self.assertEqual(json.loads(response.body), {"source": "saved", "persistent": True, "studio_enabled": False})
+            saved = node._key_path().read_bytes()
+            self.assertNotIn(dummy.encode(), saved)
+            request.method = "PUT"
+            request.json.return_value = {"enabled": True}
+            self.assertEqual(json.loads((await list(routes)[0].handler(request)).body),
+                             {"source": "saved", "persistent": True, "studio_enabled": True})
+            request.json.return_value = {"enabled": False}
+            self.assertFalse(json.loads((await list(routes)[0].handler(request)).body)["studio_enabled"])
+            self.assertEqual(node._key_path().read_bytes(), saved)
+            self.assertEqual(node._session_key, "")
+            self.assertEqual(node._api_key(), dummy)
+            with patch.object(node, "_local_listener", return_value=False), patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+                self.assertEqual(node._api_key(), "")
+            request.method = "DELETE"
+            await list(routes)[0].handler(request)
+            self.assertFalse(node._key_path().exists())
 
     async def test_model_choices_merge_documented_and_project_models(self):
         models = node._model_choices([
@@ -174,6 +250,32 @@ class OpenAIImageTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertTrue(call.await_args.args[1])
         self.assertIn("reference_16", node.ZuraOpenAIImage.INPUT_TYPES()["optional"])
+
+    async def test_edit_accepts_both_wires_and_sends_only_the_selected_guide(self):
+        call = AsyncMock(return_value=([image_bytes((32, 16))], {}))
+        overlay = torch.zeros((1, 16, 32, 4))
+        overlay[:, 4:8, 8:12, 3] = 1
+        with patch.dict(sys.modules, comfy_modules()), patch.object(node, "_call_images", call), patch.object(node, "_api_key", return_value="sk-test"):
+            for choice, mask_is_drawn, expected in (
+                ("Auto", True, "mask"), ("Auto", False, "markup"), ("Markup", True, "markup"),
+            ):
+                result = await node.ZuraOpenAIImage().generate(
+                    "Edit with both guides connected", "gpt-image-2.6-flare", "Auto", "auto",
+                    1536, 864, "auto", reference=torch.zeros((1, 16, 32, 3)),
+                    edit_mask=torch.full((1, 16, 32), float(mask_is_drawn)), markup_overlay=overlay,
+                    guidance=choice, save_original=False,
+                )
+                body = call.await_args.args[2]["data"]
+                parts = {part.headers["Content-Disposition"].split('name="')[1].split('"')[0]
+                         for part, _, _ in body()}
+                self.assertEqual(parts & {"mask", "markup"}, {expected})
+                self.assertEqual(json.loads(result["result"][-1])["guidance"], expected)
+            with self.assertRaisesRegex(ValueError, "connected guides are empty"):
+                await node.ZuraOpenAIImage().generate(
+                    "Empty guides", "gpt-image-2.6-flare", "Auto", "auto", 1536, 864, "auto",
+                    reference=torch.zeros((1, 16, 32, 3)), edit_mask=torch.zeros((1, 16, 32)),
+                    markup_overlay=torch.zeros_like(overlay), save_original=False,
+                )
 
     async def test_stream_parser_handles_large_fragmented_events(self):
         class Content:

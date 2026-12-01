@@ -53,27 +53,41 @@ def _stroke(draw, stroke, width, height, layer):
             draw.ellipse((x - before, y - before, x + after, y + after), fill=fill)
 
 
+def _apply_visibility(markup, strokes, width, height):
+    if not isinstance(strokes, list) or len(strokes) > 1024:
+        raise ValueError("Too many strokes in a drawing layer.")
+    visibility = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(visibility)
+    for stroke in strokes:
+        _stroke(draw, stroke, width, height, "alpha")
+    markup.putalpha(ImageChops.multiply(markup.getchannel("A"), visibility))
+
+
 def _render(drawing, width, height):
     try:
         if len(drawing) > 2_000_000:
             raise ValueError("Drawing exceeds the supported size.")
         state = json.loads(drawing) if drawing else {}
-        if not isinstance(state, dict) or (state and state["version"] != 1):
+        if not isinstance(state, dict) or (state and state["version"] not in (1, 2)):
             raise ValueError("Unsupported drawing version.")
         if state and (state["width"], state["height"]) != (width, height):
             raise ValueError("The frame dimensions have changed. Reopen Draw guidance and review the drawing.")
         mask = Image.new("L", (width, height))
         markup = Image.new("RGBA", (width, height))
-        visibility = Image.new("L", (width, height), 255)
-        for layer, image in (("mask", mask), ("markup", markup), ("alpha", visibility)):
+        for layer, image in (("mask", mask), ("markup", markup)):
             strokes = state.get(layer, [])
-            if not isinstance(strokes, list) or len(strokes) > 1024:
+            if not isinstance(strokes, list) or len(strokes) > (1025 if layer == "markup" else 1024):
                 raise ValueError("Too many strokes in a drawing layer.")
             draw = ImageDraw.Draw(image)
             for stroke in strokes:
-                _stroke(draw, stroke, width, height, layer)
-        alpha = ImageChops.multiply(markup.getchannel("A"), visibility)
-        markup.putalpha(alpha)
+                if layer == "markup" and state.get("version") == 2 and stroke["tool"] == "apply_visibility":
+                    _apply_visibility(markup, stroke["strokes"], width, height)
+                    draw = ImageDraw.Draw(markup)
+                else:
+                    _stroke(draw, stroke, width, height, layer)
+        if state.get("version") == 1 and state.get("alpha"):
+            _apply_visibility(markup, state["alpha"], width, height)
+        alpha = markup.getchannel("A")
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError("Invalid drawing data. Reopen Draw guidance to edit the layers.") from exc
     return tuple(torch.from_numpy(np.asarray(image, dtype=np.float32) / 255).unsqueeze(0)
@@ -86,7 +100,7 @@ class ZuraImageGuidance:
     OUTPUT_NODE = True
     RETURN_TYPES = ("IMAGE", "MASK", "IMAGE", "MASK")
     RETURN_NAMES = ("reference", "edit mask", "markup overlay", "markup alpha")
-    DESCRIPTION = "Draw an edit mask, coloured annotations and their transparency on a single reference frame."
+    DESCRIPTION = "Draw an edit mask and coloured annotations on a single reference frame."
 
     @classmethod
     def INPUT_TYPES(cls):

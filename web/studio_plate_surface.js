@@ -1,3 +1,4 @@
+import {AttachmentPreview,attachmentMediaURL,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {PlateInlineEditor} from './studio_plate_inline.js';
 import {PaintoutEditor} from './paintout_studio/paintout_editor.js';
 import {PaintoutStyleGate} from './paintout_studio/style_ready.js';
@@ -13,7 +14,8 @@ export class PlateSurface{
   this.sourceMenu=d.createElement('details');this.sourceMenu.className='zpx-source-menu';
   const sourceSummary=d.createElement('summary');sourceSummary.textContent='Options';sourceSummary.setAttribute('aria-label','Source options');
   const sourceActions=d.createElement('div');sourceActions.setAttribute('role','group');sourceActions.setAttribute('aria-label','Source actions');
-  sourceActions.append(...['sequence','trim'].map(key=>this.$(key)));this.sourceMenu.append(sourceSummary,sourceActions);
+  const replacement=d.createElement('button');replacement.type='button';replacement.textContent='Replace video';replacement.onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await w.pickSource('footage');};this.replaceSource=replacement;
+  sourceActions.append(replacement,...['sequence','trim'].map(key=>this.$(key)));this.sourceMenu.append(sourceSummary,sourceActions);
   this.sourceControl=d.createElement('div');this.sourceControl.className='zpx-source-control';this.sourceControl.setAttribute('role','group');this.sourceControl.setAttribute('aria-label','Video source');this.sourceControl.append(this.$('source'),this.sourceMenu);this.$('spec').before(this.sourceControl);sourceActions.addEventListener('click',event=>{const action=event.target.closest('button');if(action&&!action.disabled)this.sourceMenu.open=false;});
   this.layerDisclosureState=new Map();
   this.$('view').after(this.root.querySelector('.zpx-prompt'));
@@ -57,7 +59,14 @@ export class PlateSurface{
   // Keep its real catalogue and download actions, but mount it on this surface.
   w.openModelSetup=scope=>this.openModelSetup(scope);
   this.$('side-toggle').onclick=()=>{const open=this.root.classList.toggle('is-side-open');this.$('side-toggle').setAttribute('aria-expanded',String(open));};
-  this.$('source').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await w.pickSource('footage');};this.$('sequence').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await w.pickSource('sequence');};this.$('trim').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await(w.editor.stage==='trim'?w.editor.confirmClipTrim():w.editor.setStage('trim'));};
+  this.attachmentPreview=new AttachmentPreview(w.page.querySelector('.zf-viewer'));
+  const sourceButton=this.$('source');sourceButton.classList.add('zc-attachment');sourceButton.textContent='';sourceButton.append(d.createElement('span'));
+  sourceButton.onclick=()=>{
+    const source=w.sourceInfo;
+    if(!source){void this.replaceSource.onclick();return;}
+    const playback=w.sourcePlaybackURL(source),poster=source.thumbnail_url||w.thumbnail(source.path,w.playhead);
+    this.attachmentPreview.show({kind:playback?'video':'image',url:attachmentMediaURL(this.o.api,playback||poster),name:source.name||sourceButton.textContent.trim(),start:playback?w.playhead/w.fps():0},sourceButton);
+  };this.$('sequence').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await w.pickSource('sequence');};this.$('trim').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await(w.editor.stage==='trim'?w.editor.confirmClipTrim():w.editor.setStage('trim'));};
   this.$('prompt').oninput=()=>{const target=plate.inline?this.o.$('prompt'):!plate.usesVideoRunner()&&w.editor.stage==='clean'?w.editor.$('instruction'):w.$('prompt');target.value=this.$('prompt').value;target.dispatchEvent(new Event('input',{bubbles:true}));};
   this.$('edit').onclick=()=>plate.backToShot();
   this.$('run').onclick=()=>{if(plate.inline){const request=this.o.rippleImage.request,item=this.o.items[this.o.selectedImage];if(request&&item&&item.ripple_guide===request.id){
@@ -290,7 +299,9 @@ export class PlateSurface{
   this.trimControls.hidden=!choosingClip;
   if(choosingClip){if(trimAction.parentElement!==this.trimControls)this.trimControls.append(trimAction);}
   else{const actions=this.sourceMenu.querySelector('[role=group]');if(trimAction.parentElement!==actions)actions.append(trimAction);}
-  this.$('source').textContent=source?'Replace video':'Add video';this.$('sequence').disabled=busy;this.$('source').disabled=this.$('trim').disabled=busy;
+  const sourceButton=this.$('source');sourceButton.querySelector('span').textContent=source?'Source':'Add video';sourceButton.title=source?.name||'Add video';sourceButton.classList.toggle('has-media',!!source);
+  setAttachmentVideoThumbnail(sourceButton,source?.thumbnail_url&&w.url(source.thumbnail_url),source&&w.sourcePlaybackURL(source)&&w.url(w.sourcePlaybackURL(source)));
+  this.replaceSource.hidden=!source;this.replaceSource.disabled=busy;this.$('source').disabled=!source&&busy;this.$('sequence').disabled=this.$('trim').disabled=busy;
   const promptField=editing?o.$('prompt'):cleaning?w.editor.$('instruction'):w.$('prompt');
   const prompt=promptField.value;if(this.$('prompt')!==this.root.ownerDocument.activeElement)this.$('prompt').value=prompt;
   this.root.classList.toggle('has-source',!!source);this.root.querySelector('.zpx-prompt').hidden=!source||removal&&w.editor.stage==='trim'&&!cancellable;this.$('prompt').hidden=removal&&['trim','mask'].includes(w.editor.stage);this.$('timeline').hidden=!source;
@@ -354,7 +365,7 @@ export class PlateSurface{
   this.$('add-reference').textContent=h3Masked&&h3Ref?'Replace reference':'Add reference';
   this.$('reference-file').multiple=!h3Masked;
   this.$('reference-count').textContent=showRefs?`${activeRefs.length} reference${activeRefs.length===1?'':'s'}`:'';
-  const referenceKey=showRefs?JSON.stringify([editing,activeRefs]):'';if(referenceKey!==this.referenceKey){this.referenceKey=referenceKey;this.$('reference-list').replaceChildren();if(showRefs)activeRefs.forEach((ref,index)=>{const row=this.root.ownerDocument.createElement('div'),image=this.root.ownerDocument.createElement('img'),badge=this.root.ownerDocument.createElement('small'),remove=this.root.ownerDocument.createElement('button');image.src=o.api.apiURL('/view?'+new URLSearchParams({filename:ref.filename,subfolder:ref.subfolder||'',type:'input'}));image.alt=ref.name||'Reference '+(index+1);badge.textContent=`Image ${index+2}`;remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove reference '+(index+1));remove.onclick=()=>{if(w.busy())return;if(editing){o.references.splice(index+1,1);if(request?.anchor)request.anchor.image_references=o.references.slice(1).map(r=>({...r}));o.save();o.render();}else if(h3Masked){delete w.state.plateH3References[p.action];w.save();w.render();p.checkVideoModels();}else if(selectedAnchor?.image_references){selectedAnchor.image_references.splice(index,1);w.save();w.render();}};row.append(image,badge,remove);this.$('reference-list').append(row);});}
+  const referenceKey=showRefs?JSON.stringify([editing,activeRefs]):'';if(referenceKey!==this.referenceKey){this.referenceKey=referenceKey;this.$('reference-list').replaceChildren();if(showRefs)activeRefs.forEach((ref,index)=>{const row=this.root.ownerDocument.createElement('div'),image=this.root.ownerDocument.createElement('img'),badge=this.root.ownerDocument.createElement('small'),remove=this.root.ownerDocument.createElement('button');image.src=o.api.apiURL('/view?'+new URLSearchParams({filename:ref.filename,subfolder:ref.subfolder||'',type:'input'}));image.alt=ref.name||'Reference '+(index+1);badge.textContent=`Image ${index+2}`;remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove reference '+(index+1));remove.onclick=()=>{if(w.busy())return;if(editing){o.references.splice(index+1,1);if(request?.anchor)request.anchor.image_references=o.references.slice(1).map(r=>({...r}));o.save();o.render();}else if(h3Masked){delete w.state.plateH3References[p.action];w.save();w.render();p.checkVideoModels();}else if(selectedAnchor?.image_references){selectedAnchor.image_references.splice(index,1);w.save();w.render();}};const preview=this.root.ownerDocument.createElement('button');preview.type='button';preview.className='zpx-reference-preview';preview.setAttribute('aria-label','Preview '+image.alt);preview.append(image,badge);preview.onclick=()=>this.attachmentPreview.show({kind:'image',url:image.src,name:image.alt},preview);row.append(preview,remove);this.$('reference-list').append(row);});}
   const downloads=p.runner?.modelDownloads;
   if(downloads)downloads.revealPanel=()=>this.mountModelPanel(downloads.panel);
   const quick=editing?o.imageModelSetup?.quick:p.usesVideoRunner()?downloads?.quick:w.modelDownloads?.quick;

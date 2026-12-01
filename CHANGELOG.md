@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.3.85 - 1 December 2026
+
+- Add **Frame interpolation** under **Video → Finish footage**. FILM generates 2× to 16× locally. Multiplied FPS keeps the selected duration and audio speed. Source FPS produces slow motion with matching audio and the source raster.
+- Add opt-in OpenAI API key settings across Studio image workflows. GPT Image 2.6 Flare and Sunburst stay hidden until enabled. Both use the configured OpenAI project credits.
+- Keep the standalone ChatGPT Image node's Windows key storage, linked width and height, and centre-crop delivery. Add an explicit Resize option.
+- Integrate MiniMax H3 Add, Remove and Replace with Lock to surface, Extract passes, the H3 viewport guide and attachment previews, and the latest adaptive and tiled Wan Relight pipeline.
+
 ## 1.3.84 - 27 November 2026
 
 - Use overlapping spatial tiles for Wan 2.1 Relight when a full-raster VAE decode needs more GPU memory than the graph budgets. Each tile keeps the whole sampling window, including the 41-frame window at 1080p on a 24 GiB GPU.

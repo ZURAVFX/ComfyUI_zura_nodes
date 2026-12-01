@@ -74,6 +74,35 @@ class H3ViewportRenderTests(unittest.TestCase):
             self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], steps)
             self.assertEqual(graph["h3_references"]["inputs"]["ref_image_size"], "match")
 
+    def test_union_viewport_guides_use_motion_control_and_keep_look_references(self):
+        for guide, description in (("clay", "clay viewport render"), ("depth", "Blender depth pass")):
+            with self.subTest(guide=guide):
+                project = self.project()
+                project["config"] = studio.clean_config({**project["config"], "h3_viewport_guide": guide, "resolution": 768})
+                project["viewport_footage"] = {"file": "performance.mp4", "duration": 5, "has_audio": True}
+                with patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
+                        patch("av.open", return_value=self.media_container(5)):
+                    graph = h3.build_h3_graph(project, use_cache=False)
+                self.assertEqual(graph["h3_viewport_clip"]["inputs"]["long_edge"], 768)
+                control = graph["h3_viewport_control"]
+                self.assertEqual(control["class_type"], "MiniMaxH3FunControlNetApply")
+                self.assertEqual(control["inputs"]["control_video"], ["h3_viewport_data", 0])
+                self.assertTrue(graph["h3_viewport_data"]["inputs"]["control_only"])
+                self.assertEqual(graph["h3_viewport_union"]["inputs"]["name"], h3.H3_MODELS["h3_control"][1])
+                for consumer in ("h3_schedule", "h3_guider"):
+                    self.assertEqual(graph[consumer]["inputs"]["model"], ["h3_viewport_control", 0])
+                inputs = graph["h3_references"]["inputs"]
+                self.assertIn(description, inputs["prompt"])
+                self.assertEqual(inputs["ref_videos.ref_video_0"], ["h3_original_frames", 0])
+                self.assertNotIn("ref_videos.ref_video_1", inputs)
+                self.assertEqual(inputs["ref_images.ref_image_0"], ["h3_viewport_image_1", 0])
+
+        guide = Video(count=67)
+        frames, _, _, padded, real, *_ = h3.GenjH3ViewportFrameData().prepare(guide, control_only=True)
+        self.assertEqual((len(frames), padded, real), (73, 73, 67))
+        self.assertTrue(torch.equal(frames[66], frames[-1]))
+        self.assertEqual(studio.clean_config({})["h3_viewport_guide"], "reference")
+
     def test_step_defaults_and_validation(self):
         self.assertEqual(h3.sampling_steps({}, True), 8)
         self.assertEqual(h3.sampling_steps({}, False), 40)
@@ -156,6 +185,59 @@ class H3ViewportRenderTests(unittest.TestCase):
         self.assertEqual(graph["h3_export"]["inputs"]["target_frames"], ["h3_viewport_data", 4])
         self.assertEqual(graph["h3_video"]["inputs"]["images"], ["h3_crop", 0])
         self.assertNotIn("h3_hold_output", graph)
+
+    def test_paired_viewport_delivers_footage_audio_without_conditioning_on_it(self):
+        project = self.project()
+        project["viewport_footage"] = {"file": "performance.mp4", "duration": 5, "has_audio": True}
+        with patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
+                patch("av.open", return_value=self.media_container(15)):
+            graph = h3.build_h3_graph(project, use_cache=False)
+            project["audio"] = {"file": "new-audio.wav"}
+            explicit_audio_graph = h3.build_h3_graph(project, use_cache=False)
+
+        self.assertEqual(graph["h3_original_audio"]["inputs"]["audio"], "performance.mp4")
+        self.assertEqual(graph["h3_export"]["inputs"]["clip_details"], ["h3_original_soundtrack", 1])
+        self.assertNotIn("ref_audios.ref_audio_0", graph["h3_references"]["inputs"])
+        self.assertNotIn("h3_original_audio", explicit_audio_graph)
+        self.assertEqual(explicit_audio_graph["h3_export"]["inputs"]["clip_details"], ["h3_viewport_clip", 1])
+
+    def test_still_only_graph_generates_audio_without_review_or_video(self):
+        project = self.project()
+        project["source"].update(asset_kind="image", file="layout.png")
+        project["viewport_references"] = []
+        project["config"].update(duration=2.25, viewport_audio="generate")
+        image = types.SimpleNamespace(size=(1920, 1080))
+        with patch.object(studio, "check_asset"), patch("PIL.Image.open") as open_image, \
+                patch("av.open", side_effect=AssertionError("Still shots must not open a video")):
+            open_image.return_value.__enter__.return_value = image
+            graph, stage = studio.editable_graph(project)
+        self.assertEqual(stage, "h3")
+        self.assertNotIn("h3_viewport_clip", graph)
+        self.assertEqual(graph["h3_references"]["inputs"]["ref_images.ref_image_0"], ["h3_viewport_image_1", 0])
+        self.assertEqual(graph["h3_trim"]["inputs"]["num_frames"], 54)
+        self.assertEqual(graph["h3_video"]["inputs"]["audio"], ["h3_generated_audio", 0])
+        self.assertEqual(graph["h3_export"]["class_type"], "ZuraSaveProRes4444")
+
+    def test_selects_soundtrack_without_using_it_as_a_performance_guide(self):
+        project = self.project()
+        project["source"]["has_audio"] = True
+        project["viewport_footage"] = {"file": "performance.mp4", "duration": 10, "has_audio": True}
+        project["audio"] = {"file": "soundtrack.wav"}
+        project["config"].update(start=1.0, audio_start=0.5)
+        with patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
+                patch("av.open", return_value=self.media_container(15)):
+            for mode, filename, offset in (("viewport", "train-blockout.mp4", 1.0),
+                                           ("footage", "performance.mp4", 0),
+                                           ("reference", "soundtrack.wav", 0.5)):
+                with self.subTest(mode=mode):
+                    project["config"]["viewport_audio"] = mode
+                    graph = h3.build_h3_graph(project, use_cache=False)
+                    self.assertEqual(graph["h3_selected_audio"]["inputs"]["audio"], filename)
+                    self.assertNotIn("ref_audios.ref_audio_0", graph["h3_references"]["inputs"])
+                    self.assertEqual(graph["h3_video"]["inputs"]["audio"],
+                                     ["h3_audio_window" if offset else "h3_selected_audio", 0])
+                    if offset:
+                        self.assertEqual(graph["h3_audio_window"]["inputs"]["start_index"], offset)
 
     def test_legacy_mode_without_viewport_flag_still_uses_reviewed_shot(self):
         project = self.project()

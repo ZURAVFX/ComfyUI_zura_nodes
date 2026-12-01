@@ -61,9 +61,10 @@ export class ImageEditInputs {
         remove.setAttribute('aria-label',isMain?'Remove main image':`Remove edit reference ${index+(main?0:1)}`);
         const move=card.querySelector('[data-move-ref]');if(move)move.hidden=!!main&&index===1;
         if(isMain){
-          let add=card.querySelector('[data-add-main]');
-          if(!add){add=doc.createElement('button');add.type='button';add.dataset.addMain='';add.className='zc-attachment has-media zi-main-button';add.onclick=()=>this.file.click();const image=card.querySelector('img');card.querySelector('span')?.remove();add.append(image);const label=doc.createElement('span');label.textContent='Main image';add.append(label);card.prepend(add);}
-          add.disabled=busy;add.setAttribute('aria-label','Replace main image');add.title='The image being edited · Image 1';
+          let add=card.querySelector('[data-preview-image]');
+          add.classList.add('zc-attachment','has-media','zi-main-button');
+          add.querySelector('span').textContent='Main image';
+          add.setAttribute('aria-label','Preview main image');
         }else card.querySelector('span').textContent=`Image ${index+(main?1:2)}`;
       }
       let empty=groups.querySelector('.zi-add-main');

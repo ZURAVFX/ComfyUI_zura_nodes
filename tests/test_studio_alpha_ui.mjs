@@ -55,3 +55,62 @@ assert.equal(ui.reset(),true);delayedSource(source);await loading;assert.equal(u
 ui.state.sourcePath=source.path;let finishRestore;owner.fetch=async()=>await new Promise(resolve=>{finishRestore=resolve;});
 const restoring=ui.restoreSource();ui.reset();finishRestore(source);await restoring;assert.equal(ui.source,null,'Late refresh restoration cannot undo Start over');
 ui.dispose();console.log('Alpha workspace preserves preview space, source timing, ownership, exports and reset safety.');
+
+const {ExtractPassesWorkspace}=await import('../web/studio_passes.js');
+const passes=new ExtractPassesWorkspace(owner);
+passes.setSource({...source,frames:67});
+assert.equal(passes.page.querySelector('h2').textContent,'Extract passes');
+assert.deepEqual(passes.config().passes,['depth','normals','roto']);
+assert.equal(passes.config().frameCount,67);
+const checks=[...passes.page.querySelectorAll('[data-pass]')];
+assert.ok(checks.every(check=>check.checked));
+for(const check of checks)check.checked=check.value==='depth';
+passes.$('pass-controls').onchange();
+assert.deepEqual(passes.config().passes,['depth']);
+assert.equal(passes.$('roto-settings').hidden,true);
+const graph=passes.buildGraph(passes.config());
+assert.ok(graph.save_depth);
+assert.ok(!graph.save_normals&&!graph.save&&!graph.key_model);
+passes.result=passes.parseOutput({outputs:{save_depth:{files:[
+  {type:'output',filename:'depth.mp4',role:'preview'},
+  {type:'output',filename:'depth.zip',role:'sequence'}
+]}}},passes.config());
+passes.showView(passes.resultView());
+assert.equal(passes.state.view,'depth');
+assert.match(passes.video.src,/depth.mp4/);
+assert.match(passes.$('save-depth').href,/depth.zip/);
+assert.equal(passes.$('save-normals').hidden,true);
+for(const check of checks)check.checked=false;
+passes.$('pass-controls').onchange();
+assert.equal(passes.$('generate').disabled,true);
+assert.match(passes.$('status').textContent,/Choose one or more/);
+for(const check of checks)check.checked=check.value==='depth';
+passes.$('depth-method').value='apple';
+for(const size of ['depthpro2-s','depthpro2-b','depthpro2-l','depthpro2-h']){
+  passes.$('apple-size').value=size;
+  passes.$('pass-controls').onchange();
+  const apple=passes.buildGraph(passes.config());
+  assert.equal(apple.depth_model.inputs.model,size);
+  assert.equal(apple.depth.class_type,'DepthPro2Video');
+  assert.deepEqual(apple.save_depth.inputs.metric_depth,['depth',1]);
+  assert.ok(!apple.save_depth.inputs.geometry);
+}
+for(const check of checks)check.checked=check.value==='roto';
+passes.$('roto-method').value='matanyone';
+passes.$('pass-controls').onchange();
+assert.equal(passes.$('generate').disabled,true);
+assert.equal(passes.$('mask-slot').hidden,false);
+passes.state.firstMask={file:'mask.png',source:source.path,frame:passes.state.startFrame};
+passes.render();
+const manual=passes.buildGraph(passes.config());
+assert.equal(manual.propagate.class_type,'MatAnyone');
+assert.deepEqual(manual.propagate.inputs.foreground_mask,['fit_mask',0]);
+assert.ok(!manual.depth_model&&!manual.sam_model);
+passes.state.startFrame++;passes.state.frameCount--;passes.render();
+assert.equal(passes.$('generate').disabled,true,'Changing the trim start requires a matching first-frame matte');
+const {resetStudioWorkspace}=await import('../web/studio_restart.js');
+assert.ok(await resetStudioWorkspace({mode:'passes',passes,show:()=>{}}));
+assert.equal(passes.source,null);
+assert.equal(passes.state.firstMask,undefined);
+passes.dispose();
+console.log('Extract passes selects independent branches, previews and downloads only generated passes.');

@@ -11,7 +11,8 @@ def viewport_setup(config):
             and config.get("engine") in ("h3", "local")
             and not config.get("preserve_people")
             and not config.get("refine_lips")
-            and not config.get("audio_id")
+            and (not config.get("audio_id") or
+                 (config.get("engine") == "h3" and config.get("viewport_audio") == "reference"))
             and not config.get("lip_sync"))
 
 

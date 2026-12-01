@@ -15,6 +15,7 @@ const GRID_SIZE = {
 };
 const BILLABLE_SCALE_26 = { low: 4.2, medium: 3.3, high: 1, xhigh: 1, max: 1 };
 let keySource = "none";
+let canRememberKey = false;
 let projectModels = [];
 let modelRequest;
 const mountedNodes = new Set();
@@ -77,17 +78,18 @@ function refreshModels(force) {
     });
 }
 
-async function keyRequest(method = "GET", key) {
+async function keyRequest(method = "GET", key, remember) {
   const response = await api.fetchApi(ROUTE, {
     method,
     cache: "no-store",
     ...(key ? {
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify({ key, remember }),
     } : {}),
   });
   if (!response.ok) throw new Error(await response.text());
-  const source = (await response.json()).source;
+  const { source, persistent } = await response.json();
+  canRememberKey = persistent === true;
   const changed = source !== keySource;
   keySource = source;
   for (const { node, widget } of mountedNodes) {
@@ -95,6 +97,7 @@ async function keyRequest(method = "GET", key) {
     node.setDirtyCanvas(true, true);
   }
   refreshModels(changed || method !== "GET");
+  if (method !== "GET") document.dispatchEvent(new Event("zura:openai-image-settings"));
 }
 
 function openKeyDialog() {
@@ -113,33 +116,45 @@ function openKeyDialog() {
       }
       .zura-openai-key-dialog::backdrop { background: rgb(0 0 0 / 55%); }
       .zura-openai-key-dialog h3 { margin: 0 0 12px; }
-      .zura-openai-key-dialog input { display: block; width: 100%; margin-top: 6px; }
+      .zura-openai-key-dialog input[type=password] { display: block; width: 100%; margin-top: 6px; }
+      .zura-openai-key-dialog [data-remember]:not([hidden]) { display: block; margin-top: 10px; }
       .zura-openai-key-dialog [role="status"]:empty { display: none; }
       .zura-openai-key-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
     </style>
     <form>
       <h3>OpenAI API key</h3>
-      <p>The key stays in this ComfyUI session until you clear it or restart.</p>
       <label>API key <input type="password" autocomplete="off" spellcheck="false" required></label>
+      <label data-remember><input type="checkbox" checked> Remember on this PC</label>
       <p role="status"></p>
       <div class="zura-openai-key-actions">
         <button type="button" data-cancel>Cancel</button>
-        <button type="button" data-clear>Clear session key</button>
+        <button type="button" data-clear>Clear key</button>
         <button type="submit">Use key</button>
       </div>
     </form>`;
-  const input = dialog.querySelector("input");
+  const input = dialog.querySelector('input[type="password"]');
+  const rememberLabel = dialog.querySelector("[data-remember]");
+  const remember = rememberLabel.querySelector("input");
   const status = dialog.querySelector("[role=status]");
   const clear = dialog.querySelector("[data-clear]");
   const submit = dialog.querySelector("[type=submit]");
-  clear.hidden = keySource !== "session";
-  if (keySource === "environment") status.textContent = "Using the server’s OPENAI_API_KEY.";
+  function syncKeyDialog() {
+    rememberLabel.hidden = !canRememberKey;
+    clear.hidden = !["session", "saved"].includes(keySource);
+    const messages = {
+      saved: "The saved key is available after a restart.",
+      session: "The current key is set for this session.",
+      environment: "Using the server’s OPENAI_API_KEY.",
+    };
+    status.textContent = messages[keySource] ?? "";
+  }
+  syncKeyDialog();
 
   async function update(method) {
     submit.disabled = clear.disabled = true;
     status.textContent = "";
     try {
-      await keyRequest(method, method === "POST" ? input.value.trim() : undefined);
+      await keyRequest(method, method === "POST" ? input.value.trim() : undefined, remember.checked);
       dialog.close();
     } catch (error) {
       status.textContent = error.message;
@@ -162,9 +177,11 @@ function openKeyDialog() {
   document.body.append(dialog);
   keyDialog = dialog;
   dialog.showModal();
+  void keyRequest().then(() => { if (dialog.open && !submit.disabled) syncKeyDialog(); }).catch(() => {});
 }
 
 const EXTRA_REFERENCE_NAMES = Array.from({ length: 14 }, (_, index) => `reference_${index + 3}`);
+const OUTPUT_DIMENSIONS = [["output_width", "Output width"], ["output_height", "Output height"]];
 
 function mount(node) {
   if (!node.widgets) return;
@@ -202,8 +219,9 @@ function mount(node) {
     }, { serialize: false });
   }
   const value = (name) => inputs.get(name)?.widget.value;
+  const hasConnection = (name) => node.inputs?.some((input) => input.name === name && input.link != null);
   const isLinked = (name, widget) => widget.type === "converted-widget" ||
-    node.inputs?.some((input) => input.name === name && input.link != null);
+    hasConnection(name);
   const nextReference = () => EXTRA_REFERENCE_NAMES.find((name) => !node.inputs?.some((slot) => slot.name === name));
 
   function updateModels() {
@@ -228,9 +246,13 @@ function mount(node) {
       const widget = inputs.get(name)?.widget;
       return widget && isLinked(name, widget);
     });
+    const customEdge = (name) => {
+      const edge = value(name);
+      return ["png", "webp", "jpeg"].includes(format) ? Math.ceil(edge / 16) * 16 : edge;
+    };
     const range = linked ? null : estimateOutput({
       model: model.value,
-      size: size === "auto" ? "1024x1024" : size === "Custom" ? `${value("output_width")}x${value("output_height")}` : size,
+      size: size === "auto" ? "1024x1024" : size === "Custom" ? `${customEdge("output_width")}x${customEdge("output_height")}` : size,
       quality: value("quality"),
       count: value("n"),
       partials: stream && format !== "svg" ? value("partial_images") : 0,
@@ -250,20 +272,32 @@ function mount(node) {
 
   function refresh() {
     const format = value("output_format");
+    const customSize = value("size") === "Custom";
     updateModels();
     updateCost();
     addReference.name = nextReference() ? "Add reference" : "16 reference slots";
     for (const [name, original] of inputs) {
       const { widget } = original;
-      if (isLinked(name, widget)) continue;
+      const dimension = OUTPUT_DIMENSIONS.find(([input]) => input === name);
+      if (!dimension && isLinked(name, widget)) continue;
       let visible = name !== "custom_model";
-      if (name === "output_width" || name === "output_height") visible = value("size") === "Custom";
+      if (name === "guidance") {
+        visible = value("guidance") !== "Auto" || Boolean(value("api_mask") || value("api_markup")) ||
+          node.inputs?.some((slot) => ["edit_mask", "markup_overlay"].includes(slot.name) && slot.link != null);
+      }
       if (name === "output_compression") visible = ["jpeg", "webp"].includes(format);
       if (name === "svg_model" || name === "svg_reasoning") visible = format === "svg";
       if (name === "frame_count" || name === "frame_duration_ms") visible = format === "gif";
       if (name === "stream") visible = !["gif", "svg"].includes(format);
       if (name === "partial_images") visible = value("stream") && !["gif", "svg"].includes(format);
       if (!vueNodes && widget.options?.advanced && !advanced) visible = false;
+      if (dimension) {
+        const label = hasConnection(name) ? `${dimension[1]} · Linked` : dimension[1];
+        widget.label = label;
+        const socket = node.inputs?.find((input) => input.name === name);
+        if (socket) socket.localized_name = label;
+        visible = customSize;
+      }
       widget.hidden = visible ? original.hidden : true;
       widget.computeSize = visible ? original.size : () => [0, -4];
       widget.computeLayoutSize = visible ? original.layout : () => ({ minHeight: 0, maxHeight: 0, minWidth: 0 });
@@ -275,20 +309,20 @@ function mount(node) {
   }
 
   for (const name of ["model", "size", "output_format", "stream", "quality", "n",
-    "output_width", "output_height", "partial_images"]) {
+    "output_width", "output_height", "partial_images", "api_mask", "api_markup", "guidance"]) {
     const widget = inputs.get(name)?.widget;
     if (!widget) continue;
     const callback = widget.callback;
     widget.callback = function (...args) {
       const result = callback?.apply(this, args);
-      refresh();
+      queueMicrotask(refresh);
       return result;
     };
   }
   const connections = node.onConnectionsChange;
   node.onConnectionsChange = function (...args) {
     const result = connections?.apply(this, args);
-    queueMicrotask(updateCost);
+    queueMicrotask(refresh);
     return result;
   };
   const configure = node.onConfigure;
@@ -309,11 +343,35 @@ app.registerExtension({
   name: "Zura.OpenAIImage",
   beforeRegisterNodeDef(nodeType, data) {
     if (data.name !== "ZuraOpenAIImage") return;
+    for (const [name, label] of OUTPUT_DIMENSIONS) {
+      const options = data.input?.required?.[name]?.[1];
+      if (options) Object.assign(options, { advanced: false, display_name: label });
+    }
     // The server accepts all sixteen. On the canvas, append extra sockets on
     // demand so published workflows retain both their names and link indices.
     if (data.input?.optional) {
       for (const name of EXTRA_REFERENCE_NAMES) delete data.input.optional[name];
+      delete data.input.optional.markup_alpha;
+      for (const [name, label] of [["input_width", "Reference upload width"], ["input_height", "Reference upload height"]]) {
+        const options = data.input.optional[name]?.[1];
+        if (options) options.display_name = label;
+      }
     }
+    const configure = nodeType.prototype.configure;
+    nodeType.prototype.configure = function (saved) {
+      const inputs = saved.inputs ?? [];
+      const legacyIndex = inputs.findIndex((slot) => slot.name === "markup_alpha");
+      if (legacyIndex >= 0 && !this.inputs?.some((slot) => slot.name === "markup_alpha")) {
+        if (inputs.slice(legacyIndex).some((slot) => slot.link != null)) {
+          // Keep the slot position of connected legacy workflows and the wires after it.
+          this.addInput("markup_alpha", "MASK", { localized_name: "Markup alpha" });
+          this.inputs.splice(legacyIndex, 0, this.inputs.pop());
+        } else {
+          saved = { ...saved, inputs: inputs.filter((slot) => slot.name !== "markup_alpha") };
+        }
+      }
+      return configure.call(this, saved);
+    };
     const created = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function (...args) {
       const result = created?.apply(this, args);

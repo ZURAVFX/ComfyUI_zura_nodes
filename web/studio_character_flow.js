@@ -1,4 +1,5 @@
 import {characterSwapStage} from './studio_workflow_progress.js';
+import {attachmentMediaURL,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 /** Explicit artist checkpoints for Character Replacement. Never queues a video. */
 export {characterSwapStage} from './studio_workflow_progress.js';
 export class CharacterSwapFlow{
@@ -11,11 +12,22 @@ export class CharacterSwapFlow{
     studio.$('prompt-stage').before(this.panel);
     this.input=this.panel.querySelector('input[type=text]');this.file=this.panel.querySelector('input[type=file]');this.note=this.panel.querySelector('[data-mask-note]');
     this.input.onchange=()=>void this.update({mask_prompt:this.input.value.trim()||'person',mask_video:''});
-    this.panel.querySelector('[data-upload]').onclick=()=>this.file.click();
-    this.panel.querySelector('[data-clear]').onclick=()=>void this.update({mask_video:''});
+    this.maskButton=this.panel.querySelector('[data-upload]');this.maskButton.classList.add('zc-attachment');
+    this.maskButton.textContent='';this.maskButton.append(doc.createElement('span'));
+    this.maskButton.onclick=()=>{
+      const asset=this.maskAsset();
+      if(asset)void studio.creative.videoComposer.inspectAttachment(asset,this.maskButton,'video');
+      else this.file.click();
+    };
+    this.panel.querySelector('[data-clear]').onclick=()=>{studio.creative?.videoComposer?.attachmentPreview.close();void this.update({mask_video:''});};
     this.file.onchange=()=>{const file=this.file.files?.[0];this.file.value='';if(file)void this.upload(file);};
   }
   get nav(){return this.s.creative?.workflowProgress?.nav;}
+  maskAsset(){
+    const id=this.s.config.mask_video;
+    if(!id)return null;
+    return [this.s.project?.selection_mask,this.uploadedMask].find(asset=>asset?.id===id)||null;
+  }
   async update(fields){
     const s=this.s;if(s.busy||s.project?.phase==='working')return;
     return s.perform(async epoch=>{
@@ -31,6 +43,7 @@ export class CharacterSwapFlow{
       const response=await s.api.fetchApi('/zura/studio/upload?kind=video',{method:'POST',body:form,timeoutMs:300000});
       const asset=await response.json();if(!response.ok)throw Error(asset.error||'Could not load the mask video.');
       if(epoch!==s.resetEpoch)return;
+      this.uploadedMask=asset;
       const config={...s.readConfig(),mask_video:asset.id,openjutsu_direct:false};
       if(s.project){const id=s.project.id,p=await s.request(`/projects/${id}/config`,s.configBody(config));if(epoch!==s.resetEpoch||s.project?.id!==id)return;s.project=p;}
       s.config=config;s.promptStage=null;s.preview='mask';s.syncForm();
@@ -45,7 +58,12 @@ export class CharacterSwapFlow{
     const imagePicker=s.creative?.videoComposer?.imageModel;if(imagePicker&&stage===1)imagePicker.hidden=true;
     if(this.input!==this.input.ownerDocument.activeElement)this.input.value=s.config.mask_prompt||'person';
     this.input.disabled=working||custom;this.file.disabled=working;
-    this.panel.querySelector('[data-upload]').disabled=working;this.panel.querySelector('[data-clear]').hidden=!custom;this.panel.querySelector('[data-clear]').disabled=working;
+    const mask=this.maskAsset();
+    this.maskButton.disabled=working&&!mask;this.maskButton.classList.toggle('has-media',!!mask);
+    this.maskButton.querySelector('span').textContent=mask?'Mask video':'Use mask video';
+    this.maskButton.title=mask?.name||'Add a black and white mask video';
+    setAttachmentVideoThumbnail(this.maskButton,attachmentMediaURL(s.api,mask?.thumbnail_url),attachmentMediaURL(s.api,mask?.preview_url||(!mask?.preview_file&&mask?.url)));
+    this.panel.querySelector('[data-clear]').hidden=!custom;this.panel.querySelector('[data-clear]').disabled=working;
     this.note.textContent=custom?'Custom mask selected. Use a full-length mask aligned to the source video, or a mask matching the trimmed clip.':'Describe the subject, then generate and review its tracked mask. Default: person.';
     const direct=s.container.querySelector('input[name="gs-look"][value="direct"]');if(direct)direct.closest('label').hidden=true;
     if(stage===1){

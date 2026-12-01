@@ -21,7 +21,7 @@ Object.assign(c,{mode:'image',imageOperation:'edit',imageIntent:'standard',model
 for(const [id,value] of [['prompt','Change the wall to red'],['shape','auto'],['width','512'],['height','512'],['seed','42']])c.$(id).value=value;
 await c.loadModels();
 assert.deepEqual(messages,[],'Real model discovery must not fail a synthetic edit reference with missing dimensions');
-assert.equal(c.models.length,IMAGE_MODELS.length);
+assert.equal(c.models.length,IMAGE_MODELS.filter(model=>!model.apiModel).length);
 assert.ok(c.models.every(model=>model.ready),'Installed node fixtures are fully discoverable');
 assert.ok(requests.some(path=>path.startsWith('/object_info/')),'Discovery reaches the node endpoint');
 

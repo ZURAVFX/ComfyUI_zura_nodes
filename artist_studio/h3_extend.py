@@ -122,14 +122,17 @@ class ZuraH3ExtendDelivery:
         return {'required': {'source': ('ZURA_H3_EXTEND_SOURCE',), 'generated': ('IMAGE',),
                              'context_frames': ('INT', {'default': 56, 'min': 5, 'max': 107}),
                              'seconds': ('FLOAT', {'default': 2., 'min': .25, 'max': 10.})},
-                'optional': {'generated_audio': ('AUDIO',)}}
+                'optional': {'generated_audio': ('AUDIO',),
+                             'output_width': ('INT', {'default': 0, 'min': 0, 'max': 4096, 'step': 2}),
+                             'output_height': ('INT', {'default': 0, 'min': 0, 'max': 4096, 'step': 2})}}
 
     RETURN_TYPES = ('VIDEO', 'VIDEO')
     RETURN_NAMES = ('extended_clip', 'generated_tail')
     CATEGORY = CATEGORY
     FUNCTION = 'assemble'
 
-    def assemble(self, source, generated, context_frames, seconds, generated_audio=None):
+    def assemble(self, source, generated, context_frames, seconds, generated_audio=None,
+                 output_width=0, output_height=0):
         import comfy.utils
         from comfy_api.latest import InputImpl, Types
         from . import fit_audio
@@ -143,10 +146,35 @@ class ZuraH3ExtendDelivery:
         indices = torch.tensor([min(len(tail) - 1, round(Fraction(i * FPS, 1) / fps))
                                 for i in range(tail_count)], device=tail.device)
         tail = tail.index_select(0, indices)
-        if tail.shape[1:3] != original.shape[1:3]:
-            tail = comfy.utils.common_upscale(tail.movedim(-1, 1), original.shape[2],
-                                              original.shape[1], 'lanczos', 'disabled').movedim(1, -1)
-        tail = tail.to(original)
+        if output_width or output_height:
+            if (not all(isinstance(value, int) and 64 <= value <= 4096 and value % 2 == 0
+                        for value in (output_width, output_height)) or output_width * output_height > 8_388_608):
+                raise ValueError('Choose even output dimensions from 64 to 4096 pixels and up to 8.39 MP.')
+            height, width = original.shape[1:3]
+            factor = min(output_width / width, output_height / height)
+            fitted_width = max(1, min(output_width, round(width * factor)))
+            fitted_height = max(1, min(output_height, round(height * factor)))
+            left, top = (output_width - fitted_width) // 2, (output_height - fitted_height) // 2
+            combined = original.new_zeros((len(original) + tail_count, output_height, output_width, 3))
+            interior = combined[:, top:top + fitted_height, left:left + fitted_width, :]
+            # The source and generated tail share the same fitted box. Resize in
+            # small batches directly into the delivery buffer.
+            for images, target in ((original, interior[:len(original)]), (tail, interior[len(original):])):
+                if images.shape[1:3] == target.shape[1:3]:
+                    target.copy_(images)
+                    continue
+                for offset in range(0, len(images), 4):
+                    batch = images[offset:offset + 4].to(target).movedim(-1, 1)
+                    scaled = torch.nn.functional.interpolate(
+                        batch, size=(fitted_height, fitted_width), mode='bicubic', align_corners=False, antialias=True)
+                    target[offset:offset + len(batch)].copy_(scaled.movedim(1, -1).clamp(0, 1))
+            tail = combined[len(original):]
+        else:
+            if tail.shape[1:3] != original.shape[1:3]:
+                tail = comfy.utils.common_upscale(tail.movedim(-1, 1), original.shape[2],
+                                                  original.shape[1], 'lanczos', 'disabled').movedim(1, -1)
+            tail = tail.to(original)
+            combined = torch.cat((original, tail), 0)
         original_audio = fit_audio(source.audio, Fraction(len(original), 1) / fps) if source.audio or generated_audio else None
         tail_audio = None
         if original_audio is not None:
@@ -164,7 +192,7 @@ class ZuraH3ExtendDelivery:
                 (original_audio['waveform'], tail_audio['waveform']), dim=-1)}
         def video(frames, audio):
             return InputImpl.VideoFromComponents(Types.VideoComponents(images=frames, audio=audio, frame_rate=fps))
-        return video(torch.cat((original, tail), 0), original_audio), video(tail, tail_audio)
+        return video(combined, original_audio), video(tail, tail_audio)
 
 
 NODE_CLASS_MAPPINGS = {node.__name__: node for node in

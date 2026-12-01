@@ -55,8 +55,10 @@ export function workflowProgress(owner){
     w=owner.extendLength;view=flow(mode,'Extend length',['Source','Trim & direct','Extend','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='upscale'){
     w=owner.upscale;view=flow(mode,'Upscale video',['Source','Upscale','Result'],running(w)?1:w?.result?2:0,w?.result);
-  }else if(mode==='alpha'){
-    w=owner.alpha;view=flow(mode,'Extract alpha',['Source','Settings','Extract','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
+  }else if(mode==='interpolation'){
+    w=owner.interpolation;view=flow(mode,'Frame interpolation',['Source','Settings','Interpolate','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
+  }else if(mode==='alpha'||mode==='passes'){
+    w=owner[mode];view=flow(mode,mode==='passes'?'Extract passes':'Extract alpha',['Source','Settings','Extract','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='hdr'){
     w=owner.studio?.hdrTool;view=flow(mode,'Convert to HDR',['Source','Settings','Convert HDR','Result'],!w?.sourceInfo?0:running(w)||w?.starting?2:w?.completedResult?3:1,w?.completedResult);
   }else if(mode==='paint_vfx'){
@@ -79,7 +81,7 @@ export function workflowProgress(owner){
   if(!view)return null;
   const delivery=owner.outputSettings?.delivery;
   const nativeMode=mode==='video'?'swap':mode==='ripple'?(w?.intent==='relight'?'relight':'ripple'):mode==='panorama'?'camera':mode;
-  if(view.id!=='hdr'&&view.id!=='upscale'&&view.id!=='extend_length'&&delivery?.output==='hdr'&&!borrowed&&!nativeHDRRoute(owner,nativeMode,w,typeof w?.config==='object'?w.config:{})){
+  if(!['passes','hdr','upscale','extend_length','interpolation'].includes(view.id)&&delivery?.output==='hdr'&&!borrowed&&!nativeHDRRoute(owner,nativeMode,w,typeof w?.config==='object'?w.config:{})){
     const recordMode=mode==='video'?'swap':mode==='ripple'?(w?.intent==='relight'?'relight':'ripple'):mode==='panorama'?'camera':mode;
     let delivered=view.raw;try{delivered=delivery.raw?.(recordMode)||delivered;}catch{}
     const output=view.labels.length-1,record=delivered&&delivery.recordFor?.(recordMode,delivered);

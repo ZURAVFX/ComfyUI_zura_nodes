@@ -1,6 +1,7 @@
 import {applyAvailableAttention} from './studio_attention.js';
 import {VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 import {frameOutputSize} from './frame_source_resolution.js';
+import {REFERENCE_VIDEO_MODELS} from './reference_video_recipes.js';
 import {
   FRAME_VIDEO_MODELS,
   FRAME_LENGTHS,
@@ -29,6 +30,7 @@ export const DIRECTOR_ENGINES=Object.freeze([
 ]);
 
 const ref=(id,index=0)=>[id,index];
+export const H3_DIRECTOR_VIDEO_LIMIT=3;
 const assetId=value=>String(value??'').trim().replace(/[^a-zA-Z0-9_-]+/g,'_');
 const engineFor=id=>{
   const engine=DIRECTOR_ENGINES.find(item=>item.id===id);
@@ -94,17 +96,23 @@ function normaliseClips(config,engine,frames,startFrame){
   const image=clips.filter(clip=>clip.kind==='image').sort((a,b)=>a.startFrame-b.startFrame||a.endFrame-b.endFrame);
   const prompt=clips.filter(clip=>clip.kind==='prompt');
   const audio=clips.filter(clip=>clip.kind==='audio');
-  for(const clip of clips)if(!['image','prompt','audio'].includes(clip.kind))throw new Error(`Clip ${clip.id||clip.index+1} has an unsupported kind.`);
+  const video=clips.filter(clip=>clip.kind==='video').sort((a,b)=>a.startFrame-b.startFrame);
+  for(const clip of clips)if(!['image','prompt','audio','video'].includes(clip.kind))throw new Error(`Clip ${clip.id||clip.index+1} has an unsupported kind.`);
   for(let i=1;i<image.length;i++){
     if(image[i].startFrame<image[i-1].endFrame)throw new Error('Image clips cannot overlap on the Director timeline.');
   }
+  for(let i=1;i<video.length;i++){
+    if(video[i].startFrame<video[i-1].endFrame)throw new Error('Video clips cannot overlap on the Director timeline.');
+  }
+  if(engine.id==='h3'&&video.length>H3_DIRECTOR_VIDEO_LIMIT)throw new Error('MiniMax H3 supports up to three video references per shot.');
+  if(engine.id==='h3'&&video.some(clip=>clip.length<5))throw new Error('MiniMax H3 video references need at least five frames.');
   for(const clip of image)assetPath(clip.asset,`image clip ${clip.id||clip.index+1}`);
   for(const clip of audio)assetPath(clip.asset,`audio clip ${clip.id||clip.index+1}`);
-  return {image,prompt,audio,endFrame};
+  return {image,prompt,audio,video,endFrame};
 }
 
 function timelineSegments(config,engine,frames,startFrame){
-  const {image,prompt,audio,endFrame}=normaliseClips(config,engine,frames,startFrame);
+  const {image,prompt,audio,video,endFrame}=normaliseClips(config,engine,frames,startFrame);
   const boundaries=new Set([startFrame,endFrame]);
   for(const clip of [...image,...prompt]){
     boundaries.add(clip.startFrame);
@@ -140,12 +148,24 @@ function timelineSegments(config,engine,frames,startFrame){
       audioFile:path,fileName:String(clip.asset.filename??clip.asset.name??path).split('/').at(-1),
     };
   });
+  const motionSegments=video.map(clip=>{
+    const trimStart=Number(clip.trimStart??0);
+    const sourceFrames=Number(clip.videoDurationFrames??Math.floor(Number(clip.asset?.duration)*engine.fps));
+    if(!Number.isInteger(trimStart)||trimStart<0||!Number.isInteger(sourceFrames)||trimStart+clip.length>sourceFrames){
+      throw new Error('A video cue extends past its source. Trim it or replace the clip.');
+    }
+    const path=assetPath(clip.asset,'video clip '+(clip.id||clip.index+1));
+    return {id:assetId(clip.id||'director-video-'+(clip.index+1)),type:'video',start:clip.startFrame,
+      length:clip.length,trimStart,videoFile:path,fileName:clip.asset.name||path.split('/').at(-1),
+      videoStrength:Number(clip.strength??1),resampleMode:'nearest'};
+  });
   const timeline={
-    mainTrackEnabled:true,audioTrackEnabled:audioSegments.length>0,motionTrackEnabled:false,
+    mainTrackEnabled:true,audioTrackEnabled:audioSegments.length>0,motionTrackEnabled:motionSegments.length>0,
+    ...(engine.id==='h3'&&motionSegments.length?{reference_mode:'ON'}:{}),
     propHeight:90,globalPropHeight:70,showFilenames:true,overrideAudio:false,inpaint_audio:false,
     global_prompt:String(config.globalPrompt??config.prompt??''),retake_global_prompt:'',
     retakeMode:false,retakeStart:24,retakeLength:48,retakePrompt:'',retakeStrength:1,retakeVideo:null,
-    normalStartFrame:startFrame,normalDurationFrames:frames,segments,audioSegments,motionSegments:[],
+    normalStartFrame:startFrame,normalDurationFrames:frames,segments,audioSegments,motionSegments,
   };
   return {
     timeline,localPrompts:prompts.join(' | '),segmentLengths:lengths.join(','),
@@ -187,32 +207,33 @@ function addOutputGraph(g,node,output,decodeRef,decodeSize,fps,engine,audioRef){
 
 function buildH3(c,info,engine){
   const d=encodeDirector(c,info,engine);
+  const hasVideo=d.timeline.motionSegments.length>0;
+  const hasAudio=d.timeline.audioSegments.length>0;
   const g={},node=(id,class_type,inputs,title)=>{g[id]={class_type,inputs,_meta:{title:title||class_type}};};
-  node('model','UNETLoader',{unet_name:FRAME_VIDEO_MODELS.model,weight_dtype:'default'},'Load MiniMax H3 FL2VA');
-  node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:FRAME_VIDEO_MODELS.lora,strength_model:1},'Apply H3 Turbo 8-step');
+  node('model','UNETLoader',{unet_name:hasVideo?REFERENCE_VIDEO_MODELS.ref2va:FRAME_VIDEO_MODELS.model,weight_dtype:'default'},hasVideo?'Load MiniMax H3 Ref2VA':'Load MiniMax H3 FL2VA');
+  node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:hasVideo?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora,strength_model:1},'Apply H3 Turbo 8-step');
   node('attention','ModelAttentionBackend',{model:ref('turbo'),attention:'comfy kitchen attention'},'Comfy Kitchen attention');
   node('text','CLIPLoader',{clip_name:FRAME_VIDEO_MODELS.text,type:'minimax',device:'default'},'Load H3 text encoder');
   node('video_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.videoVae},'Load H3 video VAE');
   node('audio_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.audioVae},'Load H3 audio VAE');
   node('director',engine.node,{
-    clip:ref('text'),vae:ref('video_vae'),model:ref('attention'),
+    clip:ref('text'),vae:ref('video_vae'),...(hasVideo?{model_ref2va:ref('attention')}:{model:ref('attention')}),
     start_second:d.startFrame/d.fps,end_second:d.endFrame/d.fps,duration_seconds:d.frames/d.fps,
     start_frame:d.startFrame,end_frame:d.endFrame,duration_frames:d.frames,
     timeline_data:JSON.stringify(d.timeline),local_prompts:d.localPrompts,
     segment_lengths:d.segmentLengths,guide_strength:d.guideStrength,
     audio_vae:ref('audio_vae'),global_prompt:c.globalPrompt??c.prompt,
-    use_custom_audio:false,use_custom_motion:false,
+    use_custom_audio:hasVideo&&hasAudio,use_custom_motion:hasVideo,
     inpaint_audio:false,frame_rate:d.fps,display_mode:'frames',
     custom_width:d.canvas.width,custom_height:d.canvas.height,resize_method:'stretch to fit',
     divisible_by:32,img_compression:0,override_audio:false,ref_image_size:'match',
     shift_video:12,shift_audio:3,
   },'H3 Director timeline');
-  const hasAudio=d.timeline.audioSegments.length>0;
   if(hasAudio){
     node('trim_audio','TrimAudioDuration',{audio:ref('director',3),start_index:0,duration:d.frames/d.fps},'Match timeline soundtrack to video');
-    node('audio_guide','MiniMaxH3AddGuide',{positive:ref('director',1),latent:ref('director',2),audio_vae:ref('audio_vae'),audio:ref('trim_audio'),frame_idx:0},'Follow soundtrack using first/last-frame audio guidance');
+    if(!hasVideo)node('audio_guide','MiniMaxH3AddGuide',{positive:ref('director',1),latent:ref('director',2),audio_vae:ref('audio_vae'),audio:ref('trim_audio'),frame_idx:0},'Follow soundtrack using first/last-frame audio guidance');
   }
-  addCommonSampling(g,node,ref('director'),hasAudio?ref('audio_guide'):ref('director',1),ref('director',2),d.steps,d.seed);
+  addCommonSampling(g,node,ref('director'),g.audio_guide?ref('audio_guide'):ref('director',1),ref('director',2),d.steps,d.seed);
   node('decode','VAEDecode',{samples:ref('sample'),vae:ref('video_vae')},'Decode Director video');
   if(!hasAudio)node('decode_audio','VAEDecodeAudio',{samples:ref('sample'),vae:ref('audio_vae')},'Decode Director audio');
   addOutputGraph(g,node,d.output,ref('decode'),d.canvas,d.fps,engine,ref(hasAudio?'trim_audio':'decode_audio'));
@@ -235,7 +256,7 @@ function buildLtx(c,info,engine){
     timeline_data:JSON.stringify(d.timeline),local_prompts:d.localPrompts,
     segment_lengths:d.segmentLengths,epsilon:.001,guide_strength:d.guideStrength,
     global_prompt:c.globalPrompt??c.prompt,
-    use_custom_audio:false,use_custom_motion:false,
+    use_custom_audio:false,use_custom_motion:d.timeline.motionSegments.length>0,
     inpaint_audio:false,frame_rate:d.fps,display_mode:'frames',
     custom_width:d.canvas.width,custom_height:d.canvas.height,resize_method:'stretch to fit',
     divisible_by:32,img_compression:0,override_audio:false,
@@ -326,14 +347,15 @@ const LTX_NODES=['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','LTXDire
 
 export function directorAvailability(info={},c={}){
   const engine=engineFor(c.engine??'ltx'),required=engine.id==='h3'?H3_NODES:LTX_NODES;
-  const audioNodes=c.clips?.some(clip=>clip.kind==='audio')?['TrimAudioDuration',...(engine.id==='h3'?['MiniMaxH3AddGuide']:['LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'])]:[];
+  const hasVideo=c.clips?.some(clip=>clip.kind==='video');
+  const audioNodes=c.clips?.some(clip=>clip.kind==='audio')?['TrimAudioDuration',...(engine.id==='h3'?(hasVideo?[]:['MiniMaxH3AddGuide']):['LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'])]:[];
   const missingNodes=[...required,...audioNodes].filter(node=>!info?.[node]),missingFiles=[];
   const owner=wrongDirectorOwner(info,engine);
   if(engine.id==='h3'){
     for(const [node,key,file] of [
-      ['UNETLoader','unet_name',FRAME_VIDEO_MODELS.model],
+      ['UNETLoader','unet_name',hasVideo?REFERENCE_VIDEO_MODELS.ref2va:FRAME_VIDEO_MODELS.model],
       ['CLIPLoader','clip_name',FRAME_VIDEO_MODELS.text],
-      ['LoraLoaderModelOnly','lora_name',FRAME_VIDEO_MODELS.lora],
+      ['LoraLoaderModelOnly','lora_name',hasVideo?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora],
     ])if(!nodeOptions(info,node,key).includes(file))missingFiles.push(file);
     for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]){
       if(!nodeOptions(info,'VAELoader','vae_name').includes(file))missingFiles.push(file);

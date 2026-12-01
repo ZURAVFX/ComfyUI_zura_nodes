@@ -78,7 +78,7 @@
 .zc-reference-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.zc-reference-toolbar button{font-size:12px;padding:8px 10px}.zc-reference-toolbar span{font-size:12px;color:var(--gs-muted);flex:1}
 .zc-reference-list{display:flex;gap:10px;overflow:auto;padding-bottom:8px;max-height:112px}.zc-reference-list:empty{display:none}
 .zc-reference{position:relative;flex:0 0 88px}.zc-reference img{display:block;width:88px;height:64px;object-fit:cover;border-radius:8px}.zc-reference>span{font-size:12px;color:var(--gs-muted)}
-.zc-reference>button{position:absolute;right:2px;top:2px;width:28px;height:28px;background:var(--gs-bg);color:white;border:0;border-radius:6px}.zc-reference>.zc-ref-move{left:2px;right:auto;top:34px}
+.zc-reference>button:not([data-preview-image]){position:absolute;right:2px;top:2px;width:28px;height:28px;background:var(--gs-bg);color:white;border:0;border-radius:6px}.zc-reference>button.zc-ref-move{left:2px;right:auto;top:34px}
 .zc-progress>div{display:flex;justify-content:space-between;align-items:center;font-size:13px}.zc-progress progress{width:100%;height:5px;accent-color:var(--gs-accent)}.zc-progress small{font-size:12px;color:var(--gs-muted)}.zc-progress button{background:none;border:0;color:inherit;padding:8px}
 #zc-message{font-size:13px;color:var(--zc-text);padding:8px 0}.gs-steps small{display:none!important}.gs-look{gap:12px}
 .zc-video-settings>summary{display:none}.gs-empty p{color:var(--gs-muted)}
@@ -161,7 +161,7 @@
 #genj-studio .zc-image-composer textarea{min-height:58px!important;height:64px;padding:2px 0;font-size:15px;line-height:1.45}
 #genj-studio .zc-composer-bottom>span{line-height:1.4}
 #genj-studio .zc-references.is-dragging{outline-color:var(--gs-accent)}
-#genj-studio .zc-reference>button{background:var(--gs-panel);color:var(--zc-text);border:1px solid var(--gs-line)}
+#genj-studio .zc-reference>button:not([data-preview-image]){background:var(--gs-panel);color:var(--zc-text);border:1px solid var(--gs-line)}
 #genj-studio[data-workspace] .gs-primary:disabled{background:var(--zc-hover);color:var(--gs-muted)!important;box-shadow:none}
 #genj-studio[data-workspace] .zu-btn-primary{background:var(--gs-accent);color:var(--gs-ink);border:0;box-shadow:none}
 #genj-studio[data-workspace] .zu-btn-primary:not(:disabled):hover{background:var(--gs-accent-bright);color:var(--gs-ink);transform:translateY(-1px)}
@@ -222,7 +222,7 @@
 #genj-studio[data-workspace] ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--gs-muted) 35%,transparent);border:3px solid transparent;border-radius:8px;background-clip:content-box}
 #genj-studio[data-workspace] ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--gs-muted) 65%,transparent);background-clip:content-box}
 #genj-studio[data-workspace] textarea.zu-textarea{width:100%;max-width:none;min-width:0;box-shadow:none}
-#genj-studio[data-workspace] .zc-reference>button{width:36px;height:36px;min-width:36px;min-height:36px}
+#genj-studio[data-workspace] .zc-reference>button:not([data-preview-image]){width:28px;height:28px;min-width:28px;min-height:28px}
 #genj-studio .zc-image-operation{display:flex;align-items:center;gap:4px}
 #genj-studio .zc-image-operation button{padding:8px 12px;min-height:36px;background:none;border:0;border-radius:6px;color:var(--gs-muted);font-size:13px}
 #genj-studio .zc-image-operation button[aria-pressed=true]{background:var(--zc-hover);color:var(--zc-text)}
@@ -399,6 +399,10 @@
 #genj-studio .zc-output-settings label{display:grid;gap:8px;font-size:13px}
 #genj-studio .zc-output-settings input{width:100%;min-width:0;box-sizing:border-box;padding:12px;font:inherit}
 #genj-studio .zc-output-settings p{margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere;color:var(--zc-muted)}
+#genj-studio .zc-openai-settings{display:grid;gap:10px;border-top:1px solid var(--gs-line);padding-top:16px}
+#genj-studio .zc-openai-settings .gs-checkbox{display:flex;align-items:center;gap:8px}
+#genj-studio .zc-openai-settings label[hidden]{display:none}
+#genj-studio .zc-openai-settings input[type=checkbox]{width:auto;min-height:0;padding:0}
 #genj-studio .zc-output-actions{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 #genj-studio .zc-output-actions button{padding:10px 14px;min-height:40px}
 #genj-studio .zc-shapes{flex-wrap:wrap}

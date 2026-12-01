@@ -5,17 +5,32 @@ the current video shot and image prompt. Studio opens directly in Video.
 
 Use the header Light mode / Dark mode toggle to change appearance. The choice is saved in this browser and shared across the Studio workspaces.
 
+In the header **Settings → OpenAI image API**, save your project key and enable
+GPT Image 2.6 to show **Flare** and **Sunburst**. The model names are marked
+**API key**. These models use your OpenAI project credits and send prompts and
+references to OpenAI. The same toggle applies to image creation and editing,
+panoramas, frame edits and video starting images. Studio shares the existing
+OpenAI node's key store. On Windows, you can remember the key using Windows
+credential protection. The toggle applies to the running, loopback-only
+ComfyUI session. Removing the key or disabling the toggle hides both models.
+
 For images, choose a model and use Auto sizing to keep Image 1 dimensions. For an explicit size, choose a shape, use the megapixel slider (up to 8.5 MP), or enter width and height (256–8192 pixels per side in increments of 16). This is a UI sizing range, not a guarantee that every model or GPU supports every size. Swap exchanges the dimensions. Sizes above the tested 1 MP range display a memory notice; they are not guaranteed to fit every 16 GB setup. Dimensions are saved with the prompt and restored by Reuse prompt. Write a prompt, then select **Generate
 image**. Results save in `ComfyUI/output/zura_images`. Download opens the saved
 PNG; Reuse prompt restores its model, shape, prompt and seed. More → New prompt clears
 only the image prompt. The last 30 result links and an active run are remembered
 in this browser. The PNG files remain on disk even if browser storage is cleared.
 
-Generation uses native ComfyUI nodes and its existing queue, model cache and
+Local generation uses native ComfyUI nodes and its existing queue, model cache and
 memory offloading. No extra inference service, repeated VRAM purge, paid API or
 background model download is involved. Cancel targets the image job, leaving
 other ComfyUI jobs alone. Requires current ComfyUI with Flux 3 and targeted
 interruption support (qualified against 0.41.3).
+
+Choose **Custom** for exact delivered pixels. For an edit, choose **Exact
+width and height** under **Output size**. Studio fits the result to that
+raster after generation. **Original resolution** preserves the source size
+while the megapixel slider sets working detail. Panorama generation keeps a
+2:1 aspect ratio.
 
 ## Image editing controls
 

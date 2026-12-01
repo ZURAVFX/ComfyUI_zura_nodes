@@ -10,7 +10,7 @@ import {LTXLoras} from './studio_ltx_loras.js';
 import {StudioModelDownloads} from './studio_model_download.js';
 import {LTXHDRDelivery} from './studio_ltx_delivery.js';
 import {outpaintHDRTake} from './studio_outpaint_hdr.js';
-import {removableAttachment,setAttachmentThumbnail} from './studio_composer_patterns.js';
+import {AttachmentPreview,removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {composerIcons} from './studio_composer.js';
 import {OutpaintLayers} from './studio_outpaint_layers.js';
 // Experimental workspace. The owner must deliberately enable the entry point.
@@ -45,7 +45,11 @@ export class OutpaintWorkspace {
     this.closeModelsOnEscape=e=>{const panel=this.$('model-downloads');if(e.key==='Escape'&&panel.open){panel.open=false;panel.querySelector('summary').focus();}};
     this.page.ownerDocument.addEventListener('pointerdown',this.closeModels,true);this.page.ownerDocument.addEventListener('keydown',this.closeModelsOnEscape,true);
     this.page.querySelector('[data-back]').onclick=()=>owner.show('video');
-    this.$('source').onclick=()=>this.page.querySelector('input[type=file]').click();
+    this.sourcePreview=new AttachmentPreview(this.stage);
+    this.$('source').onclick=()=>{
+      if(!this.source){this.page.querySelector('input[type=file]').click();return;}
+      this.sourcePreview.show({kind:'video',url:this.video.currentSrc||this.video.src,name:this.source.name},this.$('source'));
+    };
     this.$('hdr').hidden=typeof owner.openHDR!=='function';this.$('hdr').onclick=()=>owner.openHDR({preferSource:true});
     this.$('hdr-output').onchange=()=>{this.trim.modeChanged();this.trim.commit({start:Number(this.$('start').value),duration:Number(this.$('duration').value)});this.invalidate();this.paint();};
     this.page.querySelector('input[type=file]').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)this.upload(file);};
@@ -207,7 +211,7 @@ export class OutpaintWorkspace {
   }
   removeSource(){
     if(!this.source||this.job||this.submitting||this.hdrBusy()||this.firstFrame?.request)return;
-    this.source=null;this.sourceColour='auto';this.isHDRSource=false;this.box=null;this.drag=null;
+    this.sourcePreview.close();this.source=null;this.sourceColour='auto';this.isHDRSource=false;this.box=null;this.drag=null;
     this.$('hdr-output').checked=false;
     this.trim.close();this.trim.initial();
     for(const video of [this.video,this.result]){video.pause();video.removeAttribute('src');video.load();}
@@ -217,9 +221,9 @@ export class OutpaintWorkspace {
   updateSourceAttachment(){
     const button=this.$('source'),asset=this.source;
     button.classList.toggle('has-media',!!asset);
-    button.querySelector('span').textContent=asset?'Replace video':'Add video';
+    button.querySelector('span').textContent=asset?'Source video':'Add video';
     button.title=asset?.name||'Add video';
-    setAttachmentThumbnail(button,asset?.thumbnail_url&&this.api.apiURL(asset.thumbnail_url));
+    setAttachmentVideoThumbnail(button,asset?.thumbnail_url&&this.api.apiURL(asset.thumbnail_url),asset&&this.video.src);
   }
   setSourceAsset(asset,colour='auto',isHDR=false){
     if(this.job||this.hdrBusy())throw new Error('Wait for the current render or HDR delivery before changing the source video.');

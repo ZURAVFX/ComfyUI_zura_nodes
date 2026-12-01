@@ -11,6 +11,7 @@ import {buildReferenceVideoGraph,referenceVideoAvailability,referenceAudioSource
 import {PreviewZoom} from './studio_preview_zoom.js';
 import {LTXLoras} from './studio_ltx_loras.js';
 import {StudioModelDownloads} from './studio_model_download.js';
+import {AttachmentPreview,setAttachmentVideoThumbnail,waitForAttachmentPlayback} from './studio_composer_patterns.js';
 
 const KEY='zura-reference-video-v1';
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -39,6 +40,7 @@ export class ReferenceVideoWorkspace {
       <label id="zr-audio-direction-control" class="zc-tool zc-model-control" hidden>${icons.audio}<span class="zc-sr-only">Audio direction</span><select id="zr-audio-direction" aria-label="Audio direction" aria-describedby="zr-note"><option value="">Reference only</option></select>${icons.chevron}</label></div>
       <details class="zc-tool-popup"><summary aria-label="Advanced generation settings">${icons.settings}</summary><div class="zc-tool-panel"><label>Sampling steps<input id="zr-steps" type="number" min="4" max="80" value="8"/></label><label>Reference image size<select id="zr-ref-size"><option value="match">Match output · recommended</option><option value="max">Full reference detail · slower</option></select></label><label>Seed<input id="zr-seed" type="number" min="0" max="9007199254740991" value="42"/></label><label class="zf-check"><input id="zr-random" type="checkbox" checked/>New variation</label><div id="zr-ref-timing"></div><p id="zr-setup"></p><button id="zr-refresh" type="button">Refresh installed models</button></div></details><details id="zr-model-downloads" class="zc-tool-popup gs-model-help"></details></div><div class="zc-prompt-submit"><button id="zr-generate" class="gs-primary" type="submit" aria-describedby="zr-note" disabled>Generate video</button></div></div><p id="zr-note" aria-live="polite"></p><p id="zr-profile-note" aria-live="polite" hidden></p><p id="zr-fast-setup" hidden>FastH3 needs <a href="https://github.com/facok/comfyui-SelfLift" target="_blank" rel="noopener noreferrer">SelfLift</a>, the <a href="https://huggingface.co/FastVideo/FastH3-Omni-Comfy" target="_blank" rel="noopener noreferrer">INT8 FastH3 Omni model</a> and the <a href="https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler" target="_blank" rel="noopener noreferrer">BF16 H3 latent upscaler</a>. Install them, restart ComfyUI and refresh installed models in settings. Normal H3 remains available.</p></form>`;
     owner.root.append(this.page);
+    this.attachmentPreview=new AttachmentPreview(this.page.querySelector('.zf-viewer'));
     this.page.querySelector('.zf-viewer').after(this.$('progress'));
     this.$('progress').classList.add('zs-progress-row');
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
@@ -60,7 +62,17 @@ export class ReferenceVideoWorkspace {
     for(const key of ['width','height'])editableDimension(this.$(key),()=>{this.$('size-preset').value='custom';this.normaliseDimensions();this.save();this.render();},()=>({step:32,min:256,max:VIDEO_CANVAS_LIMITS.maxDimension}));
     for(const kind of Object.keys(KINDS)){this.page.querySelector(`[data-add="${kind}"]`).onclick=()=>this.$(kind).click();this.$(kind).onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value='';this.uploadFiles(files,kind);};}
     this.$('attachments').ondragover=e=>{e.preventDefault();e.stopPropagation();};this.$('attachments').ondrop=e=>{e.preventDefault();e.stopPropagation();this.uploadFiles(Array.from(e.dataTransfer?.files||[]));};
-    this.$('assets').onclick=e=>{const button=e.target.closest('[data-remove-kind]');if(!button||this.busy())return;this.assets[button.dataset.removeKind].splice(Number(button.dataset.removeIndex),1);if(!referenceAudioSources(this.config()).some(a=>a.key===this.audioDriver))this.audioDriver='';if(!this.assets.images.some(a=>a.file===this.firstFrame))this.firstFrame='';this.save();this.render();this.$('result').pause();this.$('result').hidden=true;this.preview();};
+    this.$('assets').onclick=e=>{
+      const preview=e.target.closest('[data-preview-kind]');
+      if(preview){void this.inspectAttachment(preview);return;}
+      const remove=e.target.closest('[data-remove-kind]');
+      if(!remove||this.busy())return;
+      const removed=this.assets[remove.dataset.removeKind].splice(Number(remove.dataset.removeIndex),1)[0];
+      if(removed===this.inspectedAttachment)this.attachmentPreview.close();
+      if(!referenceAudioSources(this.config()).some(a=>a.key===this.audioDriver))this.audioDriver='';
+      if(!this.assets.images.some(a=>a.file===this.firstFrame))this.firstFrame='';
+      this.save();this.render();this.$('result').pause();this.$('result').hidden=true;this.preview();
+    };
     this.$('ref-timing').onchange=e=>{const field=e.target.closest('[data-ref-field]');if(!field||this.busy())return;const asset=this.assets[field.dataset.kind]?.[Number(field.dataset.index)];if(!asset)return;asset[field.dataset.refField]=Number(field.value);this.save();this.render();};
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();this.generate();};this.$('refresh').onclick=()=>this.loadModels();this.$('cancel').onclick=()=>this.cancel();this.$('clear').onclick=()=>{if(this.busy())return;this.items=[];this.$('result').pause();this.$('result').hidden=true;this.$('result').removeAttribute('src');this.renderHistory();this.preview();this.save();};
     this.api.addEventListener?.('progress',e=>{const d=e.detail;if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!Number.isFinite(d.value)||!(d.max>0))return;const node=d.node||this.job.currentNode||'sample',sampling=node==='sample',fast=sampling&&this.job.config?.speedup==='progressive';this.$('bar').value=Math.max(0,Math.min(100,100*d.value/d.max));this.$('progress-title').textContent=fast?`FastH3 draft · ${d.value<=4?'Low-resolution':'Full-resolution'} step ${d.value<=4?d.value:d.value-4} of 4`:`${this.job.stages?.[node]||(sampling?'Generating video':'Processing video')} · ${sampling?'Step':'Progress'} ${d.value} of ${d.max}`;this.$('progress-detail').textContent=fast?this.draftElapsed(d.value):sampling?this.elapsed(d.value,d.max):this.elapsed();});
@@ -68,6 +80,42 @@ export class ReferenceVideoWorkspace {
     this.render();this.renderHistory();this.preview();
   }
   $(id){return this.page.querySelector('#zr-'+id);}
+  legacyVideoInfo(asset,refresh=false){
+    if(asset.id||asset.subfolder!=='zura_references'||!/\.(mov|mkv)$/i.test(asset.filename))return null;
+    this.legacyVideos??=new WeakMap();
+    if(refresh||!this.legacyVideos.has(asset)){
+      const info=this.fetch('/zura/studio/reference-preview?'+new URLSearchParams({filename:asset.filename}))
+        .catch(()=>null);
+      this.legacyVideos.set(asset,info);
+    }
+    return this.legacyVideos.get(asset);
+  }
+  async inspectAttachment(button){
+    const kind=button.dataset.previewKind,asset=this.assets[kind][Number(button.dataset.previewIndex)];
+    if(!asset)return;
+    const request=this.previewRequest={};this.inspectedAttachment=asset;
+    const isCurrent=()=>request===this.previewRequest&&asset===this.inspectedAttachment&&!this.page.hidden&&this.page.isConnected&&this.assets[kind].includes(asset);
+    let playback=asset.preview_url,poster=asset.thumbnail_url;
+    const legacyRequest=kind==='videos'&&this.legacyVideoInfo(asset,true);
+    if(legacyRequest){
+      const legacy=await legacyRequest;
+      if(!isCurrent())return;
+      playback=legacy?.playback_url||legacy?.media_url;poster=legacy?.thumbnail_url;
+    }
+    if(kind==='videos'&&asset.id&&asset.preview_file&&!playback){
+      this.attachmentPreview.close();
+      this.message('Preparing playback…');
+      try{
+        playback=await waitForAttachmentPlayback(()=>this.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+'/preview'),isCurrent);
+        if(!playback)return;
+        asset.preview_url=playback;this.save();this.message('');
+      }catch(error){if(isCurrent())this.message(error.message);return;}
+    }
+    const index=this.assets[kind].indexOf(asset);
+    const trigger=this.$('assets').querySelector(`[data-preview-kind="${kind}"][data-preview-index="${index}"]`);
+    this.attachmentPreview.show({kind:KINDS[kind],url:playback?this.api.apiURL(playback):view(this.api,asset),
+      poster:poster?this.api.apiURL(poster):'',name:asset.name||asset.filename,start:kind==='videos'?asset.start:0},trigger);
+  }
   draftElapsed(step){
     const phase=step<=4?'low-resolution':'full-resolution',localStep=step<=4?step:step-4,now=Date.now();
     if(this.draftClock?.job!==this.job.id||this.draftClock.phase!==phase)this.draftClock={job:this.job.id,phase,started:now,firstStep:localStep};
@@ -88,7 +136,22 @@ export class ReferenceVideoWorkspace {
     const classified=files.map(file=>({file,kind:mediaKind(file)}));
     for(const {file,kind} of classified){if(!kind||requiredKind&&kind!==requiredKind){this.message(`Choose supported ${requiredKind||'image, video or audio'} files.`);return;}if(file.size>512*1024**2){this.message('Each reference must be smaller than 512 MB.');return;}if(++counts[kind]>LIMITS[kind]){this.message(`H3 accepts up to ${LIMITS[kind]} ${kind}. Remove a reference before adding more.`);return;}}
     this.uploading=true;this.render();
-    try{for(const {file,kind} of classified){this.message('Uploading '+file.name+'…');const data=new FormData();data.append('image',file);data.append('subfolder','zura_references');data.append('overwrite','false');const response=await this.api.fetchApi('/upload/image',{method:'POST',body:data,timeoutMs:300000});if(!response.ok)throw new Error('Upload failed. Completed references are kept; retry the remaining files.');const a=await response.json();this.assets[kind].push({file:[a.subfolder,a.name].filter(Boolean).join('/'),filename:a.name,subfolder:a.subfolder||'',name:file.name});this.save();}this.message('');this.$('result').pause();this.$('result').hidden=true;this.preview();}catch(e){this.message(e.message);}finally{this.uploading=false;this.render();}
+    try{
+      for(const {file,kind} of classified){
+        this.message('Uploading '+file.name+'…');
+        const data=new FormData();
+        const video=kind==='videos';
+        data.append(video?'file':'image',file);
+        if(!video){data.append('subfolder','zura_references');data.append('overwrite','false');}
+        const response=await this.api.fetchApi(video?'/zura/studio/upload?kind=video':'/upload/image',{method:'POST',body:data,timeoutMs:300000});
+        const asset=await response.json();
+        if(!response.ok)throw new Error(asset.error||'Upload failed. Completed references are kept; retry the remaining files.');
+        const path=video?asset.file.split('/'):null,filename=video?path.pop():asset.name,subfolder=video?path.join('/'):asset.subfolder||'';
+        this.assets[kind].push({...(video?asset:{}),file:[subfolder,filename].filter(Boolean).join('/'),filename,subfolder,name:file.name});
+        this.save();
+      }
+      this.attachmentPreview.close();this.message('');this.$('result').pause();this.$('result').hidden=true;this.preview();
+    }catch(e){this.message(e.message);}finally{this.uploading=false;this.render();}
   }
   async paste(event){const files=Array.from(event.clipboardData?.items||[]).filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(!files.length)return;event.preventDefault();event.stopPropagation();await this.uploadFiles(files,'images');}
   preview(){if(!this.$('result').hidden)return;this.selectedResult=null;if(this.masterDownload)this.masterDownload.hidden=true;const asset=this.assets.images.find(a=>a.file===this.firstFrame)||this.assets.images[0];this.$('image-slot').hidden=!asset;this.$('empty').hidden=!!asset;if(asset){let image=this.$('image-slot').querySelector('img');if(!image){image=document.createElement('img');this.$('image-slot').append(image);}image.alt=this.firstFrame?'Selected first frame':'Appearance reference';image.src=view(this.api,asset);}this.previewZoom?.update(asset?.file||'');}
@@ -119,7 +182,22 @@ export class ReferenceVideoWorkspace {
     const guidance=[firstIndex>=0?`Picture ${firstIndex+1} sets the first frame, scaled to fill without stretching.`:c.images.length?'Images guide appearance. Choose Start: Picture 1 to animate its composition.':'',selectedAudio?`Following ${selectedAudio.tag}; original vocal kept, silence after it ends.`:audioSources.length?'Sound reference only. Choose Follow Audio to direct the vocal.':''].filter(Boolean).join(' ');
     this.$('note').textContent=[error||setup,guidance].filter(Boolean).join(' ')||(c.frames<CAP.trainedMinFrames?'Short preview; H3 reference video is trained for clips of about 5–15 seconds.':'Add references, describe your video, then generate.');
     const audioTag=i=>audioSources.find(source=>source.standaloneAudioIndex===i)?.tag||`<Audio ${i+1}>`;
-    this.$('assets').innerHTML=Object.keys(KINDS).filter(kind=>this.assets[kind].length).map(kind=>`<span class="zr-kind-group" role="group" aria-label="${kind==='images'?'Image':kind==='videos'?'Video':'Audio'} references">${this.assets[kind].map((a,i)=>`<span class="zr-reference${kind==='images'?' zr-picture':''}${kind==='images'&&a.file===this.firstFrame?' is-first-frame':''}" title="${escape(a.name||a.filename)}">${kind==='images'?`<img src="${escape(view(this.api,a))}" alt=""/>`:icons[kind==='videos'?'video':'audio']}<span>${escape(kind==='audios'?audioTag(i):`<${kind==='images'?'Picture':'Video'} ${i+1}>`)}</span>${kind==='images'&&a.file===this.firstFrame?'<small>First frame</small>':''}<button type="button" data-remove-kind="${kind}" data-remove-index="${i}" aria-label="Remove ${kind.slice(0,-1)} ${i+1}" ${busy?'disabled':''}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></span>`).join('')}</span>`).join('');
+    const fingerprint=JSON.stringify([this.assets,this.firstFrame,busy]);
+    if(fingerprint!==this.assetFingerprint){
+      this.assetFingerprint=fingerprint;
+      this.$('assets').innerHTML=Object.entries(KINDS).filter(([kind])=>this.assets[kind].length).map(([kind,type])=>`<span class="zr-kind-group" role="group" aria-label="${type} references">${this.assets[kind].map((asset,i)=>{
+        const label=kind==='audios'?audioTag(i):`<${kind==='images'?'Picture':'Video'} ${i+1}>`;
+        const first=kind==='images'&&asset.file===this.firstFrame;
+        return `<span class="zc-attachment-slot"><button type="button" class="zc-attachment has-media zc-media-trigger" data-preview-kind="${kind}" data-preview-index="${i}" aria-label="Preview ${escape(label)} · ${escape(asset.name||asset.filename)}" title="${escape(asset.name||asset.filename)}">${kind==='images'?`<img src="${escape(view(this.api,asset))}" alt=""/>`:icons[type]}<span>${escape(label)}</span>${first?'<small>First frame</small>':''}</button><button type="button" class="zf-remove-frame zc-remove-input" data-remove-kind="${kind}" data-remove-index="${i}" aria-label="Remove ${escape(label)}" ${busy?'disabled':''}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></span>`;
+      }).join('')}</span>`).join('');
+      for(const button of this.$('assets').querySelectorAll('[data-preview-kind="videos"]')){
+        const asset=this.assets.videos[Number(button.dataset.previewIndex)];
+        setAttachmentVideoThumbnail(button,asset.thumbnail_url&&this.api.apiURL(asset.thumbnail_url),!asset.preview_file&&view(this.api,asset));
+        this.legacyVideoInfo(asset)?.then(info=>{
+          if(info?.thumbnail_url&&button.isConnected)setAttachmentVideoThumbnail(button,this.api.apiURL(info.thumbnail_url));
+        });
+      }
+    }
     this.$('ref-timing').innerHTML=['videos','audios'].flatMap(kind=>this.assets[kind].map((a,i)=>`<div class="zr-timing"><strong>${escape(kind==='audios'?audioTag(i).slice(1,-1):`Video ${i+1}`)}</strong>${kind==='videos'?`<label>Start (seconds)<input type="number" min="0" step="0.1" data-ref-field="start" data-kind="${kind}" data-index="${i}" value="${a.start??0}" ${busy?'disabled':''}/></label>`:''}<label>${kind==='audios'?'Reference context':'Use'} (seconds)<input type="number" min="${kind==='videos'?2:0.5}" max="${kind==='videos'?15:10}" step="0.1" data-ref-field="duration" data-kind="${kind}" data-index="${i}" value="${a.duration??(kind==='videos'?3:10)}" ${busy?'disabled':''}/></label></div>`)).join('')+(selectedAudio?'<p>Follow Audio uses the vocal from the selected start for the output clip length. Reference context only limits its separate sound reference.</p>':'')+(this.assets.videos.length?'<p>Video references use the first 3 seconds by default. Adjust their sections above (2–15 seconds). Soundtracks are not included; add audio separately.</p>':'');
   }
   async generate(){if(['width','height'].some(k=>this.$(k).commitDimension?.()===false)){this.message('Enter a whole number for width and height.');return;}if(this.busy())return;this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message('');this.render();try{if(!this.availability?.ready)throw new Error('Install the required H3 reference models and refresh.');const config=this.config();if(config.random)config.seed=crypto.getRandomValues(new Uint32Array(1))[0];const graph=await this.loras.patch(this.build(config),config.custom_loras),previewMethod=await nativePreviewMethod(this.api,'h3');await submitOwnedGraph(this,graph,config,previewMethod,{zura_reference_video:true});}catch(e){this.message(e.message);}finally{if(this.submitAttempt===attempt){this.submitting=false;this.submitAttempt=null;this.render();}}}

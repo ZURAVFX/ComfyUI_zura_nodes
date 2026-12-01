@@ -27,6 +27,18 @@ See [OpenAI Image API setup](docs/OPENAI_IMAGE_API.md).
 
 Choose **Video → Zura SwitchX** to change the setting, lighting or a selected object. Native Ref2VA follows a source clip and up to four images. Mask-guided Ref2VA accepts a keep or replace matte and preserves the source timeline. [Guide and worked example](docs/SWITCHX.md)
 
+## Frame interpolation
+
+Open **Video → Finish footage → Frame interpolation**. Add an SDR,
+constant-frame-rate video and select a frame range. The native FILM model
+generates in-between frames. **Multiplied FPS** keeps the selected duration.
+**Source FPS** plays the same frames in slow motion and stretches the audio
+to match. Both options deliver an MP4 at source dimensions.
+
+Choose 2× to 16×. Multiplied output is limited to 120 fps. Shorten the range
+or lower the multiplier if the frame memory limit is reached. Set up FILM
+through the model panel if the weights are missing.
+
 ## Install and open
 
 Install **Zura Nodes**, published by **ZURAVFX**, through ComfyUI Manager when an approved Registry version is available. Otherwise, use the official [GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest).

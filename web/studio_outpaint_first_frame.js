@@ -65,6 +65,7 @@ export class OutpaintFirstFrame {
       if(!sameAEGuideParent(aeParent,o,w)||key!==this.key())throw Error('The AE source or canvas changed. Prepare the guide again.');
       o.imageArea?.reset();o.editMainMissing=false;o.selectedImage=-1;if(o.editInputs)o.editInputs.showSource=true;const parts=asset.file.split('/');o.references=[{...asset,filename:parts.pop(),subfolder:parts.join('/')}];
       o.$('shape').value='auto';o.$('width').value=asset.width;o.$('height').value=asset.height;
+      o.imageProcessingResolution='auto';o.imageDeliveryResolution='original';
       o.$('prompt').value=`Fill only the black empty areas of Image 1 with a natural continuation of the surrounding scene. Keep every existing visible part of the original footage unchanged, including the subject, camera, perspective, lighting and placement. Do not add borders or reframe the image. Keep exactly ${asset.width} × ${asset.height} pixels and the same proportions. ${w.$('prompt').value}`;
       o.save();o.render();o.renderGallery();this.syncImageUI();
     }catch(error){w.message(error.message,true);}finally{w.submitting=false;w.paint();}
@@ -104,6 +105,7 @@ export class OutpaintFirstFrame {
       if(o.editInputs)o.editInputs.showSource=showSource;
       o.imageProcessingResolution=config.processingResolution;
       o.imageDeliveryResolution=config.deliveryResolution;
+      const quality=o.$('openai-quality');if(quality)quality.value=config.openAIQuality||'auto';
     }
     this.request=null;this.previous=null;o.outpaintGuide=null;if(this.banner)this.banner.hidden=true;o.save();o.render();o.renderGallery();o.show('outpaint');
   }

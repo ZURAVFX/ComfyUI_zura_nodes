@@ -377,7 +377,36 @@ ui.show('image');await ui.loadModels();
 
 // First show starts loading. Wait for that bounded set of mocked requests.
 for(let i=0;i<10&&ui.loading;i++)await Promise.resolve();
-assert.equal(ui.models.length,IMAGE_MODELS.length);
+assert.equal(ui.models.length,IMAGE_MODELS.filter(m=>!m.apiModel).length);
+{
+  const api=ui.outputSettings.openAI,localModel=ui.$('model').value,key='sk-studio-fixture-not-a-real-key';
+  let state={source:'none',studio_enabled:false};
+  const originalRequest=api.api.fetchApi;
+  api.api.fetchApi=async(path,options)=>{
+    if(path!=='/zura/openai_image/key')return originalRequest(path,options);
+    const body=options.body?JSON.parse(options.body):{};
+    if(options.method==='POST'){assert.equal(body.key,key);state={...state,source:'session'};}
+    if(options.method==='PUT')state={...state,studio_enabled:body.enabled};
+    if(options.method==='DELETE')state={source:'none',studio_enabled:false};
+    return {ok:true,json:async()=>state};
+  };
+  api.key.value=key;await api.update('POST',{key:api.key.value});
+  assert.equal(api.key.value,'');assert.equal(ui.$('model').querySelector('option[value="openai_flare"]'),null);
+  assert.ok(!JSON.stringify(storage).includes(key),'The API key is never saved to browser storage');
+  await api.update('PUT',{enabled:true});
+  assert.equal(ui.$('model').value,localModel,'Enabling the key does not auto-select a paid model');
+  assert.match(ui.$('model').querySelector('option[value="openai_flare"]').textContent,/API key/);
+  assert.ok(ui.videoComposer.imageModel.querySelector('[data-opening-model="openai_sunburst"]'));
+  ui.$('model').value='openai_flare';ui.render();
+  await ui.setImageOperation('edit',{useCanvas:false});
+  assert.equal(ui.$('model').value,'openai_flareedit');
+  await ui.setImageOperation('create');
+  await api.update('DELETE');
+  assert.equal(ui.$('model').querySelector('option[value="openai_flare"]'),null);
+  assert.equal(ui.videoComposer.imageModel.querySelector('[data-opening-model="openai_sunburst"]'),null);
+  ui.$('model').value=localModel;ui.render();
+  api.api.fetchApi=originalRequest;
+}
 assert.equal(ui.imageModelName.textContent,ui.models.find(m=>m.id===ui.$('model').value).name,'The visible model label follows the actual selection');
 {
   const global=studio.modelDownloads={setMissingContext(route,missing,label){this.context={route,missing,label};},setContext(context){this.context=context;}};

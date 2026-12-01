@@ -20,6 +20,7 @@ from PIL import Image
 import folder_paths
 
 from .availability import require_verified_setup, head_swap_setup, camera_setup
+from .viewport_camera import uses_footage as ltx_viewport_camera
 
 HERE = Path(__file__).parent
 STAGES = {
@@ -46,6 +47,7 @@ DEFAULTS = {"engine": "local", "background": "keep", "scope": "person", "prompt"
             "h3_character_method": "control", "openjutsu_resolution": "480",
             "openjutsu_background": "keep", "openjutsu_direct": False,
             "opening_model": "klein9b",
+            "opening_api_quality": "auto",
             "opening_width": 0, "opening_height": 0, "opening_shape": "source_size", "opening_megapixels": 1.0,
             "relight_width": 0, "relight_height": 0, "relight_shape": "source", "relight_megapixels": 0.9,
             "relight_return_source_resolution": True,
@@ -55,6 +57,7 @@ DEFAULTS = {"engine": "local", "background": "keep", "scope": "person", "prompt"
             "resolution": 1280, "delivery_mode": "native", "quality": "fast", "audio_id": "", "audio_start": 0.0, "length_mode": "custom", "lip_sync": False, "refine_lips": False,
             "viewport_keyframes": [], "viewport_character_pose": False, "viewport_pose_video": "",
             "finished_frame_position": "first", "finished_frame_number": 1, "h3_viewport_direct": False, "h3_head_swap": False,
+            "viewport_footage_id": "", "viewport_audio": "auto", "h3_viewport_guide": "reference",
             "camera_preset": "Left three-quarter", "camera_prompt": "", "camera_width": 768, "camera_height": 448,
             "subject_mode": "auto", "preserve_people": False, "preserve_identity": False,
             "relight_engine": "wan21",
@@ -151,6 +154,8 @@ def clean_config(value):
     from .opening_models import MODELS as OPENING_MODELS, raster_limits
     if c['opening_model'] not in OPENING_MODELS:
         raise ValueError("Choose an available starting-image model.")
+    if c['opening_api_quality'] not in ('auto', 'low', 'medium', 'high', 'xhigh', 'max'):
+        raise ValueError("Choose a supported OpenAI image quality.")
     opening_limits = raster_limits(c['opening_model'])
     for key, options in [("engine", ("local", "h3", "wan", "wan2", "seedance")), ("background", ("keep", "restyle")),
                          ("quality", ("fast", "detailed")),
@@ -210,6 +215,16 @@ def clean_config(value):
         raise ValueError("Keep original people currently supports H3 scene transformation only.")
     c["viewport_render"] = c["workflow_mode"] == "viewport"
     c["h3_viewport_direct"] = bool(c["h3_viewport_direct"])
+    if not c["viewport_render"] or c["engine"] != "h3":
+        c["viewport_audio"] = "auto"
+        c["h3_viewport_guide"] = "reference"
+    if c["h3_viewport_guide"] not in ("reference", "clay", "depth"):
+        raise ValueError("Choose Reference video, Clay render or Depth pass for the viewport guide.")
+    if c["viewport_audio"] not in ("auto", "viewport", "footage", "reference", "generate"):
+        raise ValueError("Choose a valid viewport soundtrack.")
+    c["viewport_footage_id"] = str(c["viewport_footage_id"] or "") if c["viewport_render"] and c["engine"] in ("h3", "local") else ""
+    if c["viewport_footage_id"] and not re.fullmatch(r"[a-f0-9]{32}", c["viewport_footage_id"]):
+        raise ValueError("Choose uploaded original footage for the H3 viewport reference.")
     c["openjutsu_direct"] = bool(c["openjutsu_direct"]) if c.get("workflow_mode") != "swap" else False
     c["h3_head_swap"] = bool(c["h3_head_swap"])
     c["edit_area"] = "mask" if c["workflow_mode"] == "swap" or c["preserve_people"] else "scene"
@@ -302,10 +317,8 @@ def clean_config(value):
     # setting as native H3; enhancement is opt-in through the explicit mode.
     if c["engine"] != "h3" or c["resolution"] != 1920:
         c["delivery_mode"] = "native"
-    if c["engine"] == "h3" and not head_swap_setup(c) and c["resolution"] not in (1280, 1920):
-        # H3 exposes one 720p generation option and two explicit 1080p
-        # delivery options. Migrate old small-test selections to the supported
-        # 720p base instead of keeping a hidden fourth choice in saved shots.
+    h3_sizes = (512, 768, 1280, 1920) if c["h3_viewport_guide"] in ("clay", "depth") else (1280, 1920)
+    if c["engine"] == "h3" and not head_swap_setup(c) and c["resolution"] not in h3_sizes:
         c["resolution"] = 1280
     if c["h3_character_method"] == "openjutsu":
         c.update(quality="fast", h3_steps=8, h3_attention="kitchen", delivery_mode="native")
@@ -318,10 +331,16 @@ def require_relight_direction(config, *, supplied_image=False):
         raise ValueError("Describe the lighting you want for this shot.")
 
 
+def h3_viewport_still(project):
+    config = project.get("config") or {}
+    return (config.get("workflow_mode") == "viewport" and config.get("engine") == "h3"
+            and (project.get("source") or {}).get("asset_kind") == "image")
+
+
 def h3_viewport_direct(project):
     """Use reviewed source motion and appearance images without inventing an opening."""
     c = project.get("config") or {}
-    return (c.get("workflow_mode") == "viewport" and c.get("engine") == "h3"
+    return h3_viewport_still(project) or (c.get("workflow_mode") == "viewport" and c.get("engine") == "h3"
             and bool(c.get("h3_viewport_direct")) and project.get("look_mode") != "ready")
 
 
@@ -474,6 +493,11 @@ def paintout_hdr_asset_info(path, colour_space, describe, selected_space, descri
 def validate_selection(project, stage=None):
     """Reject unsupported timelines before mask tracking or reference encoding."""
     c = project["config"]
+    if h3_viewport_still(project):
+        check_asset(project["source"])
+        if stage not in (None, "h3", "animate"):
+            raise ValueError("Generate video directly from your viewport image.")
+        return
     if c.get("h3_character_method") == "openjutsu" and stage not in ("prepare", "design"):
         from .openjutsu import build_graph as openjutsu_graph
         # Validate this narrower experiment before tracking or generating a look.
@@ -617,7 +641,8 @@ def ltx25_scene_route(project, stage):
     """Keep masked inpainting on its existing independent native route."""
     return (stage in ("background", "restyle") and
             project["config"].get("engine") == "local" and
-            project["config"].get("edit_area") == "scene")
+            project["config"].get("edit_area") == "scene" and
+            not ltx_viewport_camera(project["config"]))
 
 
 LTX25_DETECTORS = {
@@ -862,8 +887,9 @@ def apply_opening_loras(project, graph, *, camera=False):
         return graph
     if project.get("look_mode") == "ready":
         raise ValueError("A finished frame cannot use image LoRAs. Choose image generation or remove them.")
-    if config.get('opening_model') in ('chatgpt', 'gemini'):
-        raise ValueError('Browser image generation cannot use local image LoRAs. Remove the image LoRAs or select a local model.')
+    from .opening_models import MODELS as opening_models
+    if opening_models.get(config.get('opening_model'), {}).get('provider'):
+        raise ValueError('Connected image models cannot use local image LoRAs. Remove them or select a local model.')
     family = "flux3_klein" if camera else {"klein9b": "flux2_klein9b", "flux3": "flux3_klein", "qwen2511": "qwen2511", "qwen21": "qwen21", "ph3": "h3"}.get(config.get("opening_model", "klein9b"))
     from .custom_loras import apply_to_graph
     return apply_to_graph(graph, family, selected, folder_paths.get_filename_list("loras"), folder_paths.get_full_path)
@@ -886,6 +912,10 @@ def build_graph(project, stage, use_cache=True, run_id=None):
 def _build_native_graph(project, stage, use_cache=True, run_id=None):
     from .opening_subject import directed_source_subject
     from .opening_edit import replacement_target, target_position
+    if stage in ("background", "restyle") and ltx_viewport_camera(project["config"]):
+        from .viewport_camera import build_graph
+        from .custom_loras import apply_installed_ltx_loras
+        return apply_installed_ltx_loras(build_graph(project, check_asset), project["config"]["custom_loras"])
     if (project.get("config", {}).get("custom_loras") and
             (stage in ("draft", "final", "h3_enhance", "wan_speech") or
              stage in ("background", "restyle") and not ltx25_scene_route(project, stage) or
@@ -894,8 +924,8 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
     if camera_setup(project["config"]):
         from .h3_camera import build_studio_graph, build_studio_still_graph
         if stage == "design":
-            if project.get('look_mode') != 'ready' and project['config'].get('opening_model') in ('chatgpt', 'gemini'):
-                from .opening_models import browser_node, _prune
+            from .opening_models import MODELS as opening_models, browser_node, _prune
+            if project.get('look_mode') != 'ready' and opening_models.get(project['config'].get('opening_model'), {}).get('provider'):
                 graph = build_studio_still_graph(project, check_asset)
                 source = ['source_still_size', 0]
                 c = project['config']
@@ -903,7 +933,8 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
                 for ref in refs:
                     check_asset(ref)
                 graph.update(browser_node(c['opening_model'], graph['still_prompt']['inputs']['text'],
-                    source, refs, c['camera_width'], c['camera_height'], identity='still_decode'))
+                    source, refs, c['camera_width'], c['camera_height'], identity='still_decode',
+                    quality=c.get('opening_api_quality', 'auto')))
                 graph['zura_browser_camera_size'] = {'class_type': 'ImageScale', 'inputs': {
                     'image': ['still_decode', 0], 'width': c['camera_width'], 'height': c['camera_height'],
                     'upscale_method': 'lanczos', 'crop': 'center'}}
@@ -1265,9 +1296,10 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
             graph["122"]["inputs"]["images"] = ["zura_masked_look", 0]
             if c.get("workflow_mode") in ("swap", "motion"):
                 constrain_sampling(graph, ["zura_look_boundary", 0])
-        from .opening_models import apply_model
+        from .opening_models import MODELS as opening_models, apply_model
         apply_model(graph, c.get("opening_model", "klein9b"), references,
-                    dimensions=(c['opening_width'], c['opening_height']) if c.get('opening_width') and c.get('opening_height') else None)
+                    dimensions=(c['opening_width'], c['opening_height']) if c.get('opening_width') and c.get('opening_height') else None,
+                    quality=c.get('opening_api_quality', 'auto'))
         graph = apply_opening_loras(project, graph)
         if c.get("opening_width") and c.get("opening_height"):
             # apply_model already registered Image 1 and every reference on
@@ -1279,7 +1311,7 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
             fit_opening_edit_canvas(graph, c['opening_width'], c['opening_height'])
         restore_source_size(graph)
         graph["122"]["inputs"]["filename_prefix"] = "genj/studio_images/" + project["id"]
-        if c.get('opening_model') in ('chatgpt', 'gemini') or c.get("workflow_mode") == "relight" and not references:
+        if opening_models.get(c.get('opening_model'), {}).get('provider') or c.get("workflow_mode") == "relight" and not references:
             from .h3 import reachable_graph
             graph = reachable_graph(graph, ["122"])
     elif stage in ("background", "restyle"):
@@ -1426,6 +1458,10 @@ def editable_graph(project, stage="auto"):
     """Export a snapshot without queuing, spending credits or changing approvals."""
     p = copy.deepcopy(project)
     p["config"] = clean_config(p["config"])
+    if h3_viewport_still(p) and stage in ("auto", "animate", "h3"):
+        return build_graph(p, "h3"), "h3"
+    if ltx_viewport_camera(p["config"]):
+        return build_graph(p, "restyle"), "restyle"
     if camera_setup(p["config"]):
         camera_stage = ("h3" if p.get("opening_input") else "design") if stage == "auto" else ("h3" if stage == "animate" else stage)
         if camera_stage == "h3":
@@ -1604,7 +1640,7 @@ def public_project(project):
     p["selection_target"] = directed_source_subject(p.get("config", {}))
     if p.get("audio") and "audio_id" not in p.get("config", {}) and p["audio"].get("id"):
         p["config"]["audio_id"] = p["audio"]["id"]
-    for key in ("source", "character", "opening_input", "audio", "reference_audio", "viewport_pose_asset"):
+    for key in ("source", "character", "opening_input", "audio", "reference_audio", "viewport_pose_asset", "viewport_footage", "selection_mask"):
         if p.get(key):
             a = p[key]
             a["url"] = media_url({"filename": Path(a["file"]).name, "subfolder": str(Path(a["file"]).parent).replace("\\", "/"), "type": "input"})
@@ -1612,7 +1648,7 @@ def public_project(project):
               *(entry["asset"] for entry in p.get("viewport_keyframes", []))]:
         a["url"] = media_url({"filename": Path(a["file"]).name,
                               "subfolder": str(Path(a["file"]).parent).replace("\\", "/"), "type": "input"})
-    for a in [p, *([p["source"]] if p.get("source") else [])]:
+    for a in [p, *(p[key] for key in ("source", "viewport_footage", "selection_mask") if p.get(key))]:
         from .preview_proxy import describe_existing
         describe_existing(a, folder_paths.get_input_directory())
         if a.get("thumbnail_file"):
@@ -2234,6 +2270,9 @@ class Studio:
                              if a.get("type") == "output" and a.get("subfolder", "").replace("\\", "/") == "genj/final"
                              and a.get("filename", "").startswith("studio_" + p["id"] + "_openjutsu")
                              and a["filename"].endswith((".mov",".mp4")))
+            elif action.get("h3_viewport_native_export"):
+                video = next(a for a in outputs.get("h3_export", {}).get("images", [])
+                             if a.get("type") == "output" and a["filename"].endswith(".mov"))
             else:
                 video = next(a for value in outputs.values() for a in value.get("gifs", []) if a.get("subfolder") == "genj/final")
             item = {"stage": stage, "url": media_url(video), "asset": video, "created": time.time(),
@@ -2242,12 +2281,13 @@ class Studio:
                     "resolution": action.get("resolution"), "duration": action.get("duration"), "quality": action.get("quality")}
             if stage == "h3":
                 from .enhancement import checked_output_path, inspect_video
-                path = checked_output_path(video)
+                native_viewport_export = action.get("h3_viewport_native_export")
+                path = checked_output_path(video, expected_subfolder="genj/final" if native_viewport_export else None)
                 actual = inspect_video(path, expected_frames=action.get("expected_frames"),
                                        expected_width=action.get("base_output_raster", {}).get("width"),
                                        expected_height=action.get("base_output_raster", {}).get("height"),
-                                       expected_fps=24)
-                item.update(label=("H3 · Camera angle" if action.get("h3_preset") == "camera_ref2va_8step" else "H3 · Head & face" if action.get("h3_preset") == "head_face_8step" else "Native H3 · 1080p" if action.get("resolution") == 1920
+                                       expected_fps=24, expected_audio_tracks=1 if native_viewport_export else None)
+                item.update(label=("H3 · Viewport render" if native_viewport_export else "H3 · Camera angle" if action.get("h3_preset") == "camera_ref2va_8step" else "H3 · Head & face" if action.get("h3_preset") == "head_face_8step" else "Native H3 · 1080p" if action.get("resolution") == 1920
                                    else "H3 · 720p"),
                             delivery_mode=action.get("delivery_mode", "native"),
                             generation_resolution=action.get("generation_resolution"),
@@ -2267,6 +2307,12 @@ class Studio:
                             duration=actual['frames'] / actual['fps'], sha256=sha(path))
             if action.get("h3_character_method") == "openjutsu":
                 item.update(label="OpenJutsu", h3_character_method="openjutsu")
+            if action.get("viewport_camera"):
+                from .enhancement import checked_output_path, inspect_video
+                path = checked_output_path(video)
+                actual = inspect_video(path, expected_fps=24)
+                item.update(label="LTX 2.5 · Viewport camera", output_raster=actual,
+                            duration=actual["frames"] / actual["fps"])
             append_result_once(p, item)
             if stage == "draft":
                 text = "\n".join(s for value in outputs.values() for s in value.get("text", []))
@@ -2306,6 +2352,10 @@ class Studio:
             prior_value["audio_id"] = p["audio"]["id"]
         old_key, prior = prep_key(p), clean_config(prior_value)
         config = clean_config(value)
+        if p["source"].get("asset_kind") == "image":
+            if not h3_viewport_still({**p, "config": config}):
+                raise ValueError("Choose MiniMax H3 in Viewport to Render for a still image.")
+            config.update(start=0.0, length_mode="custom", delivery_mode="native")
         # A frame extracted from the HDR source always represents clip frame 1.
         # User-supplied EXR references retain their chosen anchor.
         native = (p.get("opening_input") or {}).get("native_hdr") or (p.get("starting_asset") or {}).get("native_hdr") or {}
@@ -2317,6 +2367,15 @@ class Studio:
             from .ltx25_hdr_input import validate_config
             validate_config(config)
         audio = self.store.load(config["audio_id"]) if config["audio_id"] else None
+        footage = self.store.load(config["viewport_footage_id"]) if config["viewport_footage_id"] else None
+        if footage:
+            if footage.get("asset_kind") != "video":
+                raise ValueError("Choose a video for the original footage reference.")
+            if footage.get("id") == p["source"].get("id") or footage.get("sha") == p["source"].get("sha"):
+                raise ValueError("Choose original footage different from the viewport render.")
+            if float(footage.get("duration") or 0) < 5 / 24:
+                raise ValueError("Original footage needs at least five frames at 24 fps.")
+            check_asset(footage)
         if audio:
             if audio.get("asset_kind") != "audio":
                 raise ValueError("Choose an audio file for the reference soundtrack.")
@@ -2342,6 +2401,10 @@ class Studio:
         p["viewport_keyframes"] = viewport_keyframes
         p["viewport_pose_asset"] = pose_asset
         p["config"], p["audio"] = config, audio
+        if footage:
+            p["viewport_footage"] = footage
+        else:
+            p.pop("viewport_footage", None)
         stale_text_review = bool(config.get("remove_text") and p.get("review")
                                  and p.get("prepared_key") != prep_key(p))
         if old_key != prep_key(p) or stale_text_review:
@@ -2357,7 +2420,7 @@ class Studio:
                 p["opening_approval"] = None
                 p.pop("ltx25_run", None)
             if p.get("look_mode") != "ready" and (any(prior[k] != config[k] for k in ("openjutsu_direct", "openjutsu_background", "h3_character_method")) or prior["opening_model"] != config["opening_model"] or prior["h3_viewport_direct"] != config["h3_viewport_direct"] or prior["workflow_mode"] != config["workflow_mode"] or prior["image_prompt"] != config["image_prompt"] or (prior["prompt"] != config["prompt"] and not config["image_prompt"])
-                    or any(prior[k] != config[k] for k in ("camera_preset", "camera_prompt", "camera_width", "camera_height", "opening_width", "opening_height", "opening_loras"))):
+                    or any(prior.get(k) != config[k] for k in ("camera_preset", "camera_prompt", "camera_width", "camera_height", "opening_width", "opening_height", "opening_loras", "opening_api_quality"))):
                 p.update(opening_input=None, opening_key=None, opening_url=None, opening_approval=None)
             p["phase"] = ("opening" if p.get("opening_input") and p["config"]["engine"] in ("local", "h3", "wan", "wan2")
                           else "approved" if p.get("approval") else "review" if p.get("review") else "new")
@@ -2454,7 +2517,7 @@ class Studio:
             from .opening_subject import missing_opening_selection
             if missing_opening_selection(p):
                 raise ValueError("The source subject was not selected. In Source, choose Describe area (for example, 'chicken nugget') or click the subject, then create the frame again. An empty person mask cannot guide character replacement.")
-            if not p.get("opening_input") and not h3_viewport_direct(p) and not head_swap_setup(p["config"]):
+            if not p.get("opening_input") and not h3_viewport_direct(p) and not head_swap_setup(p["config"]) and not ltx_viewport_camera(p["config"]):
                 raise ValueError("Create the character preview first.")
             if p["config"].get("workflow_mode") == "relight":
                 stage = "wan21_relight" if p["config"].get("relight_engine") == "wan21" else "h3"
@@ -2488,7 +2551,7 @@ class Studio:
                 if not available["model_ready"]:
                     message += " Run " + available.get("setup_command", SETUP_COMMAND) + " and restart ComfyUI."
                 raise ValueError(message)
-        if approve_opening and not h3_viewport_direct(p) and not head_swap_setup(p["config"]):
+        if approve_opening and not h3_viewport_direct(p) and not head_swap_setup(p["config"]) and not ltx_viewport_camera(p["config"]):
             p["opening_approval"] = p["opening_key"]
         auth = {k: body.get(k) for k in ("auth_token_comfy_org", "api_key_comfy_org") if body.get(k)}
         if stage in ("draft", "final") and not auth:
@@ -2549,7 +2612,8 @@ class Studio:
         # websocket, progress or upload endpoints while preparing a prompt.
         graph = (await asyncio.to_thread(build_graph, p, stage, run_id=prompt_id) if stage == "h3_enhance"
                  else await asyncio.to_thread(build_graph, p, stage))
-        if stage in ("background", "restyle") and "genj_cached_text" not in graph:
+        viewport_camera = stage in ("background", "restyle") and ltx_viewport_camera(p["config"])
+        if stage in ("background", "restyle") and not viewport_camera and "genj_cached_text" not in graph:
             cache_key, info = text_cache_info(graph, stage)
             next_stage, stage = stage, "video_text"
             graph = text_graph(info, cache_key)
@@ -2579,6 +2643,8 @@ class Studio:
                   "resolution": 1920 if stage == "final" else p["config"].get("resolution"),
                   "duration": (p["source"].get("duration") if p["config"].get("length_mode") == "original" else p["config"]["duration"]),
                   "quality": p["config"]["quality"]}
+        if viewport_camera:
+            action.update(viewport_camera=True, label="LTX 2.5 · Viewport camera")
         if stage in ("h3", "h3_references"):
             from .enhancement import h3_delivery_frames
             action["render_size"] = 0
@@ -2601,6 +2667,11 @@ class Studio:
                 from .h3_head_swap import selected_frame_count
                 action.update(resolution=1024, generation_resolution=1024,
                               h3_preset="head_face_8step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)))
+            elif stage == "h3" and h3_viewport_still(p):
+                raster = {key: graph["h3_references"]["inputs"][key] for key in ("width", "height")}
+                action.update(generation_raster=raster, base_output_raster=raster,
+                              expected_frames=graph["h3_trim"]["inputs"]["num_frames"],
+                              h3_viewport_native_export=True)
             elif stage == "h3":
                 from . import verify_review
                 generation_raster, base_output_raster = h3_render_rasters(
@@ -2609,6 +2680,7 @@ class Studio:
                 action["base_output_raster"] = base_output_raster
                 selected_frames = verify_review(p["review"])[1]["clip"]["frames"]
                 action["expected_frames"] = h3_delivery_frames(selected_frames, viewport=p["config"].get("workflow_mode") == "viewport" or bool(p.get("viewport_render")))
+                action["h3_viewport_native_export"] = graph.get("h3_export", {}).get("class_type") == "ZuraSaveProRes4444"
                 if action["delivery_mode"] == "enhanced1080":
                     action["next_stage"] = "wan_cleanup"
                     action["studio_action_tag"] = prompt_id
@@ -2841,7 +2913,7 @@ def register():
         }
         models = {key: bool(folder_paths.get_full_path(folder, name)) for key, (folder, name) in required.items()}
         from .h3 import (H3_MODELS, H3_NATIVE_NODES, H3_VIEWPORT_MODELS,
-                         H3_VIEWPORT_NATIVE_NODES, text_cleanup_readiness)
+                         H3_VIEWPORT_NATIVE_NODES, H3_VIEWPORT_UNION_NODES, text_cleanup_readiness)
         import nodes
         h3_models = {key: bool(folder_paths.get_full_path(folder, name)) for key, (folder, name) in H3_MODELS.items()}
         missing_h3_nodes = [name for name in H3_NATIVE_NODES if name not in nodes.NODE_CLASS_MAPPINGS]
@@ -2849,6 +2921,8 @@ def register():
                                      if name not in nodes.NODE_CLASS_MAPPINGS]
         h3_viewport_ready = (all(h3_models[key] for key in H3_VIEWPORT_MODELS)
                              and not missing_h3_viewport_nodes)
+        missing_union_nodes = missing_h3_viewport_nodes + [
+            name for name in H3_VIEWPORT_UNION_NODES if name not in nodes.NODE_CLASS_MAPPINGS]
         ltx_viewport = ltx25_viewport_readiness(nodes.NODE_CLASS_MAPPINGS)
         from .wan import WAN_MODELS, WAN_NATIVE_NODES
         missing_ltx_nodes = [name for name in ("LTXVModalityGuidance", "SolidMask", "SetLatentNoiseMask",
@@ -2892,7 +2966,8 @@ def register():
         from .ltx25_hdr_input import enabled as hdr_performance_enabled
         return web.json_response({**hardware_snapshot(), "models": models, "h3_models": h3_models, "wan_models": wan_models, "speech": readiness(),
             "h3_text_cleanup": text_cleanup_readiness(),
-            "h3_head_swap": head_swap, "wan2": wan2, "h3_camera": camera,
+            "h3_head_swap": head_swap, "wan2": wan2, "h3_camera": camera, "h3_viewport_footage": True,
+            "ltx_viewport_camera": True,
             "wan21_relight": wan21_relight,
             "opening_models": opening_models,
             "opening_max_pixels": 16_777_216,
@@ -2908,6 +2983,7 @@ def register():
                              "local_viewport": ltx_viewport["ready"],
                              "h3": all(h3_models.values()) and not missing_h3_nodes,
                              "h3_viewport": h3_viewport_ready,
+                             "h3_viewport_union": h3_viewport_ready and h3_models["h3_control"] and not missing_union_nodes,
                              "h3_head_swap": head_swap["ready"],
                              "h3_enhanced1080": all(h3_models.values()) and not missing_h3_nodes and h3_enhancement["ready"],
                              "wan21_relight": wan21_relight["ready"],
@@ -2922,12 +2998,15 @@ def register():
             "missing_ltx_viewport_nodes": ltx_viewport["missing_nodes"],
             "ltx_viewport_pose": ltx25_viewport_pose_readiness(nodes.NODE_CLASS_MAPPINGS, detectors),
             "missing_h3_viewport_nodes": missing_h3_viewport_nodes,
+            "missing_h3_viewport_union_nodes": missing_union_nodes,
             "missing_wan2_nodes": wan2["missing_nodes"],
             "model_files": {"openjutsu": openjutsu["model_files"], "design": design["model_files"], "wan2": wan2["model_files"],
                 "wan21_relight": wan21_relight["model_files"],
                 "local_viewport": ltx_viewport["model_files"],
                 "h3_viewport": [{"folder": folder, "filename": name, "ready": h3_models[key]}
                                 for key, (folder, name) in H3_VIEWPORT_MODELS.items()],
+                "h3_viewport_union": [{"folder": folder, "filename": name, "ready": h3_models[key]}
+                                      for key, (folder, name) in H3_MODELS.items()],
                 "local_scene": [{"folder": folder, "filename": name, "ready": models[key]}
                                 for key, (folder, name) in required.items() if key in scene_keys] +
                                [{"filename": relative.name, "path": str(Path(os.environ["AUX_ANNOTATOR_CKPTS_PATH"]) / Path(*relative.parts[2:])) if os.environ.get("AUX_ANNOTATOR_CKPTS_PATH") else "custom_nodes/" + relative.as_posix(), "ready": detectors[key] is not None}
@@ -3010,6 +3089,7 @@ def register():
                     details = {"duration": duration}
             else:
                 with Image.open(path) as image:
+                    details = {"width": image.width, "height": image.height}
                     image.verify()
             return details
 
@@ -3025,6 +3105,22 @@ def register():
         studio.store.save(asset)
         ensure_preview(asset)
         return web.json_response(public_project(asset))
+
+    @routes.get("/zura/studio/reference-preview")
+    @response
+    async def reference_preview(request):
+        from ..media_source import require_same_origin
+        from ..paintout.browser import describe_media
+        require_same_origin(request)
+        root = (Path(folder_paths.get_input_directory()) / "zura_references").resolve()
+        name = request.query.get("filename", "")
+        if not name or name != Path(name).name or any(char in name for char in "/\\:"):
+            raise ValueError("Choose a video reference from Studio.")
+        file = (root / name).resolve()
+        if file.parent != root or file.suffix.lower() not in (".mp4", ".mov", ".mkv", ".webm") or not file.is_file():
+            raise ValueError("This uploaded reference is no longer available.")
+        info = await asyncio.to_thread(describe_media, str(file))
+        return web.json_response({key: info[key] for key in ("thumbnail_url", "media_url", "playback_url") if key in info})
 
     @routes.get("/zura/studio/assets/{identity}/preview")
     @routes.get("/genj/studio/assets/{identity}/preview")
@@ -3123,10 +3219,10 @@ def register():
     async def create_project(request):
         body = await request.json()
         source = studio.store.load(body["source"])
-        if source.get("asset_kind") != "video":
-            raise ValueError("Choose a source video.")
         from .appearance import resolve_appearance
         config = clean_config(body.get("config", {}))
+        if source.get("asset_kind") != "video" and not h3_viewport_still({"source": source, "config": config}):
+            raise ValueError("Choose a source video, or use a still image in H3 Viewport to Render.")
         require_verified_setup(config, native_hdr_source=verified_native_source(source, config))
         require_relight_direction(config, supplied_image=body.get("look_mode") == "ready" and bool(body.get("starting_image")))
         appearance = resolve_appearance({**body, "config": config}, studio.store.load, check_asset, source=source)

@@ -29,6 +29,18 @@ def _file(folder, name, repo, revision, path, size, sha):
                 remote_path=path, size_bytes=size, sha256=sha)
 
 CATALOG = {
+    "interpolation_film": dict(name="FILM frame interpolation", gated=False,
+        license_url="https://huggingface.co/Comfy-Org/Frame-Interpolation",
+        note="FILM weights for the native Frame Interpolation nodes.",
+        files=[_file("frame_interpolation", "film_net_fp16.safetensors", "Comfy-Org/Frame-Interpolation",
+                     "aa7009be4d1471ea0bac91d6fe4d7e4b637cbbfc", "frame_interpolation/film_net_fp16.safetensors",
+                     68_882_302, "f226e51375dc839d4b40e5c3d63da560dd1ea1c962364ec78f5adf2d05db05c0")]),
+    "depth_anything_3_small": dict(name="Depth Anything 3 · Small", gated=False,
+        license_url="https://huggingface.co/Comfy-Org/Depth-Anything-3",
+        note="Multi-view depth model for Extract passes.",
+        files=[_file("geometry_estimation", "depth_anything_3_small.safetensors", "Comfy-Org/Depth-Anything-3",
+                     "8265be070134dc7459217308cdc03109bde199b0", "geometry_estimation/depth_anything_3_small.safetensors",
+                     137254980, "9c0a53d157c5b315d4c82908a43d93eeaa3a9ac3de9d15c2b4242ef46b5508ad")]),
     "panorama_geometry": dict(name="Camera angle · MoGe 3 geometry", gated=False,
         license_url="https://huggingface.co/Comfy-Org/MoGe",
         note="Geometry model for Change camera angle. Studio also checks the Panorama extension and H3 render models for this mode.",

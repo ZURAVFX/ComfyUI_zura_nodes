@@ -1,3 +1,4 @@
+import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph,rememberStudioGraph,studioGraphScope} from './studio_graph_view.js';
 import {deliveryVideoFile} from './studio_delivery_formats.js';
 import {aeFrameContract,aeFrameRate,aeFrameRequest,prepareAEFrameGraph} from './studio_ae_frame_contract.js';
@@ -56,7 +57,12 @@ export class HDRSourceTool {
     this.$('output').onchange=()=>{if(this.active)this.sourceChanged();else if(this.$('models').open)this.refreshModelSetup();};
     this.$('add-sequence').onclick=()=>this.$('sequence-files').click();this.$('sequence-files').onchange=event=>this.uploadSequence(event.target.files);this.updateMode();
     const sourceButton=this.$('add-video');sourceButton.classList.add('zc-attachment','zh-source-video');sourceButton.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg><span>Source video</span>';sourceButton.setAttribute('aria-label','Choose source video');this.root.querySelector('.zh-inputs').prepend(sourceButton);this.$('source-kind').closest('label').hidden=true;
-    sourceButton.onclick=()=>this.$('video-file').click();this.$('video-file').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file){this.$('source-kind').value='own';void this.uploadVideo(file);}};
+    this.sourceAttachment=removableAttachment(sourceButton,'Remove source video',()=>this.reset({keepSource:false}));
+    sourceButton.onclick=()=>{
+      if(!this.sourcePreviewUrl){this.$('video-file').click();return;}
+      this.$('preview').pause?.();this.$('preview').hidden=true;this.$('result').hidden=true;
+      this.$('source-preview').hidden=false;this.$('empty').hidden=true;
+    };this.$('video-file').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file){this.$('source-kind').value='own';void this.uploadVideo(file);}};
     sourceButton.ondragover=event=>{event.preventDefault();};sourceButton.ondrop=event=>{event.preventDefault();const file=event.dataTransfer?.files?.[0];if(file&&!this.busy){this.$('source-kind').value='own';void this.uploadVideo(file);}};
     this.$('use-video').onclick=async()=>{if(!this.onUseVideo||!this.ownAsset?.id||this.busy)return;this.$('use-video').disabled=true;try{await this.onUseVideo(this.ownAsset,this.$('colour').value,this.$('output').value);}catch(error){this.status(error.message||'Could not open this video in the selected workflow.');}finally{this.$('use-video').disabled=false;}};
     this.$('use-result').onclick=async()=>{if(!this.onUseResult||!this.hlgResult||this.busy)return;this.$('use-result').disabled=true;try{await this.onUseResult(this.hlgResult,this.$('output').value);}catch(error){this.status(error.message||'Could not open the converted video in paintout.');}finally{this.$('use-result').disabled=false;}};
@@ -192,6 +198,7 @@ export class HDRSourceTool {
       const outputOption=this.$('source-kind').querySelector('option[value="output"]');outputOption.hidden=true;outputOption.disabled=true;
       this.$('mode').value='sdr';
       this.$('source-kind').value='own';this.$('video-name').textContent='No video selected';this.$('sequence-name').textContent='No frames selected';
+      this.sourcePreviewUrl='';this.renderSource('own',null);
       this.$('source-preview').pause?.();this.$('source-preview').removeAttribute('src');this.$('source-preview').hidden=true;this.$('empty').hidden=false;
       this.updateMode();
     }else this.updateRangeSummary();
@@ -266,6 +273,14 @@ export class HDRSourceTool {
     let url=kind==='output'&&this.outputRef?this.url(this.outputRef):asset?.preview_url||asset?.url||'';
     if(kind!=='output'&&url.startsWith('/'))url=this.api.apiURL(url);
     if(!url&&asset?.file){const parts=asset.file.split('/');url=this.api.apiURL('/view?'+new URLSearchParams({filename:parts.pop(),subfolder:parts.join('/'),type:'input'}));}
+    const sourceButton=this.$('add-video');
+    sourceButton.querySelector('span').textContent=url?'Source video':'Add video';
+    sourceButton.classList.toggle('has-media',!!url);
+    sourceButton.setAttribute('aria-label',url?'Preview source video':'Add source video');
+    sourceButton.title=asset?.name||'Source video';
+    this.sourceAttachment.remove.hidden=!url||kind!=='own';
+    this.sourceAttachment.remove.disabled=this.busy;
+    setAttachmentVideoThumbnail(sourceButton,asset?.thumbnail_url&&this.api.apiURL(asset.thumbnail_url),url);
     const key=kind+':'+(url||asset?.id||'');if(key===this.sourcePreviewKey)return;this.sourcePreviewKey=key;this.sourcePreviewUrl=url;this.completedResult=null;this.hlgResult=null;this.$('use-result').hidden=true;
     const video=this.$('source-preview');video.pause?.();video.hidden=!url;if(url)video.src=url;else video.removeAttribute('src');
     this.$('preview').hidden=true;this.$('result').hidden=true;this.$('empty').hidden=!!url;

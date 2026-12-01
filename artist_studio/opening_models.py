@@ -16,6 +16,10 @@ MODELS = {
                 "node": "ZuraChatGPTImage", "max_references": 7, "files": ()},
     "gemini": {"id": "gemini", "name": "Gemini Image · browser sign-in", "provider": "gemini",
                "node": "ZuraGeminiImage", "max_references": 7, "files": ()},
+    "openai_flare": {"id": "openai_flare", "name": "GPT Image 2.6 Flare · API key", "provider": "openai",
+                    "api_model": "gpt-image-2.6-flare", "node": "ZuraOpenAIImage", "max_references": 9, "files": ()},
+    "openai_sunburst": {"id": "openai_sunburst", "name": "GPT Image 2.6 Sunburst · API key", "provider": "openai",
+                       "api_model": "gpt-image-2.6-sunburst", "node": "ZuraOpenAIImage", "max_references": 9, "files": ()},
     "flux3": {
         "id": "flux3", "name": "Flux 3 Klein", "max_references": 9,
         "files": (("diffusion_models", "flux3-image-klein-int8-convrot.safetensors"),
@@ -53,6 +57,8 @@ MODELS = {
 }
 
 RASTER_LIMITS = {
+    "openai_flare": {"size_step": 16, "max_dimension": 3840, "max_pixels": 8_294_400},
+    "openai_sunburst": {"size_step": 16, "max_dimension": 3840, "max_pixels": 8_294_400},
     "qwen21": {"size_step": 32, "max_dimension": 4096, "max_pixels": 8_388_608},
     "ph3": {"size_step": 32, "max_dimension": 4096, "max_pixels": 16_777_216},
 }
@@ -71,12 +77,20 @@ PROPORTIONS = ("Do not change the proportions of Image 1 at all. Preserve its as
                "changes the camera view. Make only the requested edit.")
 
 
-def browser_node(model, prompt, source, references, width, height, *, identity="92:105"):
+def browser_node(model, prompt, source, references, width, height, *, identity="92:105", quality="auto"):
     recipe = MODELS[model]
     if len(references) > recipe['max_references']:
-        raise ValueError('Browser image generation accepts seven appearance references plus the original frame.')
-    inputs = dict(prompt=prompt.strip() + '\n\n' + PROPORTIONS, size='Custom',
-                  custom_width=width, custom_height=height, timeout_seconds=300, reference_1=source)
+        if not recipe.get('api_model'):
+            raise ValueError('Browser image generation accepts seven appearance references plus the original frame.')
+        raise ValueError(f"{recipe['name']} accepts {recipe['max_references']} appearance references plus the original frame.")
+    prompt = prompt.strip() + '\n\n' + PROPORTIONS
+    if recipe.get('api_model'):
+        inputs = dict(prompt=prompt, model=recipe['api_model'], task='Edit', size='Custom',
+                      output_width=width, output_height=height, quality=quality, background='opaque',
+                      save_original=False, studio_api=True, reference=source)
+    else:
+        inputs = dict(prompt=prompt, size='Custom', custom_width=width, custom_height=height,
+                      timeout_seconds=300, reference_1=source)
     graph = {}
     for index, ref in enumerate(references, 2):
         if not isinstance(ref, dict) or not ref.get('file'):
@@ -147,7 +161,7 @@ def fit_source_raster(graph, dimensions=None):
         }
 
 
-def apply_model(graph, model="klein9b", references=None, *, dimensions=None):
+def apply_model(graph, model="klein9b", references=None, *, dimensions=None, quality="auto"):
     """Apply a native recipe, keeping existing source and mask connections.
 
     references contains appearance images only. Qwen's first image is always
@@ -181,7 +195,14 @@ def apply_model(graph, model="klein9b", references=None, *, dimensions=None):
     if MODELS[model].get('provider'):
         graph['zura_original_size'] = {'class_type': 'GetImageSize', 'inputs': {'image': ['125', 0]}}
         width, height = dimensions or (['zura_original_size', 0], ['zura_original_size', 1])
-        graph.update(browser_node(model, graph['127']['inputs']['value'], ['125', 0], references, width, height))
+        if MODELS[model].get('api_model'):
+            graph.update(browser_node(model, graph['127']['inputs']['value'], ['125', 0], references,
+                                      width, height, identity='zura_openai_image', quality=quality))
+            graph['92:105'] = {'class_type': 'ImageScale', 'inputs': {
+                'image': ['zura_openai_image', 0], 'width': width, 'height': height,
+                'upscale_method': 'lanczos', 'crop': 'disabled'}}
+        else:
+            graph.update(browser_node(model, graph['127']['inputs']['value'], ['125', 0], references, width, height))
         # Browser providers cannot consume local diffusion weights or latents.
         return _prune(graph, roots=('122', 'zura_original_size'))
     if model == "flux3":

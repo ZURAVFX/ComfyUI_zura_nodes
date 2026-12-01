@@ -116,7 +116,7 @@ class ModelDownloadTest(unittest.TestCase):
                     'ph3edit': 'ph3_image_edit'}
         for model in models:
             if model.get('provider'):
-                self.assertIn(model['provider'], ('chatgpt', 'gemini'))
+                self.assertIn(model['provider'], ('chatgpt', 'gemini', 'openai'))
                 self.assertNotIn('model', model, 'Browser-account modes have no local model package')
                 continue
             package = downloads.CATALOG[packages[model['id']]]

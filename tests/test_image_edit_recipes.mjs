@@ -64,7 +64,7 @@ info.LoraLoaderModelOnly.input.required.lora_name=combo([]);
 assert.equal(imageAvailability(info).find(m=>m.id==='qwen2511').ready,false,'Missing Lightning adapter blocks Qwen rather than changing its recipe');
 console.log('Qwen 2511 and Klein 9B artist recipes: ordered edit references, native sampling, dimensions, readiness and local-only graphs pass.');
 
-for(const model of IMAGE_MODELS.filter(m=>m.provider)){
+for(const model of IMAGE_MODELS.filter(m=>m.provider&&!m.apiModel)){
  const references=model.edit?refs:[];
  const graph=buildImageGraph({model:model.id,prompt:' Draw this ',references,width:1152,height:768});
  assert.equal(graph.browser_image.class_type,model.node);assert.equal(graph.browser_image.inputs.prompt,'Draw this');

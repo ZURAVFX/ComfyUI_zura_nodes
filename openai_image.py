@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -30,6 +31,7 @@ MODELS = [
     "gpt-image-1.5", "gpt-image-1.5-2025-12-16", "gpt-image-1-mini", "chatgpt-image-latest",
 ]
 MODEL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
+KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{12,500}")
 LEGACY_15 = ("gpt-image-1.5", "gpt-image-1.5-2025-12-16")
 PRESET_SIZES = ["auto", "1024x1024", "1536x1024", "1024x1536"]
 MAX_OUTPUT_EDGE = 16_384
@@ -39,10 +41,67 @@ API_MIN_STILL_PIXELS = 655_360
 OUTPUT_FORMATS = ["png", "webp", "jpeg", "gif", "svg"]
 API_ROOT = "https://api.openai.com/v1/images"
 _session_key = ""
+_studio_enabled = False
+STUDIO_MODELS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
+
+
+def _key_path():
+    import folder_paths
+
+    return Path(folder_paths.get_user_directory()) / "zura_credentials" / "openai_image.dpapi"
+
+
+def _read_saved_key():
+    if os.name != "nt" or not _local_listener():
+        return ""
+    from .model_access import _protect
+
+    try:
+        with _key_path().open("rb") as file:
+            data = file.read(32769)
+        if 0 < len(data) <= 32768:
+            key = _protect(data, decrypt=True).decode("ascii")
+            if KEY_PATTERN.fullmatch(key):
+                return key
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def _save_key(key):
+    from .model_access import _protect
+
+    path = _key_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = _protect(key.encode("ascii"))
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".openai-", delete=False) as file:
+            temporary = Path(file.name)
+            file.write(data)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _credential():
+    if _session_key:
+        return _session_key, "session"
+    if saved := _read_saved_key():
+        return saved, "saved"
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    return key, "environment" if key else "none"
 
 
 def _api_key():
-    return _session_key or os.environ.get("OPENAI_API_KEY", "").strip()
+    return _credential()[0]
+
+
+def studio_key_status():
+    source = _credential()[1]
+    return {"source": source, "persistent": os.name == "nt",
+            "studio_enabled": _studio_enabled and source != "none"}
 
 
 def _is_loopback(host):
@@ -55,9 +114,13 @@ def _is_loopback(host):
         return False
 
 
-def _require_local_request(request):
+def _local_listener():
     from comfy.cli_args import args
 
+    return all(_is_loopback(address.strip(" []")) for address in args.listen.split(","))
+
+
+def _require_local_request(request):
     try:
         host = urlsplit("//" + request.host).hostname
     except ValueError:
@@ -66,10 +129,10 @@ def _require_local_request(request):
     if (
         not request.remote or not _is_loopback(request.remote)
         or host is None or not _is_loopback(host)
-        or not all(_is_loopback(address.strip(" []")) for address in args.listen.split(","))
+        or not _local_listener()
         or request.headers.get("Sec-Fetch-Site") == "cross-site"
         or (origin and origin not in (f"http://{request.host}", f"https://{request.host}"))
-        or (request.method in ("POST", "DELETE") and not origin)
+        or (request.method in ("POST", "PUT", "DELETE") and not origin)
     ):
         raise web.HTTPForbidden(text="Use the key dialog in a loopback-only ComfyUI session.")
 
@@ -98,25 +161,48 @@ async def _list_project_models(key):
 def register_credentials(routes):
     @routes.view("/zura/openai_image/key")
     async def image_key(request):
-        global _session_key
+        global _session_key, _studio_enabled
         _require_local_request(request)
-        if request.method == "POST":
+        if request.method in ("POST", "PUT"):
             if request.content_length is None or request.content_length > 2048:
                 raise web.HTTPBadRequest(text="Invalid API key request.")
             try:
                 body = await request.json()
-                key = body["key"].strip()
-            except (ValueError, KeyError, TypeError, AttributeError):
+            except (ValueError, TypeError):
                 raise web.HTTPBadRequest(text="Invalid API key request.") from None
-            if not re.fullmatch(r"sk-[A-Za-z0-9_-]{12,500}", key):
-                raise web.HTTPBadRequest(text="Enter a valid OpenAI API key.")
-            _session_key = key
+            if not isinstance(body, dict):
+                raise web.HTTPBadRequest(text="Invalid API key request.")
+            if request.method == "POST":
+                raw_key = body.get("key")
+                key = raw_key.strip() if isinstance(raw_key, str) else ""
+                remember = body.get("remember", True)
+                if not KEY_PATTERN.fullmatch(key) or not isinstance(remember, bool):
+                    raise web.HTTPBadRequest(text="Enter a valid OpenAI API key.")
+                try:
+                    if os.name == "nt":
+                        if remember:
+                            _save_key(key)
+                        else:
+                            _key_path().unlink(missing_ok=True)
+                except OSError:
+                    raise web.HTTPInternalServerError(text="Could not update the Windows key store. Try again.") from None
+                _session_key = "" if os.name == "nt" and remember else key
+            else:
+                enabled = body.get("enabled")
+                if type(enabled) is not bool or (enabled and not _api_key()):
+                    raise web.HTTPBadRequest(text="Save an OpenAI API key before enabling Studio image models.")
+                _studio_enabled = enabled
         elif request.method == "DELETE":
+            if os.name == "nt":
+                try:
+                    _key_path().unlink(missing_ok=True)
+                except OSError:
+                    raise web.HTTPInternalServerError(text="Could not remove the saved key. Try again.") from None
             _session_key = ""
+            _studio_enabled = False
         elif request.method != "GET":
-            raise web.HTTPMethodNotAllowed(request.method, ["GET", "POST", "DELETE"])
-        source = "session" if _session_key else "environment" if _api_key() else "none"
-        return web.json_response({"source": source}, headers={"Cache-Control": "no-store"})
+            raise web.HTTPMethodNotAllowed(request.method, ["GET", "POST", "PUT", "DELETE"])
+        return web.json_response(studio_key_status(), headers={"Cache-Control": "no-store"})
 
     @routes.get("/zura/openai_image/models")
     async def image_models(request):
@@ -177,12 +263,66 @@ def _plan_size(size, model, is_gif=False):
     return _size_label(working), requested
 
 
+def studio_api_size(width, height):
+    """Fit a Studio working or crop raster to the OpenAI still-image limits."""
+    if not width or not height:
+        raise ValueError("Choose positive image dimensions.")
+    if (width % 16 == height % 16 == 0 and max(width, height) <= 3840
+            and max(width, height) <= 3 * min(width, height)
+            and 655_360 <= width * height <= 8_294_400):
+        return f"{width}x{height}"
+    ratio = min(3, max(1 / 3, width / height))
+    area = min(8_294_400, 3840 ** 2 * min(ratio, 1 / ratio), max(655_360, width * height))
+    w = max(16, int((area * ratio) ** .5 / 16) * 16)
+    h = max(16, int((area / ratio) ** .5 / 16) * 16)
+    if w > 3 * h:
+        w = 3 * h
+    if h > 3 * w:
+        h = 3 * w
+    if w * h < 655_360:
+        # Grow the shorter edge to meet the minimum without making the ratio wider.
+        if w >= h:
+            h = ((655_360 + w * 16 - 1) // (w * 16)) * 16
+        else:
+            w = ((655_360 + h * 16 - 1) // (h * 16)) * 16
+    return f"{w}x{h}"
+
+
 def _image_reference(value):
     if value.startswith("file-"):
         return {"file_id": value}
     if value.startswith(("https://", "data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
         return {"image_url": value}
     raise ValueError("Use HTTPS URLs, PNG/JPEG/WebP data URLs or OpenAI file IDs for API references.")
+
+
+def _select_guidance(choice, edit_mask, markup, alpha, api_mask, api_markup):
+    if choice == "None":
+        return None, None, None, {}
+    # Treat a connected, blank painter layer as absent when another layer has
+    # marks. Never turn an entirely blank guide into an unrestricted edit.
+    epsilon = 0.5 / 255
+    has_mask = edit_mask is not None and bool(torch.any(edit_mask > epsilon))
+    has_markup = markup is not None and (
+        bool(torch.any(alpha < 1 - epsilon)) if alpha is not None
+        else markup.shape[-1] != 4 or bool(torch.any(markup[..., 3] > epsilon))
+    )
+    candidates = {
+        "Edit mask": (edit_mask if has_mask else None, "mask", api_mask.strip()),
+        "Markup": (markup if has_markup else None, "markup", api_markup.strip()),
+    }
+    requested = candidates if choice == "Auto" else (choice,)
+    for kind in requested:
+        image, field, remote = candidates[kind]
+        if image is not None:
+            return (image, None, None, {}) if field == "mask" else (None, image, alpha, {})
+        if remote:
+            return None, None, None, {field: _image_reference(remote)}
+    if choice != "Auto":
+        raise ValueError(f"{choice} is empty. Paint a guide or change Edit guidance.")
+    if edit_mask is not None or markup is not None or alpha is not None:
+        raise ValueError("The connected guides are empty. Draw a guide or choose None under Edit guidance.")
+    return None, None, None, {}
 
 
 def _pil_frame(tensor):
@@ -391,7 +531,7 @@ def _encode_resized_frames(frames, output_format, image_info, durations, compres
         return buffer.getvalue()
 
 
-def _results(images, output_format, expected_size, save_original, target=None, compression=-1):
+def _results(images, output_format, expected_size, save_original, target=None, compression=-1, crop_size=None):
     output_images, masks, sizes, paths = [], [], [], []
     will_save = save_original or output_format in ("gif", "svg")
     files = []
@@ -405,7 +545,11 @@ def _results(images, output_format, expected_size, save_original, target=None, c
                 image_info = image.info.copy()
                 for frame in ImageSequence.Iterator(image):
                     rendered = frame.convert("RGBA")
-                    if target:
+                    if crop_size:
+                        width, height = crop_size
+                        left, top = (frame.width - width) // 2, (frame.height - height) // 2
+                        rendered = rendered.crop((left, top, left + width, top + height))
+                    elif target:
                         rendered = rendered.resize(target, Image.Resampling.LANCZOS)
                         if will_save:
                             resized.append(rendered)
@@ -419,7 +563,7 @@ def _results(images, output_format, expected_size, save_original, target=None, c
             channels = 4 if torch.any(alpha) else 3
             output_images.append(torch.stack([frame[..., :channels] for frame in frames]))
             masks.append(alpha)
-            sizes.append(_size_label(target) if target else actual)
+            sizes.append(_size_label(crop_size or target) if crop_size or target else actual)
             if will_save:
                 files.append(_encode_resized_frames(resized, output_format, image_info, durations, compression)
                              if resized else data)
@@ -439,6 +583,17 @@ def _results(images, output_format, expected_size, save_original, target=None, c
             path.write_bytes(data)
             paths.append(str(path))
     return output_images, masks, sizes, paths
+
+
+def _cropped_previews(batches):
+    from nodes import PreviewImage
+
+    saver = PreviewImage()
+    previews = []
+    for batch in batches:
+        saved = saver.save_images(batch, filename_prefix="zura_openai/cropped")
+        previews.extend(saved["ui"]["images"])
+    return previews
 
 
 def _choice(values, tooltip):
@@ -504,18 +659,23 @@ class ZuraOpenAIImage:
                 "legacy_user": _string("Deprecated API user identifier. Use safety_identifier for new workflows."),
                 "save_original": ("BOOLEAN", {"default": True, "tooltip": "Save the output at its delivered dimensions in ComfyUI/output/zura_openai. Always enabled for GIF and SVG."}),
                 "timeout_seconds": _int(600, 30, 1800, "Maximum time to wait for the API response."),
+                "guidance": _choice(["Auto", "Edit mask", "Markup", "None"],
+                                    "Auto uses the populated guide and prefers the edit mask when both have marks."),
+                "studio_api": ("BOOLEAN", {"default": False, "hidden": True}),
+                "size_fit": _choice(["Centre crop", "Resize"], "Centre crop preserves the API pixels for small size adjustments. Resize fits the whole frame; larger adjustments use Resize automatically."),
             },
         }
         artist_controls = {
             "prompt": "Prompt", "model": "Model", "size": "Output size",
-            "output_width": "Width", "output_height": "Height", "quality": "Quality",
-            "background": "Background",
+            "output_width": "Output width", "output_height": "Output height", "quality": "Quality",
+            "background": "Background", "guidance": "Edit guidance",
         }
         sockets = {
             "reference": "Reference 1", "reference_2": "Reference 2", "edit_mask": "Edit mask",
             "markup_overlay": "Markup overlay", "markup_alpha": "Markup alpha",
         }
-        advanced_labels = {"n": "Image count", "api_references": "API references",
+        advanced_labels = {"n": "Image count", "input_width": "Reference upload width",
+                           "input_height": "Reference upload height", "api_references": "API references",
                            "api_mask": "API mask", "api_markup": "API markup",
                            "svg_model": "SVG author model", "svg_reasoning": "SVG reasoning"}
         for inputs in schema.values():
@@ -524,8 +684,8 @@ class ZuraOpenAIImage:
                     artist_controls.get(name) or sockets.get(name) or advanced_labels.get(name)
                     or name.replace("_", " ").capitalize()
                 )
-                if name not in artist_controls and name not in sockets:
-                    options["advanced"] = True
+                if name not in sockets:
+                    options["advanced"] = name not in artist_controls
         schema["optional"]["custom_model"][1]["hidden"] = True
         for index in range(3, 17):
             schema["optional"][f"reference_{index}"] = ("IMAGE", {"display_name": f"Reference {index}"})
@@ -549,7 +709,7 @@ class ZuraOpenAIImage:
                        complexity="default", moderation="auto", stream=False, partial_images=0,
                        frame_count=9, frame_duration_ms=200, svg_model="", svg_reasoning="default",
                        api_references="", api_mask="", api_markup="", safety_identifier="", legacy_user="",
-                       save_original=True, timeout_seconds=600, **extra_references):
+                       save_original=True, timeout_seconds=600, guidance="Auto", studio_api=False, size_fit="Centre crop", **extra_references):
         from comfy.model_management import throw_exception_if_processing_interrupted
         from comfy.utils import ProgressBar
 
@@ -560,8 +720,20 @@ class ZuraOpenAIImage:
             model = custom_model.strip()
         if not MODEL_ID.fullmatch(model):
             raise ValueError("Choose a valid OpenAI image model.")
+        if studio_api and (model not in STUDIO_MODELS or not studio_key_status()["studio_enabled"]):
+            raise RuntimeError("Enable the OpenAI API key models in Zura Studio Settings before generating.")
+        if size_fit not in ("Centre crop", "Resize"):
+            raise ValueError("Choose an output size fit.")
         requested_size = _size_label((output_width, output_height)) if size == "Custom" else size
         size, target = _plan_size(requested_size, model, output_format == "gif")
+        crop_size = None
+        if studio_api and requested_size != "auto":
+            size = studio_api_size(*map(int, requested_size.split("x")))
+            target = None
+        elif target and size_fit == "Centre crop" and output_format in ("png", "webp", "jpeg"):
+            working = tuple(map(int, size.split("x")))
+            if all(0 <= fitted - requested < 16 for fitted, requested in zip(working, target)):
+                crop_size, target = target, None
 
         references = [
             images for images in (reference, reference_2, *(extra_references.get(f"reference_{i}") for i in range(3, 17)))
@@ -574,15 +746,13 @@ class ZuraOpenAIImage:
             raise ValueError("An edit needs 1–16 images. Connect a reference or add an API reference.")
         if not edit and count:
             raise ValueError("Choose Auto or Edit to use references.")
-        api_overlay = {name: _image_reference(value.strip())
-                       for name, value in (("mask", api_mask), ("markup", api_markup)) if value.strip()}
-        overlays = len(api_overlay) + (edit_mask is not None) + (markup_overlay is not None)
-        if overlays > 1 or (overlays and not edit):
-            raise ValueError("Use one mask or one markup overlay with an edit.")
+        edit_mask, markup_overlay, markup_alpha, api_overlay = _select_guidance(
+            guidance, edit_mask, markup_overlay, markup_alpha, api_mask, api_markup
+        )
+        if not edit and (api_overlay or edit_mask is not None or markup_overlay is not None):
+            raise ValueError("Connect a reference image to use edit guidance.")
         if (edit_mask is not None or markup_overlay is not None) and not references:
             raise ValueError("A connected mask or markup needs a connected first reference.")
-        if markup_alpha is not None and markup_overlay is None:
-            raise ValueError("Connect the markup image alongside its alpha mask.")
         if bool(input_width) != bool(input_height) or (input_width and not references):
             raise ValueError("Set both input dimensions to 0 or connect a reference and enter both dimensions.")
         if input_width and api_overlay:
@@ -667,14 +837,17 @@ class ZuraOpenAIImage:
                 request.cancel()
             await asyncio.gather(request, return_exceptions=True)
 
-        outputs = await asyncio.to_thread(_results, images, output_format, size, save_original, target, output_compression)
+        outputs = await asyncio.to_thread(_results, images, output_format, size, save_original, target, output_compression, crop_size)
         progress.update_absolute(total)
+        selected_guide = "mask" if edit_mask is not None else "markup" if markup_overlay is not None else next(iter(api_overlay), None)
         receipt = json.dumps({**metadata, "model": model, "task": "edit" if edit else "generate",
-                              "requested_size": requested_size, "api_size": size,
-                              "actual_sizes": outputs[2], "files": outputs[3]},
+                              "guidance": selected_guide, "requested_size": requested_size, "api_size": size,
+                              "actual_sizes": outputs[2], "files": outputs[3], "centre_cropped": crop_size is not None},
                              ensure_ascii=False)
         ui = {"text": [receipt]}
-        if outputs[3] and output_format != "svg":
+        if crop_size:
+            ui["images"] = await asyncio.to_thread(_cropped_previews, outputs[0])
+        elif outputs[3] and output_format != "svg":
             ui["images"] = [{"filename": Path(path).name, "subfolder": "zura_openai", "type": "output"}
                             for path in outputs[3]]
         return {"ui": ui, "result": (*outputs, receipt)}

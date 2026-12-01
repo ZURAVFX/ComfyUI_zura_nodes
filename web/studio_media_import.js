@@ -1,7 +1,7 @@
 import {activeStudioMode,studioModeAdapter} from './studio_mode_adapters.js';
 
 const HDR=new Set(['acescg','acescct','linear_rec709','hlg_rec2020','pq_rec2020','pq_display_p3']);
-const VIDEO_MODES=new Set(['swap','viewport','camera','outpaint','alpha']);
+const VIDEO_MODES=new Set(['swap','viewport','camera','outpaint','alpha','passes']);
 export const studioImportAEActive=owner=>!!(owner.studio?.aeSession||owner.studio?.aeBridge&&!owner.studio.aeBridge.closed);
 const referenceContext=owner=>JSON.stringify([owner.mode,owner.imageOperation,owner.imageIntent,!!owner.editMainMissing,owner.$?.('model')?.value,(owner.references||[]).map(ref=>[ref.type||'input',ref.file||'',ref.filename||'',ref.subfolder||''])]);
 /** The current reference is the verified model PNG, not the retained EXR. */

@@ -16,7 +16,7 @@ const sourceCases=[
   {width:50,height:500},
 ];
 const localEditors=IMAGE_MODELS.filter(model=>model.edit&&!model.provider);
-const providerEditors=IMAGE_MODELS.filter(model=>model.edit&&model.provider);
+const providerEditors=IMAGE_MODELS.filter(model=>model.edit&&model.provider&&!model.apiModel);
 
 const stretched=sourceModelRaster({width:1921,height:1081},{quantum:16});
 assert.deepEqual(stretched,{

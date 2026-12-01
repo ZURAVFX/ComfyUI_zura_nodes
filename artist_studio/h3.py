@@ -25,13 +25,15 @@ H3_NATIVE_NODES = ("MiniMaxH3ReferenceToVideo", "MiniMaxH3AddGuide",
                    "MiniMaxH3FunControlNetApply", "MiniMaxH3SigmaShift",
                    "DepthAnythingV2Preprocessor", "GetImageRangeFromBatch", "GenjHoldToModelLength")
 H3_VIEWPORT_MODELS = {key: value for key, value in H3_MODELS.items() if key != "h3_control"}
+H3_VIEWPORT_UNION_NODES = ("ModelPatchLoader", "MiniMaxH3FunControlNetApply")
 H3_VIEWPORT_NATIVE_NODES = ("MiniMaxH3ReferenceToVideo", "MiniMaxH3AddGuide",
                             "MiniMaxH3SigmaShift", "GetImageRangeFromBatch",
                             "LoadVideo", "LoadAudio", "GenjSelectClip", "GenjH3ViewportFrameData",
                             "GetVideoComponents", "LoadImage", "UNETLoader", "LoraLoaderModelOnly",
                             "CLIPLoader", "VAELoader", "ZuraH3LockReferenceAudio", "BasicGuider",
                             "RandomNoise", "BasicScheduler", "KSamplerSelect", "SamplerCustomAdvanced",
-                            "VAEDecode", "ImageCrop", "CreateVideo", "GenjRestoreSoundtrack", "GenjHoldToModelLength")
+                            "VAEDecode", "VAEDecodeAudio", "TrimAudioDuration", "ZuraSaveProRes4444",
+                            "ImageCrop", "CreateVideo", "GenjRestoreSoundtrack", "GenjHoldToModelLength")
 H3_TEXT_CLEANUP_NODES = ("LoadLaMaModel", "LaMaInpaint", "LazySwitchKJ")
 H3_PRESETS = ("preview_fast", "preview_quality", "take_fast", "take_quality")
 
@@ -421,7 +423,8 @@ class GenjH3ViewportFrameData:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"video": ("VIDEO",)}}
+        return {"required": {"video": ("VIDEO",)},
+                "optional": {"control_only": ("BOOLEAN", {"default": False})}}
 
     RETURN_TYPES = ("IMAGE", "INT", "INT", "INT", "INT", "INT", "INT", "INT", "INT")
     RETURN_NAMES = ("reference_frames", "width", "height", "padded_frames", "real_frames",
@@ -429,7 +432,7 @@ class GenjH3ViewportFrameData:
     FUNCTION = "prepare"
     CATEGORY = "Zura/Artist Studio"
 
-    def prepare(self, video):
+    def prepare(self, video, control_only=False):
         components = video.get_components()
         images = components.images
         if images.ndim != 4 or not torch.isfinite(images).all():
@@ -446,7 +449,7 @@ class GenjH3ViewportFrameData:
         padded = F.pad(images.permute(0, 3, 1, 2),
                        (left, target_width - width - left, top, target_height - height - top),
                        mode="replicate").permute(0, 2, 3, 1)
-        reference_count = max(124, valid_length(count))
+        reference_count = valid_length(count) if control_only else max(124, valid_length(count))
         if reference_count > count:
             padded = torch.cat((padded, padded[-1:].expand(reference_count - count, -1, -1, -1)))
         return (padded, target_width, target_height, reference_count, count,
@@ -469,7 +472,6 @@ def build_h3_viewport_graph(project):
 
     if not project.get("viewport_render"):
         raise ValueError("Choose Viewport render mode before starting this H3 route.")
-    assert_approved(project)
     c = project["config"]
     if c["engine"] != "h3":
         raise ValueError("Choose MiniMax H3 before starting a viewport render.")
@@ -477,14 +479,21 @@ def build_h3_viewport_graph(project):
         raise ValueError("Optional lip refinement is not available for viewport renders. Use H3's native audio guidance instead.")
     source = project.get("source")
     if not source:
-        raise ValueError("Upload the viewport blockout video first.")
+        raise ValueError("Add a viewport image or video first.")
+    still = source.get("asset_kind") == "image"
+    guide = c.get("h3_viewport_guide", "reference")
+    use_union = not still and guide in ("clay", "depth")
+    if not still:
+        assert_approved(project)
     source_path = check_asset(source)
     import av
-    with av.open(str(source_path)) as container:
-        stream = container.streams.video[0]
-        available = (float(stream.duration * stream.time_base) if stream.duration
-                     else float(container.duration / av.time_base))
-    original_length = c.get("length_mode") == "original"
+    available = c["duration"]
+    if not still:
+        with av.open(str(source_path)) as container:
+            stream = container.streams.video[0]
+            available = (float(stream.duration * stream.time_base) if stream.duration
+                         else float(container.duration / av.time_base))
+    original_length = still or c.get("length_mode") == "original"
     start = 0.0 if original_length else c["start"]
     if start >= available:
         raise ValueError("The selected start time is beyond the end of this viewport video.")
@@ -494,7 +503,16 @@ def build_h3_viewport_graph(project):
     selected_frames = max(1, math.ceil(selected_seconds * 24 - 1e-6))
     if not 1 <= selected_frames <= 3592:
         raise ValueError("H3 viewport takes support up to 3592 frames at 24 fps.")
+    original = project.get("viewport_footage")
+    if original:
+        check_asset(original)
+        original_seconds = min(max(selected_seconds, 5 / 24), float(original.get("duration") or 0), 15.0)
+        if original_seconds < 5 / 24:
+            raise ValueError("Original footage needs at least five frames at 24 fps.")
     references = list(project.get("viewport_references") or [])
+    if still:
+        references = [{**source, "viewport_role": "layout"}] + [
+            ref for ref in references if ref["file"] != source["file"]]
     finished_frame_index = _finished_frame_index(project, selected_frames)
     finished_reference_index = None
     if finished_frame_index is not None:
@@ -514,8 +532,8 @@ def build_h3_viewport_graph(project):
             references.insert(0, {**starting_asset, "role": "environment",
                                   "viewport_role": "starting_frame"})
             finished_reference_index = 0
-    if not 1 <= len(references) <= 9:
-        raise ValueError("Add between one and nine appearance references for the H3 viewport render.")
+    if len(references) > 9 or not (references or original):
+        raise ValueError("Add original footage or up to nine appearance images for the H3 viewport render.")
     for reference in references:
         check_asset(reference)
 
@@ -524,8 +542,19 @@ def build_h3_viewport_graph(project):
     # the local route instead of trying to collapse the references into one
     # opening frame or one collage.
     role_lines = []
+    if original and use_union:
+        role_lines.append(
+            "<Video 1> supplies the live-action performance, subject likeness, costume, lighting and visible set details. "
+            "Follow the supplied motion guide for camera, framing and fixed object positions.")
+    elif original and not still:
+        role_lines.append(
+            "<Video 2> is the original live-action footage. Use its performance, subject likeness, costume, "
+            "lighting and visible set details. <Video 1> defines the moving camera, framing, perspective "
+            "and positions of fixed objects in the scene.")
     for index, reference in enumerate(references):
-        if reference.get("viewport_role") == "starting_frame":
+        if reference.get("viewport_role") == "layout":
+            role_lines.append(f"<Picture {index + 1}> guides the initial composition and layout. Render it as a finished scene and animate the camera and action as directed.")
+        elif reference.get("viewport_role") == "starting_frame":
             role_lines.append(
                 f"<Picture {index + 1}> is the finished scene image supplied by the artist. Use it for the scene's "
                 "materials, lighting and overall visual treatment; the viewport video remains authoritative for "
@@ -533,10 +562,17 @@ def build_h3_viewport_graph(project):
         else:
             role = H3_VIEWPORT_ROLES.get(reference.get("role", "auto"), H3_VIEWPORT_ROLES["auto"])
             role_lines.append(f"<Picture {index + 1}> is {role}. Use it only for the depicted design details.")
-    prompt = (
+    video_direction = (
         "<Video 1> is the grey 3D viewport/blockout for the shot. Use it as the guide for the exact camera path, "
         "perspective, framing, timing, object placement, scale, scene layout and motion. Recreate the whole frame "
-        "as a finished scene; do not preserve the grey viewport shading, untextured materials, or blockout appearance. "
+        "as a finished scene; do not preserve the grey viewport shading, untextured materials, or blockout appearance. ")
+    if use_union:
+        guide_description = "Blender depth pass" if guide == "depth" else "clay viewport render"
+        video_direction = (
+            f"The {guide_description} guides the camera path, framing and movement. "
+            "Render realistic materials and lighting. Keep walls, mirrors and other fixed objects in place as the camera moves.")
+    prompt = (
+        ("" if still else video_direction)
         + " ".join(role_lines) + " "
         "Build one coherent final scene from the references. Keep distinct character designs distinct, place each "
         "reference on its corresponding subject, and do not turn the reference images into a collage or add duplicate people. "
@@ -550,7 +586,8 @@ def build_h3_viewport_graph(project):
                    "use the viewport video to guide motion and camera movement between frames.")
     if c.get("remove_text"):
         prompt += " Remove all on-screen text, subtitles, labels and interface overlays. Rebuild their former areas as part of the finished scene."
-    if project.get("audio"):
+    audio_mode = c.get("viewport_audio", "auto")
+    if project.get("audio") and audio_mode == "auto" and not still:
         prompt += (" <Audio 1> is the selected replacement speech. Synchronize visible speaking characters' mouth movements and facial performance to its words and timing."
                    if c.get("lip_sync") else
                    " <Audio 1> is the selected music or sound-design track. Keep the source visual performance and do not invent dialogue or talking mouth movements.")
@@ -561,17 +598,29 @@ def build_h3_viewport_graph(project):
         graph[identity] = {"class_type": typ, "inputs": inputs}
         return [identity, 0]
 
-    source_video = node("h3_viewport_source", "LoadVideo", file=source["file"])
     audio_inputs = {}
-    if project.get("audio"):
+    if project.get("audio") and audio_mode == "auto" and not still:
         check_asset(project["audio"])
         audio_inputs = {"audio": node("h3_viewport_audio", "LoadAudio", audio=project["audio"]["file"]),
                         "audio_start_seconds": c.get("audio_start", 0.0)}
-    selected = node("h3_viewport_clip", "GenjSelectClip", video=source_video,
-                    start_seconds=c["start"], duration_seconds=c["duration"],
-                    long_edge=h3_generation_resolution(c),
-                    use_original_length=original_length, round_up=True, **audio_inputs)
-    node("h3_viewport_data", "GenjH3ViewportFrameData", video=selected)
+    video_refs = {}
+    if not still:
+        source_video = node("h3_viewport_source", "LoadVideo", file=source["file"])
+        selected = node("h3_viewport_clip", "GenjSelectClip", video=source_video,
+                        start_seconds=c["start"], duration_seconds=c["duration"],
+                        long_edge=h3_generation_resolution(c),
+                        use_original_length=original_length, round_up=True, **audio_inputs)
+        node("h3_viewport_data", "GenjH3ViewportFrameData", video=selected,
+             **({"control_only": True} if use_union else {}))
+        if not use_union:
+            video_refs["ref_videos.ref_video_0"] = ["h3_viewport_data", 0]
+    if original:
+        footage = node("h3_original_footage", "LoadVideo", file=original["file"])
+        footage_clip = node("h3_original_clip", "GenjSelectClip", video=footage,
+                            start_seconds=0.0, duration_seconds=original_seconds, long_edge=768)
+        footage_slot = 0 if use_union else 1
+        video_refs[f"ref_videos.ref_video_{footage_slot}"] = node(
+            "h3_original_frames", "GetVideoComponents", video=footage_clip)
     selected_audio = None
     if audio_inputs:
         node("h3_viewport_components", "GetVideoComponents", video=selected)
@@ -591,14 +640,26 @@ def build_h3_viewport_graph(project):
     clip = node("h3_clip", "CLIPLoader", clip_name=H3_MODELS["h3_text"][1], type="minimax", device="default")
     vae = node("h3_vae", "VAELoader", vae_name=H3_MODELS["h3_video_vae"][1])
     audio_vae = node("h3_audio_vae", "VAELoader", vae_name=H3_MODELS["h3_audio_vae"][1])
-    width = ["h3_viewport_data", 1]
-    height = ["h3_viewport_data", 2]
-    length = ["h3_viewport_data", 3]
+    if still:
+        from PIL import Image
+        with Image.open(source_path) as image:
+            source_width, source_height = image.size
+        edge = h3_generation_resolution(c)
+        scale = edge / max(source_width, source_height)
+        width, height = (max(32, round(size * scale / 32) * 32) for size in (source_width, source_height))
+        length = max(124, valid_length(selected_frames))
+    else:
+        width, height, length = (["h3_viewport_data", index] for index in (1, 2, 3))
+    if use_union:
+        patch = node("h3_viewport_union", "ModelPatchLoader", name=H3_MODELS["h3_control"][1])
+        model = node("h3_viewport_control", "MiniMaxH3FunControlNetApply", model=model,
+                     model_patch=patch, vae=vae, control_video=["h3_viewport_data", 0],
+                     strength=0.85, start_percent=0.0, end_percent=1.0)
     positive = node("h3_references", "MiniMaxH3ReferenceToVideo", clip=clip, vae=vae,
                     audio_vae=audio_vae, prompt=prompt, width=width, height=height,
                     length=length, ref_image_size="match", **image_refs,
                     **({"ref_audios.ref_audio_0": selected_audio} if selected_audio else {}),
-                    **{"ref_videos.ref_video_0": ["h3_viewport_data", 0]})
+                    **video_refs)
     latent = ["h3_references", 1]
     if finished_frame_index is not None:
         positive = node("h3_finished_frame", "MiniMaxH3AddGuide", positive=positive, latent=latent,
@@ -618,15 +679,41 @@ def build_h3_viewport_graph(project):
                    sampler=sampler, sigmas=sigmas, latent_image=latent)
     decoded = node("h3_decode", "VAEDecode", samples=sampled, vae=vae)
     trimmed = node("h3_trim", "GetImageRangeFromBatch", images=decoded,
-                    start_index=0, num_frames=["h3_viewport_data", 4])
-    cropped = node("h3_crop", "ImageCrop", image=trimmed,
+                    start_index=0, num_frames=selected_frames if still else ["h3_viewport_data", 4])
+    cropped = trimmed if still else node("h3_crop", "ImageCrop", image=trimmed,
                    width=["h3_viewport_data", 7], height=["h3_viewport_data", 8],
                    x=["h3_viewport_data", 5], y=["h3_viewport_data", 6])
+    if still or audio_mode != "auto":
+        if audio_mode in ("auto", "generate"):
+            soundtrack = node("h3_generated_audio", "VAEDecodeAudio", samples=sampled, vae=audio_vae)
+        else:
+            asset = {"viewport": source, "footage": original, "reference": project.get("audio")}[audio_mode]
+            if not asset or (audio_mode != "reference" and not asset.get("has_audio")):
+                raise ValueError("Choose a loaded video with audio, upload a track, or generate audio.")
+            check_asset(asset)
+            soundtrack = node("h3_selected_audio", "LoadAudio", audio=asset["file"])
+            offset = c.get("audio_start", 0) if audio_mode == "reference" else start if audio_mode == "viewport" else 0
+            if offset:
+                soundtrack = node("h3_audio_window", "TrimAudioDuration", audio=soundtrack,
+                                  start_index=offset, duration=selected_frames / 24)
+        video = node("h3_video", "CreateVideo", images=cropped, fps=24.0, audio=soundtrack)
+        node("h3_export", "ZuraSaveProRes4444", video=video,
+             filename_prefix="genj/final/studio_" + project["id"][:8] + "_h3_viewport")
+        if __package__:
+            from .attention import adapt_attention
+            return adapt_attention(graph)
+        return graph
     video = node("h3_video", "CreateVideo", images=cropped, fps=24.0,
                  **({"audio": selected_audio} if selected_audio else {}))
+    delivery_clip = ["h3_viewport_clip", 1]
+    if original and original.get("has_audio") and not audio_inputs:
+        soundtrack = node("h3_original_audio", "LoadAudio", audio=original["file"])
+        node("h3_original_soundtrack", "GenjApplyReferenceAudio", video=selected,
+             clip_details=delivery_clip, audio=soundtrack, audio_start_seconds=0.0)
+        delivery_clip = ["h3_original_soundtrack", 1]
     enhanced_delivery = c.get("delivery_mode") == "enhanced1080"
     node("h3_export", "GenjRestoreSoundtrack", video=video,
-         clip_details=["h3_viewport_clip", 1], target_frames=["h3_viewport_data", 4],
+         clip_details=delivery_clip, target_frames=["h3_viewport_data", 4],
          take_name="studio_" + project["id"][:8] + ("_h3_base" if enhanced_delivery else "_h3_viewport"),
          **({"output_subfolder": "studio_intermediate"} if enhanced_delivery else {}))
     if __package__:

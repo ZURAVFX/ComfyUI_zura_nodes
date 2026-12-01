@@ -4,7 +4,7 @@ import {referenceVideoDimensions,REFERENCE_VIDEO_CAPABILITIES} from './reference
 import {paintoutOutputDescriptor,paintoutPreviewFile} from './paintout_studio/paintout_outputs.js';
 import {deliveryVideoColour} from './studio_delivery_formats.js';
 // Native Studio modes. Data crosses typed workspace methods, never a DOM preview.
-const definitions=[['swap','Character replacement','Video'],['ripple','Ripple editing','Video'],['viewport','Viewport to final','Video'],['camera','Change camera angle','Video'],['relight','Relight','Video'],['paintout','Paintout / clean plate','Video'],['watermark','Watermark removal','Video'],['alpha','Extract alpha','Video'],['outpaint','Frame extension','Video'],['hdr','Convert to HDR','Video'],['paint_vfx','Paint VFX','Painted'],['director','Director','Authored'],['frames','First & last frame','Endpoint'],['references','Reference to video','Reference'],['image','Image','Image']];
+const definitions=[['swap','Character replacement','Video'],['ripple','Ripple editing','Video'],['viewport','Viewport to final','Video'],['camera','Change camera angle','Video'],['relight','Relight','Video'],['paintout','Paintout / clean plate','Video'],['watermark','Watermark removal','Video'],['alpha','Extract alpha','Video'],['passes','Extract passes','Video'],['outpaint','Frame extension','Video'],['hdr','Convert to HDR','Video'],['paint_vfx','Paint VFX','Painted'],['director','Director','Authored'],['frames','First & last frame','Endpoint'],['references','Reference to video','Reference'],['image','Image','Image']];
 const mainModes=new Set(['swap','viewport']);
 export async function navigateStudioMode(creative,id){
   if(id==='plate')return creative.plate.select();
@@ -165,7 +165,7 @@ function matchesInput(c,id,source){
     if(w.state?.sourceColour!==info.resolved_colour||Math.abs(Number(w.state?.sequenceFps)-source.fps)>1e-8)return false;
   }
   if(isRawNumericProcessingInput(source)&&['paintout','watermark'].includes(id))return !!input.mediaInfo?.path&&w?.state?.source===input.mediaInfo.path&&w?.sourceInfo?.path===input.mediaInfo.path;
-  if(['ripple','relight','alpha','paintout','watermark'].includes(id)){
+  if(['ripple','relight','alpha','passes','paintout','watermark'].includes(id)){
     if(input.mediaInfo?.path&&w?.source?.path===input.mediaInfo.path)return true;
     if(input.mediaInfo?.path&&(w?.sourceInfo?.path===input.mediaInfo.path||w?.state?.source===input.mediaInfo.path))return true;
     return !!input.studioAsset?.id&&w?.state?.studioAsset?.id===input.studioAsset.id;
@@ -244,7 +244,7 @@ async function accept(c,id,w,source,isActive){
   assertStudioSourceMode(source,id,c);
   const input=studioProcessingInput(source,id,c),asset=input.studioAsset,stills=input.stills||{},frames=(Array.isArray(stills)?stills:[stills.first,stills.last].filter(Boolean)).map(frame=>sourceFrameDimensions(source,frame));
   let info=input.mediaInfo;
-  if(!info&&asset?.id&&['ripple','relight','alpha','paintout','watermark'].includes(id)&&w!==c.studio){
+  if(!info&&asset?.id&&['ripple','relight','alpha','passes','paintout','watermark'].includes(id)&&w!==c.studio){
     // The paintout asset endpoint deliberately accepts HDR only. All ordinary
     // SDR video editors share the verified native SDR inspection endpoint.
     info=await c.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+(preferNativeHDRSource(c,id,source)?'/paintout':'/ripple'),preferNativeHDRSource(c,id,source)?{colour_space:source.resolved_colour||'auto',sequence_fps:source.fps}:{});
@@ -265,7 +265,7 @@ async function accept(c,id,w,source,isActive){
     if(imported&&w.trim){if(source.frameCount>w.trim.maxFrames())w.trim.longMode.checked=true;w.trim.commit({start:0,duration});}
     return;
   }
-  if(id==='ripple'||id==='relight'||id==='alpha'){
+  if(id==='ripple'||id==='relight'||id==='alpha'||id==='passes'){
     w.setSource(studioSourceMediaInfo(source,input,requireValue(info,'This source has no native media input for this mode'),native));
     if(imported){w.state.startFrame=0;w.state.frameCount=source.frameCount;w.save();w.render();}return;
   }

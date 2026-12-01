@@ -70,6 +70,7 @@ export class RippleImageHandoff {
       o.references=[{file:(image.subfolder?image.subfolder+'/':'')+image.name,filename:image.name,subfolder:image.subfolder||'',name:`Source frame ${anchor.frame}`,width:request.width,height:request.height},...(anchor.image_references||[]).map(ref=>({...ref}))];
       if(anchor.edit_area)o.imageArea?.restore({...anchor.edit_area,source_key:o.references[0].file});
       o.$('shape').value='auto';o.$('width').value=request.width;o.$('height').value=request.height;
+      o.imageProcessingResolution='auto';o.imageDeliveryResolution='original';
       o.$('prompt').value=workspace.$('prompt').value;o.selectedImage=-1;
       o.save();o.render();o.renderGallery();this.syncImageUI();workspace.message('');
     }catch(error){
@@ -134,6 +135,8 @@ export class RippleImageHandoff {
     o.references=(c.references||[]).map(r=>({...r}));o.imageLoras=c.loras||[];o.editMainMissing=!!c.editMainMissing;o.autoCanvasSuppressed=!!c.autoCanvasSuppressed;
     o.imageArea?.restore(c.edit_area||null);
     for(const id of ['model','shape','width','height','seed','prompt'])o.$(id).value=c[id]??'';o.$('random').checked=c.random;
+    o.imageProcessingResolution=c.processingResolution;o.imageDeliveryResolution=c.deliveryResolution;
+    const quality=o.$('openai-quality');if(quality)quality.value=c.openAIQuality||'auto';
     const previous=request.previous.selectedFile;
     o.selectedImage=previous?o.items.findIndex(item=>item.file?.filename===previous.filename&&(item.file?.subfolder||'')===(previous.subfolder||'')&&(item.file?.type||'output')===(previous.type||'output')):-1;
     o.imageIntent=c.image_intent||'standard';o.save();

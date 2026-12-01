@@ -9,7 +9,7 @@ Object.defineProperty(window.HTMLInputElement.prototype,'checked',{configurable:
 window.HTMLElement.prototype.pause=()=>{};
 const stored={},events=new Map(),calls=[];
 Object.assign(globalThis,{document,window,localStorage:{getItem:k=>stored[k],setItem:(k,v)=>stored[k]=v}});
-const owner={root:document.querySelector('#root'),studio:{close(){}},app:{},api:{apiURL:p=>p,clientId:'test',addEventListener:(n,h)=>{const previous=events.get(n);events.set(n,e=>{previous?.(e);h(e);});},fetchApi:async(path,options)=>{calls.push({path,options});const file=options.body.get('image');return {ok:true,json:async()=>({name:file.name,subfolder:'zura_references'})};}},fetch:async(path,body)=>{calls.push({path,body});if(path==='/zura/studio/loras/apply')return {graph:{...body.graph,custom_test:{class_type:'LoraLoaderModelOnly',inputs:{}}}};if(path==='/prompt')return {prompt_id:'ref-job'};if(path==='/queue')return {queue_running:[[0,'ref-job']],queue_pending:[]};return {};}};
+const owner={root:document.querySelector('#root'),studio:{close(){}},app:{},api:{apiURL:p=>p,clientId:'test',addEventListener:(n,h)=>{const previous=events.get(n);events.set(n,e=>{previous?.(e);h(e);});},fetchApi:async(path,options)=>{calls.push({path,options});const file=options.body.get('image')||options.body.get('file');return {ok:true,json:async()=>path==='/upload/image'?{name:file.name,subfolder:'zura_references'}:{file:'zura_references/'+file.name,has_audio:true}};}},fetch:async(path,body)=>{calls.push({path,body});if(path==='/zura/studio/loras/apply')return {graph:{...body.graph,custom_test:{class_type:'LoraLoaderModelOnly',inputs:{}}}};if(path==='/prompt')return {prompt_id:'ref-job'};if(path==='/queue')return {queue_running:[[0,'ref-job']],queue_pending:[]};return {};}};
 const ui=new ReferenceVideoWorkspace(owner);ui.startPolling=()=>{};
 assert.ok(VIDEO_WORKFLOWS.some(([id])=>id==='references'));
 assert.equal(ui.$('generate').disabled,true);
@@ -20,7 +20,7 @@ assert.equal(ui.page.querySelector('#zf-prompt'),null,'References have independe
 const file=(name,type='image/png')=>new File(['test'],name,{type});
 await ui.uploadFiles([file('face.png'),file('coat.png'),file('motion.mp4','video/mp4'),file('voice.wav','audio/wav')]);
 assert.equal(ui.assets.images.length,2);assert.equal(ui.assets.videos.length,1);assert.equal(ui.assets.audios.length,1);
-assert.equal(calls.filter(c=>c.path==='/upload/image').length,4);
+assert.equal(calls.filter(c=>c.path==='/upload/image').length,3);assert.equal(calls.filter(c=>c.path==='/zura/studio/upload?kind=video').length,1);
 assert.equal(ui.$('audio-direction-control').hidden,false);
 assert.equal(ui.$('audio-direction').value,'','Audio remains reference-only until explicitly selected');
 assert.match(ui.$('audio-direction').textContent,/Follow Audio 1/);
@@ -30,7 +30,7 @@ assert.match(ui.$('first-frame').textContent,/Start: Reference only/,'Unanchored
 ui.$('first-frame').value='zura_references/coat.png';ui.$('first-frame').dispatchEvent(new window.Event('change'));
 assert.equal(ui.config().firstFrame,'zura_references/coat.png');
 assert.match(ui.$('image-slot').querySelector('img').src,/coat.png/,'Preview the chosen first frame');
-assert.match(ui.$('assets').querySelector('.is-first-frame').textContent,/Picture 2.*First frame/);
+assert.match(ui.$('assets').querySelector('[data-preview-kind=images][data-preview-index="1"]').textContent,/Picture 2.*First frame/);
 assert.equal(calls.filter(c=>c.path==='/prompt').length,0,'Selecting an anchor does not submit a job');
 ui.$('audio-direction').value='audio:zura_references/voice.wav';ui.$('audio-direction').dispatchEvent(new window.Event('change'));
 assert.equal(ui.config().audioDriver,'audio:zura_references/voice.wav');

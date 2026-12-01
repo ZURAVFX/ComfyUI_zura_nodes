@@ -1,10 +1,11 @@
+import {AttachmentPreview,attachmentFileURL,closeAttachmentPreview} from "./studio_composer_patterns.js";
 import {inspectStudioGraph,openStudioGraph} from './studio_graph_view.js';
 import {PaintVFXWorkspace} from './studio_paint_vfx.js';
 import {StudioWorkflowProgress} from './studio_workflow_progress.js';
 import {StudioImageLayers} from './studio_image_layers.js';
 import {aeIntermediateImage} from './studio_image_handoff_contract.js';
 import {PlateWorkspace} from './studio_plate.js';
-import {HDRIBuilder,environmentGeneration} from './studio_hdri.js';
+import {HDRIBuilder,environmentSize} from './studio_hdri.js';
 import {workspaceStorage} from './studio_storage.js';
 import {installRelightEngines} from './studio_relight.js';
 import {ImageEditInputs} from './studio_image_edit_inputs.js';
@@ -15,6 +16,7 @@ import {ModelAccess,importModelFile} from './studio_model_access.js';
 import {resolutionSize,editableDimension} from './studio_resolution.js';
 import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageAvailability,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
 import {modelRasterOptions} from './source_model_resolution.js';
+import {isStudioOpenAI,OPENAI_QUALITIES} from './studio_openai.js';
 import {VideoComposer,composerIcons} from "./studio_composer.js";
 import {FrameVideoWorkspace} from "./studio_frames.js";
 import {DirectorWorkspace} from './studio_director.js';
@@ -27,6 +29,8 @@ import {PanoramaCameraWorkspace} from './studio_panorama.js';
 import {SwitchXWorkspace} from './studio_switch_x.js';
 import {RippleWorkspace} from './studio_ripple.js';
 import {AlphaWorkspace} from './studio_alpha.js';
+import {InterpolationWorkspace} from './studio_interpolation.js';
+import {ExtractPassesWorkspace} from './studio_passes.js';
 import {UpscaleWorkspace,ExtendLengthWorkspace} from './studio_upscale.js';
 import {installRippleJobs} from './studio_ripple_jobs.js';
 import {RippleImageHandoff} from './studio_ripple_image.js';
@@ -121,11 +125,25 @@ export class CreativeWorkspace {
     page.querySelector('.zc-image-settings>label[for="zc-model"]').remove();
     const imagePromptLabel=page.querySelector('label[for="zc-prompt"]');imagePromptLabel.className="zc-sr-only";
     const imageResolution=document.createElement('details');imageResolution.className='zc-tool-popup';
-    imageResolution.innerHTML='<summary id="zc-quick-settings" aria-label="Image resolution"></summary><div class="zc-tool-panel"><strong>Resolution</strong><label data-image-delivery-row>Output size<select id="zc-image-delivery-resolution" aria-label="Image output size"><option value="original">Original resolution</option><option value="processing">Processing resolution</option></select></label><label>Megapixels<input id="zc-image-megapixels" aria-label="Megapixels" type="range" min="0.25" max="8.5" step="0.05" value="1"/><output id="zc-image-mp-label" class="zc-resolution-readout"></output></label></div>';
+    imageResolution.innerHTML='<summary id="zc-quick-settings" aria-label="Image resolution"></summary><div class="zc-tool-panel"><strong>Resolution</strong><label data-image-delivery-row>Output size<select id="zc-image-delivery-resolution" aria-label="Image output size"><option value="original">Original resolution</option><option value="processing">Processing resolution</option><option value="custom">Exact width and height</option></select></label><label>Megapixels<input id="zc-image-megapixels" aria-label="Megapixels" type="range" min="0.25" max="8.5" step="0.05" value="1"/><output id="zc-image-mp-label" class="zc-resolution-readout"></output></label></div>';
     this.$('recipe-label').before(imageResolution);this.$('recipe-label').className='zc-sr-only';
     const sizePanel=imageResolution.querySelector('.zc-tool-panel');sizePanel.prepend(page.querySelector('.zc-shapes'));sizePanel.append(page.querySelector('.zc-dimensions'),this.$('size'));
-    this.imageProcessingResolution=this.draft.processingResolution;this.imageDeliveryResolution=this.draft.deliveryResolution;this.$('image-delivery-resolution').onchange=()=>{this.imageDeliveryResolution=this.$('image-delivery-resolution').value;this.save();this.render();};
-    this.$('image-megapixels').oninput=()=>{this.imageProcessingResolution='manual';const recipe=IMAGE_MODELS.find(m=>m.id===this.$('model').value),cap=modelRasterOptions(recipe),maxMegapixels=Math.floor(cap.maxPixels/1e6/.05)*.05,ratio=recipe?.edit&&this.references[0]?.width&&this.references[0]?.height?this.references[0].width/this.references[0].height:this.imageSizeRatio||Number(this.$('width').value)/Number(this.$('height').value),size=resolutionSize(ratio,Math.min(Number(this.$('image-megapixels').value),maxMegapixels),cap);this.$('width').value=size.width;this.$('height').value=size.height;this.save();this.render();};
+    this.imageProcessingResolution=this.draft.processingResolution;this.imageDeliveryResolution=this.draft.deliveryResolution;this.$('image-delivery-resolution').onchange=()=>{this.imageDeliveryResolution=this.$('image-delivery-resolution').value;if(this.imageDeliveryResolution==='custom'){this.$('shape').value='custom';this.imageProcessingResolution='manual';}this.save();this.render();};
+    this.$('image-megapixels').oninput=()=>{
+      this.imageProcessingResolution='manual';
+      const recipe=IMAGE_MODELS.find(m=>m.id===this.$('model').value);
+      const cap=modelRasterOptions(recipe),mp=Math.min(Number(this.$('image-megapixels').value),Math.floor(cap.maxPixels/1e6/.05)*.05);
+      const source=this.references[0],panorama=this.imageIntent==='hdri';
+      const ratio=panorama?2:this.imageDeliveryResolution==='custom'?Number(this.$('width').value)/Number(this.$('height').value):
+        recipe?.edit&&source?.width&&source.height?source.width/source.height:this.imageSizeRatio||Number(this.$('width').value)/Number(this.$('height').value);
+      const size=panorama?environmentSize({model:recipe?.id,shape:'custom',height:Math.round(Math.sqrt(mp*1e6/2)/cap.step)*cap.step}):resolutionSize(ratio,mp,cap);
+      if(panorama)this.$('shape').value='custom';
+      this.$('width').value=size.width;this.$('height').value=size.height;this.save();this.render();
+    };
+    const apiQuality=document.createElement('label');apiQuality.hidden=true;
+    apiQuality.innerHTML='<span>OpenAI quality</span><select id="zc-openai-quality" aria-label="OpenAI quality">'+OPENAI_QUALITIES.map(q=>'<option value="'+q+'">'+({auto:'Auto',xhigh:'Extra high',max:'Maximum'}[q]||q[0].toUpperCase()+q.slice(1))+'</option>').join('')+'</select>';
+    sizePanel.append(apiQuality);this.$('openai-quality').value=OPENAI_QUALITIES.includes(this.draft.openAIQuality)?this.draft.openAIQuality:'auto';
+    this.$('openai-quality').onchange=()=>{this.save();this.render();};
     this.imageOperation=this.draft.operation==="edit"?"edit":"create";
     const imageTabs=document.createElement('details');imageTabs.className='zc-image-operation zc-task-control zc-tool-popup zc-mode-switcher';imageTabs.setAttribute('aria-label','Image task');
     imageTabs.innerHTML='<summary aria-label="Image mode" aria-haspopup="menu">'+composerIcons.image+'<span class="zc-mode-current-copy"><small>Image mode</small><span data-image-operation-label>Create image</span></span>'+composerIcons.chevron+'</summary><div class="zc-tool-panel zc-workflow-menu" role="menu" aria-label="Image modes"><button type="button" role="menuitemradio" data-image-operation="create">'+composerIcons.image+'<span class="zc-mode-copy"><strong>Create image</strong><small>Start with a prompt and optional references</small></span></button><button type="button" role="menuitemradio" data-image-operation="edit">'+composerIcons.settings+'<span class="zc-mode-copy"><strong>Edit image</strong><small>Change a source image or paint a local edit</small></span></button></div>';
@@ -145,10 +163,21 @@ export class CreativeWorkspace {
     this.$("prompt").oninput=()=>{this.save();this.render();};
     this.$("model").onchange=()=>{this.save();this.render();this.renderImageLoras();};
     for(const id of ["width","height"])this.$(id).oninput=()=>{this.save();this.render();};
-    for(const key of ['width','height'])editableDimension(this.$(key),()=>{this.imageProcessingResolution='manual';this.imageSizeRatio=Number(this.$('width').value)/Number(this.$('height').value);this.save();this.render();},()=>modelRasterOptions(IMAGE_MODELS.find(m=>m.id===this.$('model').value)));
+    for(const key of ['width','height'])editableDimension(this.$(key),()=>{this.imageProcessingResolution='manual';this.$('shape').value='custom';
+      if(this.imageIntent==='hdri'){
+        const height=key==='width'?Math.round(Number(this.$('width').value)/2):Number(this.$('height').value);
+        const size=environmentSize({model:this.$('model').value,shape:'custom',height});
+        this.$('width').value=size.width;this.$('height').value=size.height;
+      }
+      this.imageSizeRatio=Number(this.$('width').value)/Number(this.$('height').value);
+      this.save();this.render();
+    },()=>({...modelRasterOptions(IMAGE_MODELS.find(m=>m.id===this.$('model').value)),step:1}));
     this.$("swap-size").onclick=()=>{this.imageProcessingResolution='manual';const w=this.$("width").value;this.$("width").value=this.$("height").value;this.$("height").value=w;this.save();this.render();};
     this.$("seed").onchange=()=>this.save();this.$("random").onchange=()=>this.save();
-    for(const button of page.querySelectorAll("[data-shape]"))button.onclick=()=>{this.$("shape").value=button.dataset.shape;this.imageProcessingResolution=button.dataset.shape==='auto'?'auto':'manual';this.imageSizeRatio=null;const size=IMAGE_SIZES[button.dataset.shape];this.$("width").value=size[0];this.$("height").value=size[1];this.save();this.render();};
+    for(const button of page.querySelectorAll("[data-shape]"))button.onclick=()=>{this.$("shape").value=button.dataset.shape;this.imageProcessingResolution=button.dataset.shape==='auto'?'auto':'manual';this.imageSizeRatio=null;if(button.dataset.shape!=='custom'){
+      if(this.imageDeliveryResolution==='custom')this.imageDeliveryResolution='processing';
+      const size=IMAGE_SIZES[button.dataset.shape];this.$('width').value=size[0];this.$('height').value=size[1];
+    }this.save();this.render();};
     for(const button of page.querySelectorAll("[data-suggestion]"))button.onclick=()=>{this.$("prompt").value=button.dataset.suggestion;this.save();this.render();this.$("prompt").focus({preventScroll:true});};
     page.querySelector("form").onsubmit=e=>{e.preventDefault();this.generate();};
     const toggleSettings=open=>{
@@ -174,7 +203,7 @@ export class CreativeWorkspace {
     drop.ondragleave=()=>drop.classList.remove("is-dragging");
     drop.ondrop=e=>{e.preventDefault();e.stopPropagation();drop.classList.remove("is-dragging");this.uploadReferences(Array.from(e.dataTransfer?.files||[]));};
     this.root.onpaste=e=>this.pasteReferences(e);
-    this.$("reference-list").onclick=e=>{if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;const remove=e.target.closest("[data-remove-ref]"),move=e.target.closest("[data-move-ref]");if(!remove&&!move)return;if(remove)this.removeImageReference(Number(remove.dataset.removeRef));if(move){const i=Number(move.dataset.moveRef);[this.references[i-1],this.references[i]]=[this.references[i],this.references[i-1]];}this.save();this.render();};
+    this.$("reference-list").onclick=e=>{const preview=e.target.closest("[data-preview-image]");if(preview){this.previewImageAttachment(this.references[Number(preview.dataset.previewImage)],preview);return;}if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;const remove=e.target.closest("[data-remove-ref]"),move=e.target.closest("[data-move-ref]");if(!remove&&!move)return;if(remove)this.removeImageReference(Number(remove.dataset.removeRef));if(move){const i=Number(move.dataset.moveRef);[this.references[i-1],this.references[i]]=[this.references[i],this.references[i-1]];}this.save();this.render();};
     this.$("clear-references").onclick=()=>{this.references=[];this.editMainMissing=true;this.autoCanvasSuppressed=true;this.clearImageResult();};
     this.$("refresh").onclick=()=>this.loadModels();this.$("cancel").onclick=()=>this.cancel();
     this.$("new").onclick=()=>{this.$("prompt").value="";this.save();this.render();this.$("prompt").focus({preventScroll:true});};
@@ -184,8 +213,12 @@ export class CreativeWorkspace {
       const button=e.target.closest("[data-reuse]");if(!button)return;
       const item=this.items[Number(button.dataset.reuse)];
       this.setImageOperation(IMAGE_MODELS.find(m=>m.id===item.model)?.edit?'edit':'create',{useCanvas:false});
-      this.editMainMissing=false;this.references=(item.references||[]).map(ref=>({...ref}));this.$("prompt").value=item.prompt;this.$("model").value=item.model;this.$("shape").value=item.shape;
-      const size=imageDimensions(item);this.$("width").value=size[0];this.$("height").value=size[1];this.$("seed").value=item.seed;this.$("random").checked=false;this.save();this.render();
+      this.editMainMissing=false;this.references=(item.references||[]).map(ref=>({...ref}));this.$("prompt").value=item.prompt;if(this.models.some(m=>m.id===item.model))this.$('model').value=item.model;
+      else if(isStudioOpenAI(item.model))this.message('Enable GPT Image 2.6 in Studio Settings to reuse its model.');
+      this.$('shape').value=item.shape;this.imageProcessingResolution=item.processingResolution;this.imageDeliveryResolution=item.deliveryResolution;
+      this.$('openai-quality').value=OPENAI_QUALITIES.includes(item.openAIQuality)?item.openAIQuality:'auto';
+      const size=item.width&&item.height?[item.width,item.height]:imageDimensions(item);
+      this.$('width').value=size[0];this.$('height').value=size[1];this.$("seed").value=item.seed;this.$("random").checked=false;this.save();this.render();
     };
     this.root.querySelector("#gs-exit").onclick=()=>inspectStudioGraph(this);
     this.api.addEventListener?.("progress",event=>{const d=event.detail;if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!Number.isFinite(d.value)||!(d.max>0))return;const node=d.node||this.job.currentNode||"sample",sampling=node==="sample",names={text:"Loading text encoder",prompt:"Reading your prompt",model:"Loading image model",sample:"Generating image",decode:"Decoding image",save:"Saving image",browser_image:"Generating with your browser account"};this.$("bar").value=Math.max(0,Math.min(100,100*d.value/d.max));this.$("progress-title").textContent=`${names[node]||"Processing image"} · ${sampling?"Step":"Progress"} ${d.value} of ${d.max}`;this.$("progress-detail").textContent=this.elapsed();});
@@ -210,7 +243,7 @@ export class CreativeWorkspace {
     });
     this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
     this.workflowProgress=new StudioWorkflowProgress(this);
-    this.show("video");this.renderGallery();this.render();
+    this.show("video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
   }
   buildVideoInspector(settings){
     const controls=this.root.querySelector(".gs-controls");
@@ -306,6 +339,11 @@ export class CreativeWorkspace {
     if(persist)try{this.storage.setItem("zura-studio-theme",theme);}catch{this.message("Theme changed for this session. Browser storage is unavailable.");}
   }
   $(id){return this.root.querySelector("#zc-"+id);}
+  previewImageAttachment(asset,button){
+    if(!asset||this.imageArea?.editing)return;
+    this.imageAttachmentPreview??=new AttachmentPreview(this.root.querySelector(".zc-image-scroll"));
+    this.imageAttachmentPreview.show({kind:"image",url:attachmentFileURL(this.api,asset),name:asset.name||button.textContent.trim()},button);
+  }
   async fetch(path,body){const r=await this.api.fetchApi(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data;try{data=await r.json();}catch{if(r.ok)return {};const e=new Error("ComfyUI is unavailable. Reconnect and try again.");e.status=r.status;throw e;}if(!r.ok){const e=new Error(data.error?.message||data.error||"ComfyUI could not complete this request.");e.status=r.status;throw e;}return data;}
   imageLoraFamily(){return {flux2:'flux2_klein9b',flux2bf16:'flux2_klein9b',klein9b:'flux2_klein9b',klein9bbf16:'flux2_klein9b',flux3:'flux3_klein',flux3bf16:'flux3_klein',flux3edit:'flux3_klein',flux3editbf16:'flux3_klein',qwen2511:'qwen2511',qwen21edit:'qwen21',flux2devedit:'flux2_dev',ph3edit:'h3',zimage:'zimage'}[this.$('model').value]||null;}
   async loadImageLoras(){try{const data=await this.fetch('/zura/studio/loras');this.imageLoraCatalog=Array.isArray(data.loras)?data.loras:[];this.$('image-lora-message').textContent='';this.renderImageLoras();}catch(error){this.$('image-lora-message').textContent=error.message;}}
@@ -330,10 +368,14 @@ export class CreativeWorkspace {
     if(!Array.isArray(result.loras)||result.loras.length!==config.loras.length)throw new Error('Could not validate the selected image LoRAs.');
     return buildImageGraph({...config,loras:result.loras});
   }
-  config(){const intermediate=aeIntermediateImage(this),request=this.rippleImage?.request,retainLayerContext=this.mode==='image'&&this.imageIntent!=='hdri'&&request?.workspace?.platePrimary&&this.rippleImage.current(request);const config={...(retainLayerContext?{retain_layer_context:true}:{}),...(intermediate?{ae_intermediate_image:intermediate}:{}),image_intent:this.imageIntent||'standard',...(!this.outpaintGuide?.request&&(this.rippleImage?.request||this.rippleImage?.stored)?{ripple_guide:(this.rippleImage.request||this.rippleImage.stored).id}:{}),...(this.outpaintGuide?.request?{outpaint_guide:this.outpaintGuide.request.id}:{}),edit_area:this.imageArea?.config()||null,operation:this.imageOperation,editMainMissing:!!this.editMainMissing,autoCanvasSuppressed:!!this.autoCanvasSuppressed,model:this.$("model").value||(this.imageOperation==='edit'?'qwen2511':'flux2'),prompt:this.$("prompt").value,shape:this.$("shape").value,processingResolution:this.imageProcessingResolution,deliveryResolution:this.imageDeliveryResolution,references:this.references.map(r=>({...r})),loras:IMAGE_MODELS.find(model=>model.id===this.$('model').value)?.provider?[]:this.imageLoras.map(l=>({...l})),width:Number(this.$("width").value),height:Number(this.$("height").value),seed:Number(this.$("seed").value),random:this.$("random").checked};if(this.imageOperation==='edit'&&!request&&this.imageIntent!=='hdri'){config.image_layer_base=this.imageLayers?.generationBase(config)||null;config.retain_layer_context=!!config.image_layer_base;}if(config.image_layer_base){try{const guide=this.outpaintGuide?.request;config.image_delivery_size=guide?{width:guide.width,height:guide.height}:imageResolutionPlan(config).output;}catch{}}return this.imageIntent==='hdri'?{...config,operation:'create',editMainMissing:false,edit_area:null,shape:'landscape',width:environmentGeneration(config).width,height:environmentGeneration(config).height}:config;}
+  config(){const intermediate=aeIntermediateImage(this),request=this.rippleImage?.request,retainLayerContext=this.mode==='image'&&this.imageIntent!=='hdri'&&request?.workspace?.platePrimary&&this.rippleImage.current(request);const config={...(retainLayerContext?{retain_layer_context:true}:{}),...(intermediate?{ae_intermediate_image:intermediate}:{}),image_intent:this.imageIntent||'standard',...(!this.outpaintGuide?.request&&(this.rippleImage?.request||this.rippleImage?.stored)?{ripple_guide:(this.rippleImage.request||this.rippleImage.stored).id}:{}),...(this.outpaintGuide?.request?{outpaint_guide:this.outpaintGuide.request.id}:{}),edit_area:this.imageArea?.config()||null,operation:this.imageOperation,editMainMissing:!!this.editMainMissing,autoCanvasSuppressed:!!this.autoCanvasSuppressed,model:this.$("model").value||(this.imageOperation==='edit'?'qwen2511':'flux2'),prompt:this.$("prompt").value,shape:this.$("shape").value,processingResolution:this.imageProcessingResolution,deliveryResolution:this.imageDeliveryResolution,openAIQuality:this.$('openai-quality')?.value||'auto',references:this.references.map(r=>({...r})),loras:IMAGE_MODELS.find(model=>model.id===this.$('model').value)?.provider?[]:this.imageLoras.map(l=>({...l})),width:Number(this.$("width").value),height:Number(this.$("height").value),seed:Number(this.$("seed").value),random:this.$("random").checked};if(this.imageOperation==='edit'&&!request&&this.imageIntent!=='hdri'){config.image_layer_base=this.imageLayers?.generationBase(config)||null;config.retain_layer_context=!!config.image_layer_base;}if(config.image_layer_base){try{const guide=this.outpaintGuide?.request;config.image_delivery_size=guide?{width:guide.width,height:guide.height}:imageResolutionPlan(config).output;}catch{}}return this.imageIntent==='hdri'?{...config,operation:'create',editMainMissing:false,edit_area:null,...environmentSize(config),shape:'custom',processingResolution:'manual',deliveryResolution:'custom'}:config;}
   async setImageOperation(operation,{useCanvas=true}={}){
+    this.imageAttachmentPreview?.close();
     if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;
+    const previous=this.$('model').value;
     this.imageIntent='standard';this.imageOperation=operation;
+    if(isStudioOpenAI(previous)&&this.outputSettings.openAI.enabled)
+      this.$('model').value=previous.replace(/edit$/,'')+(operation==='edit'?'edit':'');
     for(const option of this.$('model').querySelectorAll('option'))option.hidden=!!this.models.find(m=>m.id===option.value)?.edit!==(operation==='edit');
     if(!this.models.some(m=>m.id===this.$('model').value&&!!m.edit===(operation==='edit')))this.$('model').value=this.models.find(m=>m.ready&&!!m.edit===(operation==='edit'))?.id||this.models.find(m=>!!m.edit===(operation==='edit'))?.id||'';
     this.save();this.render();
@@ -341,11 +383,13 @@ export class CreativeWorkspace {
   }
   removeImageReference(index){
     if(!Number.isInteger(index)||index<0||index>=this.references.length)return;
+    this.imageAttachmentPreview?.close();
     const main=index===0&&(this.imageOperation!=='edit'||!this.editMainMissing);
     this.references.splice(index,1);
     if(main){this.editMainMissing=true;this.autoCanvasSuppressed=true;this.clearImageResult();}
   }
   clearImageResult(){
+    this.imageAttachmentPreview?.close();
     this.selectedImage=-1;this.autoCanvasSuppressed=true;
     if(this.imageComparison)this.imageComparison.active=false;
     this.save();this.renderGallery();this.render();
@@ -426,6 +470,7 @@ export class CreativeWorkspace {
     return this.ripple;
   }
   show(mode){
+    if(this.mode!==mode)closeAttachmentPreview(this.root);
     if(this.mode==='paint_vfx'&&mode!=='paint_vfx')this.paint_vfx?.deactivate();
     this.mode=mode;this.root.dataset.workspace=mode;
     const globalModels=this.studio.$('model-downloads');if(globalModels){globalModels.hidden=!['video','image'].includes(mode);globalModels.open=false;}
@@ -442,15 +487,18 @@ export class CreativeWorkspace {
     if(mode==='switch_x')this.switchX??=new SwitchXWorkspace(this);
     if(mode==='ripple')this.ensureRippleWorkspace();
     if(mode==='alpha')this.alpha??=new AlphaWorkspace(this);
+    if(mode==='interpolation')this.interpolation??=new InterpolationWorkspace(this);
+    else this.interpolation?.close();
+    if(mode==='passes')this.passes??=new ExtractPassesWorkspace(this);
     if(mode==='upscale')this.upscale??=new UpscaleWorkspace(this);
     if(mode==='extend_length')this.extendLength??=new ExtendLengthWorkspace(this);
     if(mode==='panorama')this.panorama??=new PanoramaCameraWorkspace(this);
     this.videoComposer?.mountWorkflow(mode);
     // Set real visibility as well as the CSS state, so another page cannot
     // cover navigation when the workspace changes or styles are still loading.
-    const pages={'.zs-switch-page':'switch_x','.zvfx-page':'paint_vfx','.zdir-page':'director','.zc-home':'home','.zc-image-page':'image','.zf-page:not(.zr-page):not(.zp-page):not(.zh-page)':'frames','.zr-page':'references','.zp-page:not(.zwm-page)':'paintout','.zwm-page':'watermark','.zh-page':'hdr','.zo-page':'outpaint','.zru-page':'ripple','.zalpha-page:not(.zup-page)':'alpha','.zup-page:not(.zup-extend)':'upscale','.zup-extend':'extend_length','.zpc-page':'panorama','.gs-workspace':'video','.gs-steps':'video'};
+    const pages={'.zs-switch-page':'switch_x','.zvfx-page':'paint_vfx','.zdir-page':'director','.zc-home':'home','.zc-image-page':'image','.zf-page:not(.zr-page):not(.zp-page):not(.zh-page)':'frames','.zr-page':'references','.zp-page:not(.zwm-page)':'paintout','.zwm-page':'watermark','.zh-page':'hdr','.zo-page':'outpaint','.zru-page':'ripple','.zalpha-page:not(.zup-page):not(.zpasses-page):not(.zinterp-page)':'alpha','.zinterp-page':'interpolation','.zpasses-page':'passes','.zup-page:not(.zup-extend)':'upscale','.zup-extend':'extend_length','.zpc-page':'panorama','.gs-workspace':'video','.gs-steps':'video'};
     for(const child of this.root.children)for(const [selector,space] of Object.entries(pages))if(child.matches(selector))child.hidden=mode!==space||(space==='ripple'&&child!==this.ripple?.page);
-    for(const b of this.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space===(['switch_x','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','upscale','extend_length','panorama','hdr'].includes(mode)?'video':mode)?'page':'false');
+    for(const b of this.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space===(['switch_x','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(mode)?'video':mode)?'page':'false');
     this.root.querySelectorAll('video,audio').forEach(m=>m.pause());
     this.root.querySelector('#zc-open-hdr').setAttribute('aria-current',mode==='hdr'?'page':'false');
     if(mode==='hdr')this.studio.hdrTool?.activate();else this.studio.hdrTool?.deactivate();
@@ -467,6 +515,8 @@ export class CreativeWorkspace {
     if(mode==='switch_x')this.switchX.open();
     if(mode==='ripple')this.ripple.open();
     if(mode==='alpha')this.alpha.open();
+    if(mode==='passes')this.passes.open();
+    if(mode==='interpolation')this.interpolation.open();
     if(mode==='upscale')this.upscale.open();
     else this.upscale?.comparison.hide();
     if(mode==='extend_length')this.extendLength.open();
@@ -478,22 +528,46 @@ export class CreativeWorkspace {
     this.imageArea?.sync();this.imageLayers?.sync();this.hdri?.sync();if(this.plate?.inline)this.plate.surface?.sync();
     this.plate?.sync();this.studio.characterFlow?.sync();this.studio.aeBridge?.modeChanged();
   }
+  openAIAvailabilityChanged(enabled){
+    if(this.allImageModels){
+      this.syncImageModelOptions(this.$('model').value||this.draft.model);
+      this.render();
+    }
+    const s=this.studio;
+    if(!enabled&&isStudioOpenAI(s.config?.opening_model)&&!s.busy&&s.project?.phase!=='working')
+      s.changeOpeningModel(s.config.workflow_mode==='camera'?'flux3':'klein9b');
+    else s.render();
+  }
+  syncImageModelOptions(preferred){
+    this.models=this.allImageModels.filter(m=>!m.apiModel||this.outputSettings?.openAI?.enabled);
+    const edit=this.imageOperation==='edit', select=this.$('model');
+    const groups=[
+      ['Local models',m=>!m.provider],
+      ['Browser sign-in · no API credits',m=>m.provider&&!m.apiModel],
+      ['OpenAI API key · uses API credits',m=>m.apiModel],
+    ];
+    select.innerHTML=groups.map(([label,filter])=>{
+      const options=this.models.filter(filter);
+      return options.length?'<optgroup label="'+label+'">'+options.map(m=>'<option value="'+m.id+'" '+(!!m.edit===edit?'':'hidden')+'>'+escape(m.name)+(m.apiModel?' · API key':m.provider?' · Browser sign-in':'')+(m.ready?'':' · Setup needed')+'</option>').join('')+'</optgroup>':'';
+    }).join('');
+    if(!this.allImageModels.some(m=>m.id===preferred))preferred=this.draft.model;
+    select.value=this.models.find(m=>m.id===preferred&&!!m.edit===edit)?.id||
+      this.models.find(m=>m.ready&&!!m.edit===edit)?.id||this.models.find(m=>!!m.edit===edit)?.id||'';
+  }
   async loadModels(){
     if(this.loading){await this.modelsReady;return;}this.loading=true;let modelsFinished;this.modelsReady=new Promise(resolve=>{modelsFinished=resolve;});
     try{
       const types=[...new Set(IMAGE_MODELS.flatMap(m=>Object.values(buildImageGraph({model:m.id,prompt:"check",references:m.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]})).map(n=>n.class_type)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
       const parts=await Promise.all(types.map(t=>this.fetch("/object_info/"+t).catch(error=>{if(error.status===404)return {};throw error;})));
-      const nodeInfo=Object.assign({},...parts);this.imageAreaCapabilities=smartCropCapabilities(nodeInfo);this.models=imageAvailability(nodeInfo);
+      const nodeInfo=Object.assign({},...parts);this.imageAreaCapabilities=smartCropCapabilities(nodeInfo);this.allImageModels=imageAvailability(nodeInfo);
       let available=[],activeDownload=null;try{const catalogue=await this.fetch('/zura/studio/model-downloads');available=catalogue.models||[];activeDownload=catalogue.active||null;}catch{}
       const map={flux2:'flux2_klein_9b',flux2bf16:'flux2_klein_9b_bf16',flux3:'flux3_klein',flux3bf16:'flux3_klein_bf16',flux3edit:'flux3_klein',flux3editbf16:'flux3_klein_bf16',zimage:'zimage_turbo',klein9b:'flux2_klein_9b',klein9bbf16:'flux2_klein_9b_bf16',qwen2511:'qwen2511',qwen21edit:'qwen21',flux2devedit:'flux2_dev',ph3edit:'ph3_image_edit'};
       // The catalogue pins a download version, not every valid local conversion.
       // Keep Comfy's file/node readiness separate from overwrite protection.
-      for(const model of this.models){const pack=available.find(p=>p.id===map[model.id]);model.variants=(pack?.files||[]).filter(file=>file.incomplete).map(file=>file.filename);}
-      // The catalogue request may have been pending while the artist changed tasks.
-      const edit=this.imageOperation==='edit';
-      this.$("model").innerHTML=[false,true].map(browser=>`<optgroup label="${browser?'Browser sign-in · no API credits':'Local models'}">${this.models.filter(m=>!!m.provider===browser).map(m=>`<option value="${m.id}" ${!!m.edit===edit?'':'hidden'}>${escape(m.name)}${m.provider?' · Browser sign-in':''}${m.ready?'':' · Setup needed'}</option>`).join('')}</optgroup>`).join('');
-      this.$("model").value=this.models.find(m=>m.id===this.draft.model&&!!m.edit===edit)?.id||this.models.find(m=>m.ready&&!!m.edit===edit)?.id||this.models.find(m=>!!m.edit===edit)?.id||"";
-      this.$("setup").innerHTML=this.models.map(m=>{
+      for(const model of this.allImageModels){const pack=available.find(p=>p.id===map[model.id]);model.variants=(pack?.files||[]).filter(file=>file.incomplete).map(file=>file.filename);}
+      this.syncImageModelOptions(this.$('model').value||this.draft.model);
+      this.$('setup').innerHTML=this.allImageModels.map(m=>{
+        if(m.apiModel)return '<div class="zc-model-setup" data-image-model="'+m.id+'" hidden><p>'+escape(m.hint)+'</p></div>';
         if(m.provider)return `<div class="zc-model-setup" data-image-model="${escape(m.id)}"><strong>${escape(m.name)} · Browser sign-in</strong><p>${m.ready?'Connect your account beside the prompt. No model download or API key.':'Update Zura Nodes and restart ComfyUI to load '+escape(m.node)+'.'}</p><p>Your website plan limits apply. References are uploaded to the provider. Choose an installed browser beside the sign-in button. Safari is available on macOS. This unofficial connection can be affected by website changes.</p></div>`;
         const pack=available.find(p=>p.id===map[m.id]);
         const gb=n=>(n/1e9).toFixed(2)+' GB';
@@ -585,12 +659,21 @@ export class CreativeWorkspace {
     this.browserConnection.sync(m);
     this.$('image-lora-settings').hidden=!!m?.provider;
     this.$('seed').closest('.zc-advanced').hidden=!!m?.provider;
-    this.root.querySelector('.zc-local').textContent=m?.provider?'Browser account · No API credits':'Local generation · No API credits';
+    this.root.querySelector('.zc-local').textContent=m?.apiModel?'OpenAI API key · Uses your API credits':m?.provider?'Browser account · No API credits':'Local generation · No API credits';
     let size,error,resolutionPlan;try{resolutionPlan=imageResolutionPlan(c);size=[resolutionPlan.processing.width,resolutionPlan.processing.height];}catch(e){error=e.message;}
     const auto=resolutionPlan?.auto??(c.shape==='auto'&&c.processingResolution!=='manual');
     const resolutionPanel=this.$('image-megapixels').closest('.zc-tool-panel');
     resolutionPanel.querySelector('.zc-dimensions').hidden=auto;this.$('image-megapixels').parentElement.hidden=false;
-    const deliveryRow=this.$('image-delivery-resolution').closest('label');deliveryRow.hidden=!(this.imageOperation==='edit'&&this.references[0]?.width&&this.references[0]?.height);this.$('image-delivery-resolution').value=this.imageDeliveryResolution||(m?.provider?'processing':'original');this.$('image-delivery-resolution').disabled=busy;
+    const panorama=this.imageIntent==='hdri',deliveryRow=this.$('image-delivery-resolution').closest('label');
+    deliveryRow.hidden=panorama||!(this.imageOperation==='edit'&&this.references[0]?.width&&this.references[0]?.height);
+    this.$('image-delivery-resolution').value=this.imageDeliveryResolution||(m?.provider&&!m.apiModel?'processing':'original');
+    this.$('image-delivery-resolution').disabled=busy;this.$('swap-size').hidden=panorama;
+    if(panorama)for(const axis of ['width','height']){
+      const input=this.$(axis);
+      if(input!==input.ownerDocument.activeElement&&Number.isFinite(c[axis]))input.value=c[axis];
+    }
+    this.$('openai-quality').parentElement.hidden=!m?.apiModel;
+    this.$('openai-quality').disabled=busy;
     this.$("generate").disabled=busy||!m?.ready||!this.browserConnection.connected(m)||!c.prompt.trim()||!!error||(this.imageIntent!=='hdri'&&this.references.length<(m?.minReferences||0))||this.references.length>(m?.maxReferences||0)||!!this.references.length&&!m?.referenceReady;this.$("generate").firstChild.textContent=busy?"Generating… ":this.imageOperation==='edit'?"Apply edit ":"Generate image ";
     for(const button of this.root.querySelectorAll('[data-image-operation]')){button.setAttribute('aria-pressed',String(button.dataset.imageOperation===this.imageOperation));button.setAttribute('aria-checked',String(button.dataset.imageOperation===this.imageOperation));button.disabled=busy;}
     this.imageTask.querySelector('[data-image-operation-label]').textContent=this.imageOperation==='edit'?'Edit image':'Create image';
@@ -608,15 +691,17 @@ export class CreativeWorkspace {
     if(this.imageOperation==='edit'&&m?.referenceReady&&!this.uploading)this.$('reference-hint').textContent=`${this.references.length} / ${max} · Image 1: source to edit. Extra images: references. Drop or Ctrl+V.`;
     if(this.references.length>max)this.$("reference-hint").textContent=`This model accepts ${max} references. Remove some or choose another model.`;
     const fingerprint=JSON.stringify([this.references,busy,this.imageOperation,this.editMainMissing]);
-    if(fingerprint!==this.referenceFingerprint){if(this.editInputs?.addHome)this.editInputs.addHome.prepend(this.editInputs.addReferences);this.referenceFingerprint=fingerprint;this.$("reference-list").innerHTML=this.references.map((r,i)=>`<div class="zc-reference"><img src="${escape(this.api.apiURL('/view?'+new URLSearchParams({filename:r.filename,subfolder:r.subfolder||'',type:'input'})))}" alt="${escape(r.name||'Reference '+(i+1))}"/><span>Image ${i+1}</span><button type="button" data-remove-ref="${i}" aria-label="Remove reference ${i+1}" ${busy?'disabled':''}>${closeIcon()}</button>${i?`<button type="button" class="zc-ref-move" data-move-ref="${i}" aria-label="Move reference ${i+1} earlier" ${busy?'disabled':''}>${previousIcon()}</button>`:''}</div>`).join('');}
+    if(fingerprint!==this.referenceFingerprint){if(this.editInputs?.addHome)this.editInputs.addHome.prepend(this.editInputs.addReferences);this.referenceFingerprint=fingerprint;this.$("reference-list").innerHTML=this.references.map((r,i)=>`<div class="zc-reference"><button type="button" class="zc-image-reference-preview" data-preview-image="${i}" title="${escape(r.name||`Image ${i+1}`)}" aria-label="${escape(`Preview ${r.name||`Image ${i+1}`}`)}"><img src="${escape(attachmentFileURL(this.api,r))}" alt=""/><span>Image ${i+1}</span></button><button type="button" data-remove-ref="${i}" aria-label="Remove reference ${i+1}" ${busy?'disabled':''}>${closeIcon()}</button>${i?`<button type="button" class="zc-ref-move" data-move-ref="${i}" aria-label="Move reference ${i+1} earlier" ${busy?'disabled':''}>${previousIcon()}</button>`:''}</div>`).join('');}
     // Keep a visible model name independent of native select rendering and
     // late model discovery. The select remains the keyboard/menu control.
-    if(this.imageModelName){this.imageModelName.textContent=m?m.name+(m.ready?'':' · Setup needed'):this.loading?'Checking models…':'Choose model';this.imageModelName.parentElement.title=this.imageModelName.textContent;}
+    if(this.imageModelName){this.imageModelName.textContent=m?m.name+(m.apiModel?' · API key':'')+(m.ready?'':' · Setup needed'):this.loading?'Checking models…':'Choose model';this.imageModelName.parentElement.title=this.imageModelName.textContent;}
     if(!this.$('model').value&&m&&this.models.length)this.$('model').value=m.id;
     this.imageModelPicker?.sync();
     this.$("model-hint").textContent=m?.hint||"Checking local model files.";
     const sizeStep=m?.sizeStep||16;
     this.$("size").textContent=error || (auto?(m?.provider?"Auto · No size instruction is sent. The website chooses the final size.":this.references.length?`Auto · Uses Image 1 dimensions, aligned to ${sizeStep} px.`:"Auto · 1024 × 1024 when no reference is supplied.") : size.join(" × ")+" px · "+(size[0]*size[1]/1e6).toFixed(2)+" MP"+(m?.provider?" requested · The website determines the final size.":m?.id==='ph3edit'?" · 4–8 MP recommended; larger sizes need more memory.":size[0]*size[1]>1048576?" · Above the tested 1 MP size; needs more memory.":` · Multiples of ${sizeStep}`));
+    if(resolutionPlan?.delivery==='custom')this.$('size').textContent='Output '+resolutionPlan.output.width+' × '+resolutionPlan.output.height+' px. Studio fits the generated image to these dimensions.';
+    else if(m?.apiModel&&!error)this.$('size').textContent=auto&&!c.references.length?'Auto · OpenAI chooses the output size.':'OpenAI API · Output '+resolutionPlan.output.width+' × '+resolutionPlan.output.height+' px.';
     if(!error&&auto&&c.edit_area?.enabled)this.$('size').textContent='Auto · Processes the selected crop at 1 MP or its larger native size. Final image keeps the source dimensions.';
     for(const id of ["width","height"])this.$(id).setAttribute("aria-invalid",String(!!error));
     const rasterOptions=modelRasterOptions(m);
@@ -624,10 +709,10 @@ export class CreativeWorkspace {
     this.$('image-megapixels').max=String(maxMegapixels);
     this.$('image-megapixels').disabled=busy;this.$('image-mp-label').textContent=size?`${(size[0]*size[1]/1e6).toFixed(2)} MP`:'';
     if(this.$('image-megapixels')!==document.activeElement&&size)this.$('image-megapixels').value=Math.min(maxMegapixels,size[0]*size[1]/1e6);
-    if(this.$("quick-settings")){const boundEdit=resolutionPlan?.original&&this.imageOperation==='edit';this.$("quick-settings").textContent=boundEdit?(resolutionPlan.delivery==='original'?(auto?"Auto":size.join(" \u00d7 "))+" \u2192 Original":auto?"Auto":`${resolutionPlan.output.width} \u00d7 ${resolutionPlan.output.height}`):auto?"Auto":size?size.join(" \u00d7 "):"Set size";this.$("quick-settings").title=resolutionPlan?`${m?.provider?"Requested":"Processing"}: ${size.join(" \u00d7 ")} / Output: ${resolutionPlan.output.width} \u00d7 ${resolutionPlan.output.height}`:"Choose a valid resolution";}
+    if(this.$("quick-settings")){const boundEdit=resolutionPlan?.original&&this.imageOperation==='edit';this.$("quick-settings").textContent=boundEdit?(resolutionPlan.delivery==='original'?(auto?"Auto":size.join(" \u00d7 "))+" \u2192 Original":auto?"Auto":`${resolutionPlan.output.width} \u00d7 ${resolutionPlan.output.height}`):auto?"Auto":size?size.join(" \u00d7 "):"Set size";this.$("quick-settings").title=resolutionPlan?`${m?.provider&&!m.apiModel?"Requested":"Processing"}: ${size.join(" \u00d7 ")} / Output: ${resolutionPlan.output.width} \u00d7 ${resolutionPlan.output.height}`:"Choose a valid resolution";}
     if(resolutionPlan?.sourceEdit&&!auto)this.$("size").textContent=`Process at ${size.join(" \u00d7 ")} / Output ${resolutionPlan.output.width} \u00d7 ${resolutionPlan.output.height}${resolutionPlan.delivery==='original'?" (original resolution)":" (processing resolution)"}.`;
     if(this.$("history-menu")){const item=this.$("history-menu").querySelector('[value="clear-history"]');item?.toggleAttribute("disabled",!this.items.length);}
-    this.$("recipe-label").textContent=m?`${m.name} · ${m.provider?'Browser account':m.steps+' steps'}`:"Local image generation";
+    this.$("recipe-label").textContent=m?`${m.name} · ${m.apiModel?'OpenAI API key':m.provider?'Browser account':m.steps+' steps'}`:"Local image generation";
     for(const b of this.root.querySelectorAll("[data-shape]")){b.setAttribute("aria-pressed",String(auto?b.dataset.shape==='auto':b.dataset.shape!=='auto'&&!!size&&IMAGE_SIZES[b.dataset.shape].every((v,i)=>v===size[i])));b.disabled=busy;}
     const displayed=this.items[this.selectedImage||0];
     this.imageComparison?.update(this.plate?.draftPreview(displayed)||displayed,this.references);
@@ -636,6 +721,7 @@ export class CreativeWorkspace {
     this.studio.aeBridge?.modeChanged();
   }
   activateImageResult(index=0){
+    this.imageAttachmentPreview?.close();
     if(!this.items[index]?.file?.filename)return;if(this.items[index].image_layer_error){this.message(this.items[index].image_layer_error+' The generated pixels are retained; your last verified composite is unchanged.');return;}
     this.selectedImage=index;this.autoCanvasSuppressed=false;this.imageLayers?.selectInput(this.items[index]);
     if(this.imageArea)this.imageArea.editing=false;
@@ -710,6 +796,7 @@ export class CreativeWorkspace {
   }
   elapsed(){
     const elapsed=Math.max(0,Math.round((Date.now()-this.job.started)/1000)),config=this.job.config;
+    if(isStudioOpenAI(config.model))return 'OpenAI API · '+elapsed+'s elapsed';
     if(IMAGE_MODELS.find(model=>model.id===config.model)?.provider)return `Website generation · ${elapsed}s elapsed`;
     const samples=this.items.filter(item=>item.model===config.model&&item.width===config.width&&item.height===config.height&&Number.isFinite(item.seconds)).slice(0,3);
     if(!samples.length)return `Timing this render · ${elapsed}s elapsed`;
@@ -719,7 +806,7 @@ export class CreativeWorkspace {
     return `Taking longer than recent renders · ${Math.abs(remaining)}s over estimate · ${elapsed}s elapsed`;
   }
   async generate(){
-    if(['width','height'].some(k=>this.$(k).commitDimension?.()===false)){this.message('Enter a whole number for width and height.');return;}
+    if(['width','height'].some(k=>this.$(k).commitDimension?.({onlyEdited:true})===false)){this.message('Enter a whole number for width and height.');return;}
     if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;
     this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message("");this.render();
     try{
@@ -731,6 +818,10 @@ export class CreativeWorkspace {
         Object.assign(ref,await referenceDimensions(await response.blob()));Object.assign(this.references[0],ref);
       }
       if(!model?.ready)throw Error('Set up this model first, then refresh models.');
+      if(model.apiModel){
+        await this.outputSettings.openAI.refresh();
+        if(!this.outputSettings.openAI.enabled)throw Error('Enable the OpenAI API key models in Studio Settings first.');
+      }
       if(!this.browserConnection.connected(model))throw Error('Sign in to your browser account beside the prompt first.');
       c.edit_area=await this.imageArea?.prepare()||null;
       if(this.submitAttempt!==attempt)throw Error('The image edit changed. Please try again.');
@@ -760,7 +851,7 @@ export class CreativeWorkspace {
   }
   async cancel(){await cancelOwnedJob(this);}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
-  close(){this.switchX?.close();this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
+  close(){this.switchX?.close();closeAttachmentPreview(this.root);this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.outputSettings?.openAI.dispose();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.passes?.close();this.interpolation?.dispose();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
   async graph(){
     await openStudioGraph(this.studio,await this.imageGraph(this.config()),'Image · Current settings','image');
   }

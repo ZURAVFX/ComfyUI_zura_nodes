@@ -1,3 +1,4 @@
+import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {workspaceStorage} from './studio_storage.js';
 import {ClipTrimmer} from './studio_trim.js';
@@ -12,13 +13,13 @@ const KEY='zura-alpha-workspace-v1';
 const initial=()=>({processingScale:.5,startFrame:0,frameCount:49,view:'source',seed:42});
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const rate=fps=>String(Number(Number(fps||0).toFixed(3)));
-const savedState=storage=>{try{return JSON.parse(storage.getItem(KEY))||{};}catch{return {};}};
+const savedState=(storage,key)=>{try{return JSON.parse(storage.getItem(key))||{};}catch{return {};}};
 
 /** Automatic video matting, with source footage kept visible throughout a run. */
 export class AlphaWorkspace {
-  constructor(owner){this.storage=workspaceStorage(owner);
+  constructor(owner,{key=KEY,title='Extract alpha',kind='alpha'}={}){this.storage=workspaceStorage(owner);this.storageKey=key;this.title=title;this.kind=kind;
     this.owner=owner;this.api=owner.api;this.root=owner.root;this.app=owner.app;this.closed=true;this.disposed=false;
-    const saved=savedState(this.storage);this.state={...initial(),...saved};
+    const saved=savedState(this.storage,this.storageKey);this.state={...initial(),...saved};
     if(![1,.75,.5,.25].includes(Number(this.state.processingScale)))this.state.processingScale=.5;
     this.source=null;this.sourceInfo=null;this.result=saved.result||null;this.job=saved.job||null;this.pendingSubmission=saved.pendingSubmission||null;
     if(this.job?.cancelPending)this.job.cancelRetryAvailable=true;
@@ -26,7 +27,7 @@ export class AlphaWorkspace {
     const doc=this.root.ownerDocument;
     if(!doc.getElementById('zura-alpha-styles')){const link=doc.createElement('link');link.id='zura-alpha-styles';link.rel='stylesheet';link.href=new URL('./studio_alpha.css',import.meta.url).href;doc.head.append(link);}
     this.page=doc.createElement('section');this.page.className='zalpha-page';this.page.hidden=true;
-    this.page.innerHTML=`<header class="zalpha-heading"><h2>Extract alpha</h2><label class="zc-tool zalpha-view"><span>View</span><select data-view aria-label="Alpha preview"><option value="source">Source</option><option value="matte">Matte</option><option value="preview">Cutout</option></select></label></header>
+    this.page.innerHTML=`<header class="zalpha-heading"><h2></h2><label class="zc-tool zalpha-view"><span>View</span><select data-view aria-label="Alpha preview"><option value="source">Source</option><option value="matte">Matte</option><option value="preview">Cutout</option></select></label></header>
       <div class="zalpha-viewer" aria-label="Alpha video preview"><video data-video controls playsinline preload="metadata" hidden></video><div data-still role="img" aria-label="Selected source frame" hidden></div><div data-empty class="zalpha-empty"><strong>Remove the background from a video</strong><span>Add a clip. Alpha Gen finds the foreground automatically.</span></div></div>
       <section data-progress class="zalpha-progress" role="status" aria-live="polite" hidden><div><strong data-progress-title>Preparing</strong><button type="button" data-cancel>Cancel run</button></div><progress data-bar max="100" aria-label="Alpha generation progress"></progress><span data-progress-detail></span></section>
       <details data-trim class="zalpha-trim" hidden><summary><span>Trim clip</span><span data-selection-range></span></summary><div class="zalpha-trim-panel" aria-label="Trim source clip"><div data-trimmer></div><div class="zalpha-trim-fields"><label>First frame<input type="number" data-start min="0" step="1" aria-label="First source frame"/></label><label>Frames<input type="number" data-count min="1" max="145" step="1" aria-label="Selected frame count"/></label><button type="button" data-full-clip>Use full clip</button></div></div></details>
@@ -36,13 +37,15 @@ export class AlphaWorkspace {
         <p data-status class="zalpha-status" role="status" aria-live="polite"></p>
         <div data-exports class="zalpha-exports" hidden><a data-save-alpha download>Save transparent MOV</a><a data-save-matte download>Save matte</a><a data-save-sequence download hidden>Save matte frames</a><span>Original size and frame rate</span></div>
       </div>`;
-    this.root.append(this.page);this.video=this.$('video');this.still=this.$('still');
+    this.page.querySelector('h2').textContent=this.title;this.root.append(this.page);this.video=this.$('video');this.still=this.$('still');
+    this.$('clear-source').remove();
+    const {remove}=removableAttachment(this.$('source'),'Remove source video',()=>this.reset());
+    remove.dataset.clearSource='';
     installResultExportStyles(this.page.ownerDocument);this.$('exports').classList.add('zc-result-exports');
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.checkModels());this.modelDownloads.mountQuick(this.page.querySelector('.zalpha-composer'));this.modelDownloads.renderQuick();
     this.trimmer=new ClipTrimmer(this.$('trimmer'),{onCommit:range=>this.setTrim(range),onSeek:seconds=>this.seek(seconds)});
-    this.$('source').onclick=()=>this.$('source-file').click();
+    this.$('source').onclick=()=>{if(this.source)this.showView('source');else this.$('source-file').click();};
     this.$('source-file').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file)void this.uploadSource(file);};
-    this.$('clear-source').onclick=()=>this.reset();
     this.$('scale').value=String(this.state.processingScale);this.$('scale').onchange=()=>{if(this.busy())return;this.state.processingScale=Number(this.$('scale').value);this.message('');this.save();this.render();};
     this.$('view').onchange=()=>this.showView(this.$('view').value);
     this.$('start').onchange=this.$('count').onchange=()=>this.setFrameRange();
@@ -51,11 +54,11 @@ export class AlphaWorkspace {
     this.video.addEventListener('loadedmetadata',()=>{if(this.state.view==='source')this.seek(this.state.startFrame/this.fps());});
     this.video.addEventListener('timeupdate',()=>{if(this.state.view==='source')this.trimmer.setPlayhead(this.video.currentTime);});
     this.video.addEventListener('error',()=>{if(!this.source||this.state.view!=='source')return;this.video.hidden=true;const url=this.url('/zura/paintout/frame-preview?'+new URLSearchParams({file:this.source.path,frame:this.state.startFrame,space:this.source.resolved_colour||'rec709_oetf',size:1280}));this.still.style.backgroundImage=`url(${JSON.stringify(url)})`;this.still.hidden=false;});
-    this.disposeExecuting=installOwnedExecuting(this.api,event=>{if(event.detail?.prompt_id!==this.job?.id||this.job.cancelPending)return;this.job.currentNode=event.detail.node;this.setProgress({title:this.job.stages?.[event.detail.node]||'Processing alpha',detail:this.elapsed()});});
-    this.onProgress=event=>{const p=event.detail;if(!this.job||p?.prompt_id!==this.job.id||this.job.cancelPending)return;this.job.currentNode=p.node;this.setProgress({title:`${this.job.stages?.[p.node]||'Generating alpha'}${p.max>0?` · Step ${p.value} of ${p.max}`:''}`,detail:this.elapsed(),value:p.max>0?p.value/p.max*100:null});};
+    this.disposeExecuting=installOwnedExecuting(this.api,event=>{if(event.detail?.prompt_id!==this.job?.id||this.job.cancelPending)return;this.job.currentNode=event.detail.node;this.setProgress({title:this.job.stages?.[event.detail.node]||this.runLabel(),detail:this.elapsed()});});
+    this.onProgress=event=>{const p=event.detail;if(!this.job||p?.prompt_id!==this.job.id||this.job.cancelPending)return;this.job.currentNode=p.node;this.setProgress({title:`${this.job.stages?.[p.node]||this.runLabel()}${p.max>0?` · Step ${p.value} of ${p.max}`:''}`,detail:this.elapsed(),value:p.max>0?p.value/p.max*100:null});};
     this.api.addEventListener?.('progress',this.onProgress);this.render();
   }
-  $(name){return this.page.querySelector(`[data-${name}]`);}
+  $(name){return this.page.querySelector(name==='source'?'button[data-source]':`[data-${name}]`);}
   fetch(path,body){return this.owner.fetch(path,body);}
   url(path){return this.api.apiURL(path);}
   fileURL(file){return this.url('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||'output'}));}
@@ -63,7 +66,7 @@ export class AlphaWorkspace {
   busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.picking);}
   elapsed(){return `${durationLabel((Date.now()-(this.job?.started||Date.now()))/1000)} elapsed`;}
   message(text){this.messageText=text||'';this.$('status').textContent=this.messageText;this.$('status').hidden=!this.messageText;}
-  save(){try{const sourceImport=this.source?.processingView?.originalAssetId?{path:this.source.path,processingView:this.source.processingView,studioAssetId:this.source.studioAssetId}:this.source?null:this.state.sourceImport||null;this.state.sourceImport=sourceImport;this.storage.setItem(KEY,JSON.stringify({...this.state,sourcePath:this.source?.path||this.state.sourcePath||'',sourceName:this.source?.name||this.state.sourceName||'',sourceImport,job:this.job,pendingSubmission:this.pendingSubmission,result:this.result}));return true;}catch{return false;}}
+  save(){try{const sourceImport=this.source?.processingView?.originalAssetId?{path:this.source.path,processingView:this.source.processingView,studioAssetId:this.source.studioAssetId}:this.source?null:this.state.sourceImport||null;this.state.sourceImport=sourceImport;this.storage.setItem(this.storageKey,JSON.stringify({...this.state,sourcePath:this.source?.path||this.state.sourcePath||'',sourceName:this.source?.name||this.state.sourceName||'',sourceImport,job:this.job,pendingSubmission:this.pendingSubmission,result:this.result}));return true;}catch{return false;}}
   config(){const view=this.source?.processingView;return {source:this.source?.path||'',sourceWidth:Number(this.source?.width)||0,sourceHeight:Number(this.source?.height)||0,sourceFrames:this.source?.frames,startFrame:this.state.startFrame,frameCount:this.state.frameCount,processingScale:Number(this.state.processingScale),sequenceFps:this.fps(),seed:this.state.seed??42,...(view?.originalAssetId&&this.source?.studioAssetId?{originalSource:{asset_id:view.originalAssetId,proxy_id:this.source.studioAssetId}}:{})};}
   releaseLocalPreview(){if(this.localPreview){URL.revokeObjectURL?.(this.localPreview);this.localPreview=null;}}
   async uploadSource(file){
@@ -75,16 +78,24 @@ export class AlphaWorkspace {
       const asset=await response.json();if(!response.ok)throw Error(asset.error||'Could not upload this video.');if(!asset.id)throw Error('The uploaded video could not be identified.');
       if(this.disposed||revision!==this.revision)return;
       const info=await this.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+'/ripple',{});if(this.disposed||revision!==this.revision)return;
-      this.setSource({...info,name:asset.name||file.name||info.name});
+      this.setSource({...info,thumbnail_url:asset.thumbnail_url||info.thumbnail_url,name:asset.name||file.name||info.name});
     }catch(error){if(!this.disposed&&revision===this.revision){this.releaseLocalPreview();this.showView(this.state.view);this.message(error.name==='AbortError'?'Video upload cancelled.':error.message||'Could not open this video.');}}
     finally{if(!this.disposed&&revision===this.revision){this.picking=false;this.uploadController=null;this.clearProgress();this.render();}}
   }
   setSource(info){
     if(this.job||this.pendingSubmission||this.submitting)throw Error('Wait for the current alpha run to finish or cancel it before replacing the source.');
     if(!info?.path||info.kind!=='video'||!Number.isInteger(info.frames)||info.frames<1||![info.width,info.height,info.fps].every(v=>Number.isFinite(Number(v))&&Number(v)>0))throw Error('Choose a video with valid dimensions and frame rate.');
-    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),processingScale:this.state.processingScale,sourcePath:info.path,sourceName:info.name||'',frameCount:Math.min(49,info.frames)};
+    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),...this.sourceOptions(),sourcePath:info.path,sourceName:info.name||'',frameCount:this.initialFrameCount(info.frames)};
     this.result=null;this.picking=false;this.uploadController=null;this.releaseLocalPreview();this.clearProgress();this.message('');this.showView('source');this.save();this.render();
   }
+  initialFrameCount(frames){return Math.min(49,frames);}
+  sourceOptions(){return {processingScale:this.state.processingScale};}
+  runLabel(){return 'Generating alpha';}
+  validation(config){return alphaVideoValidation(config);}
+  buildGraph(config){return buildAlphaVideoGraph(config,this.modelInfo);}
+  parseOutput(entry,config){return alphaVideoOutput(entry,config);}
+  resultView(){return 'preview';}
+  resultMessage(){return 'Alpha ready. Save the transparent MOV or the matte.';}
   setSourceAsset(info){this.setSource(info);}
   async restoreSource(){
     const path=this.state.sourcePath;if(!path||this.source?.path===path||this.restoring)return;
@@ -94,8 +105,8 @@ export class AlphaWorkspace {
     finally{this.restoring=false;}
   }
   showView(view='source'){
-    if(!['source','matte','preview'].includes(view))view='source';if(view!=='source'&&!this.result?.[view])view='source';
-    this.state.view=view;this.$('view').value=view;const path=view==='source'?(this.source?.media_url||this.source?.thumbnail_url):this.fileURL(playbackFile(this.result[view]));
+    if(view!=='source'&&(!this.result?.[view]||![...this.$('view').options].some(option=>option.value===view)))view='source';
+    this.state.view=view;this.$('view').value=view;const path=view==='source'?(this.source?.playback_url||this.source?.media_url):this.fileURL(playbackFile(this.result[view]));
     this.video.pause();this.still.hidden=true;
     if(path){const url=view==='source'?this.url(path):path;if(this.video.getAttribute('src')!==url){this.video.src=url;this.video.load();}this.video.hidden=false;this.$('empty').hidden=true;}else{this.video.removeAttribute('src');this.video.hidden=true;this.$('empty').hidden=false;}
     this.save();this.renderExports();
@@ -110,11 +121,11 @@ export class AlphaWorkspace {
     catch(error){if(!this.disposed&&revision===this.modelRevision){this.availability=null;this.message('Could not check Alpha Gen models. Check the ComfyUI connection and try again.');this.render();}return null;}
   }
   async generate(){
-    if(this.busy())return;const config=this.config(),error=alphaVideoValidation(config);if(error){this.message(error);return;}
-    this.submitting=true;this.$('trim').open=false;this.message('');this.setProgress({title:'Checking models',detail:'Preparing Alpha Gen'});this.render();
-    try{const availability=await this.checkModels();if(this.disposed)return;if(!availability?.ready){this.$('model-downloads').hidden=false;this.$('model-downloads').open=true;void this.modelDownloads.load();throw Error('Install the models needed for Alpha Gen, then try again.');}
-      const graph=buildAlphaVideoGraph(config,this.modelInfo);await submitOwnedGraph(this,graph,config,'auto',{zura_alpha:true});
-    }catch(error){if(!this.disposed)this.message(error.message||'Could not start Alpha Gen.');}
+    if(this.busy())return;const config=this.config(),error=this.validation(config);if(error){this.message(error);return;}
+    this.submitting=true;this.$('trim').open=false;this.message('');this.setProgress({title:'Checking models',detail:this.title});this.render();
+    try{const availability=await this.checkModels();if(this.disposed)return;if(!availability?.ready){this.$('model-downloads').hidden=false;this.$('model-downloads').open=true;void this.modelDownloads.load();throw Error('Set up the models or nodes for your selection, then try again.');}
+      const graph=this.buildGraph(config);await submitOwnedGraph(this,graph,config,'auto',{['zura_'+this.kind]:true});
+    }catch(error){if(!this.disposed)this.message(error.message||'Could not start the run.');}
     finally{this.submitting=false;if(!this.job&&!this.pendingSubmission)this.clearProgress();this.render();}
   }
   startPolling(){if(this.disposed||this.timer)return;this.timer=setInterval(()=>void this.poll(),1500);void this.poll();}
@@ -126,10 +137,10 @@ export class AlphaWorkspace {
     try{
       const history=await this.fetch('/history/'+encodeURIComponent(job.id));if(this.disposed||this.job!==job)return;const entry=history?.[job.id];
       if(entry?.status?.completed||entry?.status?.status_str==='error'){
-        const failure=entry.status.messages?.find(m=>m[0]==='execution_error')?.[1],cancelled=entry.status.messages?.some(m=>m[0]==='execution_interrupted'),result=!failure&&!cancelled&&entry.status.status_str==='success'?alphaVideoOutput(entry,job.config):null;
+        const failure=entry.status.messages?.find(m=>m[0]==='execution_error')?.[1],cancelled=entry.status.messages?.some(m=>m[0]==='execution_interrupted'),result=!cancelled&&(this.kind==='passes'||!failure&&entry.status.status_str==='success')?this.parseOutput(entry,job.config):null;
         this.job=null;this.stopPolling();this.clearProgress();
-        if(result){this.result=result;this.showView('preview');this.message('Alpha ready. Save the transparent MOV or the matte.');}
-        else this.message(failure?.exception_message||(cancelled||job.cancelPending?'Run cancelled. Earlier results remain saved.':'The run finished without all alpha exports. Check the ComfyUI output folder.'));
+        if(result){this.result=result;this.showView(this.resultView());this.message(this.resultMessage());}
+        else this.message(failure?.exception_message||(cancelled||job.cancelPending?'Run cancelled. Earlier results remain saved.':'The run finished without the requested exports. Check the ComfyUI output folder.'));
         this.save();this.render();return;
       }
       const queue=await this.fetch('/queue');if(this.disposed||this.job!==job)return;const running=queue.queue_running?.some(item=>item[1]===job.id),position=queue.queue_pending?.findIndex(item=>item[1]===job.id)??-1;
@@ -138,7 +149,7 @@ export class AlphaWorkspace {
       if(job.cancelPending)this.setProgress({title:'Cancelling…',detail:'Waiting for ComfyUI to stop this run.'});
       else if(!running)this.setProgress({title:'Queued',detail:`Queue position ${position+1} · Waiting for ComfyUI`});
       else this.$('progress-detail').textContent=this.elapsed();
-    }catch{if(!this.disposed&&this.job===job)this.message('Connection interrupted. Reconnecting to your saved alpha run…');}
+    }catch{if(!this.disposed&&this.job===job)this.message('Connection interrupted. Reconnecting to your saved run…');}
     finally{this.polling=false;}
   }
   async cancel(){
@@ -146,7 +157,7 @@ export class AlphaWorkspace {
     if(this.pendingSubmission&&!this.job){this.pendingSubmission.cancelRequested=true;this.save();await this.poll();return;}
     await cancelOwnedJob(this);
   }
-  setProgress({title='Generating alpha',detail='',value=null}={}){this.$('progress').hidden=false;this.$('progress-title').textContent=title;this.$('progress-detail').textContent=detail;if(Number.isFinite(value))this.$('bar').value=clamp(value,0,100);else this.$('bar').removeAttribute('value');}
+  setProgress({title=this.runLabel(),detail='',value=null}={}){this.$('progress').hidden=false;this.$('progress-title').textContent=title;this.$('progress-detail').textContent=detail;if(Number.isFinite(value))this.$('bar').value=clamp(value,0,100);else this.$('bar').removeAttribute('value');}
   clearProgress(){this.$('progress').hidden=true;this.$('bar').removeAttribute('value');}
   renderExports(){
     const result=this.result;this.$('exports').hidden=!result?.alpha;
@@ -154,15 +165,21 @@ export class AlphaWorkspace {
     this.$('save-matte').textContent=/\.mov$/i.test(result?.matte?.filename||'')?'Save matte MOV':'Save matte';
   }
   render(){
-    const has=!!this.source,busy=this.busy(),error=has?alphaVideoValidation(this.config()):'';
-    this.$('source').textContent=has?'Replace video':'Add video';this.$('source').disabled=busy;this.$('clear-source').hidden=!has;this.$('clear-source').disabled=!!(this.job||this.pendingSubmission||this.submitting);
+    const has=!!this.source,busy=this.busy(),error=has?this.validation(this.config()):'';
+    const sourceButton=this.$('source');
+    if(!sourceButton.querySelector('span')){sourceButton.textContent='';sourceButton.append(this.page.ownerDocument.createElement('span'));}
+    sourceButton.querySelector('span').textContent=has?'Source video':'Add video';
+    sourceButton.classList.toggle('has-media',has);sourceButton.title=this.source?.name||'Add video';
+    setAttachmentVideoThumbnail(sourceButton,this.source?.thumbnail_url&&this.url(this.source.thumbnail_url),this.source?.media_url&&this.url(this.source.playback_url||this.source.media_url));
+    sourceButton.disabled=!has&&busy;this.$('clear-source').hidden=!has;this.$('clear-source').disabled=!!(this.job||this.pendingSubmission||this.submitting);
     this.$('source-meta').textContent=has?`${this.source.name||this.state.sourceName||this.source.path.split(/[\\/]/).pop()} · ${this.source.width} × ${this.source.height} · ${rate(this.fps())} fps`:'';
     this.$('scale').disabled=busy;this.$('scale').value=String(this.state.processingScale);this.$('trim').hidden=!has;
     this.$('start').value=String(this.state.startFrame);this.$('count').value=String(this.state.frameCount);this.$('start').max=String(Math.max(0,(this.source?.frames||1)-1));this.$('count').max=String(Math.min(145,this.source?.frames||145));
     for(const key of ['start','count','full-clip'])this.$(key).disabled=busy||!has;
     this.$('full-clip').hidden=!has||this.source.frames>145;this.$('selection-range').textContent=has?`${this.state.frameCount} frames · ${(this.state.frameCount/this.fps()).toFixed(2)}s · 145 frames max`:'';
-    this.$('generate').disabled=busy||!has||!!error;this.$('generate').textContent=busy?'Generating…':'Generate alpha';this.$('cancel').disabled=!this.picking&&!this.pendingSubmission&&!this.job||!!(this.job?.cancelPending&&!this.job.cancelRetryAvailable);this.$('cancel').textContent=this.job?.cancelRetryAvailable?'Retry cancellation':'Cancel run';
+    this.$('generate').disabled=busy||!has||!!error;this.$('generate').textContent=busy?'Generating…':this.actionLabel();this.$('cancel').disabled=!this.picking&&!this.pendingSubmission&&!this.job||!!(this.job?.cancelPending&&!this.job.cancelRetryAvailable);this.$('cancel').textContent=this.job?.cancelRetryAvailable?'Retry cancellation':'Cancel run';
     for(const option of this.$('view').querySelectorAll('option'))option.disabled=option.value!=='source'&&!this.result?.[option.value];
+    this.$('view').closest('label').hidden=!this.result;
     this.$('view').value=this.state.view;this.$('view').disabled=!has&&!this.result;
     if(has){const size=alphaProcessingSize(this.source.width,this.source.height,this.state.processingScale);this.$('size').textContent=`${size.width} × ${size.height} processing · ${this.source.width} × ${this.source.height} output`;this.trimmer.update({url:this.url(this.source.media_url||''),duration:this.source.frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:this.state.startFrame/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});}else{this.$('size').textContent='';this.trimmer.update(null,{});}
     if(error&&!this.messageText){this.$('status').textContent=error;this.$('status').hidden=false;}else{this.$('status').textContent=this.messageText||'';this.$('status').hidden=!this.messageText;}
@@ -174,8 +191,9 @@ export class AlphaWorkspace {
     if(this.job||this.pendingSubmission||this.submitting)return false;
     ++this.revision;this.uploadController?.abort();this.uploadController=null;this.picking=false;this.source=this.sourceInfo=null;this.result=null;this.state=initial();this.releaseLocalPreview();this.$('trim').open=false;this.trimmer.close();this.video.pause();this.video.removeAttribute('src');this.video.load();this.video.hidden=true;this.still.hidden=true;this.$('empty').hidden=false;this.clearProgress();this.message('');this.save();this.render();return true;
   }
-  async graph(){await openStudioGraph(this.owner.studio,buildAlphaVideoGraph(this.config(),this.modelInfo),'Extract alpha · Current settings','alpha');}
-  open(){this.closed=false;this.page.hidden=false;this.modelDownloads.resume();void this.restoreSource();void this.checkModels();if(this.job||this.pendingSubmission){this.setProgress({title:this.job?'Reconnecting to alpha run':'Checking your run',detail:'Restoring the saved ComfyUI run…'});this.startPolling();}this.render();}
+  actionLabel(){return 'Generate alpha';}
+  async graph(){await openStudioGraph(this.owner.studio,this.buildGraph(this.config()),this.title+' · Current settings',this.kind);}
+  open(){this.closed=false;this.page.hidden=false;this.modelDownloads.resume();void this.restoreSource();void this.checkModels();if(this.job||this.pendingSubmission){this.setProgress({title:this.job?'Reconnecting to run':'Checking your run',detail:'Restoring the saved ComfyUI run…'});this.startPolling();}this.render();}
   close(){this.closed=true;this.page.hidden=true;this.video.pause();this.trimmer.close();this.modelDownloads.close();this.save();}
   dispose(){this.disposed=true;++this.revision;++this.modelRevision;this.uploadController?.abort();this.stopPolling();this.releaseLocalPreview();this.disposeExecuting?.();this.api.removeEventListener?.('progress',this.onProgress);this.close();this.modelDownloads.dispose();this.page.remove();}
 }

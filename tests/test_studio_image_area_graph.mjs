@@ -53,8 +53,8 @@ for(const model of IMAGE_MODELS.filter(item=>item.edit)){
     assert.ok(graph.zura_area_target.inputs.megapixels>0);
     for(const [id,entry] of Object.entries(graph))for(const value of Object.values(entry.inputs)){
       if(Array.isArray(value)&&value.length===2&&typeof value[0]==='string')assert.ok(graph[value[0]],`${model.id}: ${id} references missing ${value[0]}`);
-      if(['width','custom_width'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',0],`${model.id}: ${id} width follows crop`);
-      if(['height','custom_height'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',1],`${model.id}: ${id} height follows crop`);
+      if(['width','custom_width','output_width'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',0],`${model.id}: ${id} width follows crop`);
+      if(['height','custom_height','output_height'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',1],`${model.id}: ${id} height follows crop`);
     }
     if(model.type==='flux3'){
       assert.deepEqual(graph.source_size.inputs.image,['zura_area_working',0],'Upsampler and sampling share the actual painted source crop');
@@ -66,7 +66,7 @@ for(const model of IMAGE_MODELS.filter(item=>item.edit)){
     }
     if(model.provider){
       assert.equal(graph.browser_image.inputs.size,'Custom');
-      assert.deepEqual(graph.browser_image.inputs.reference_1,['zura_area_working',0]);
+      assert.deepEqual(graph.browser_image.inputs[model.apiModel?'reference':'reference_1'],['zura_area_working',0]);
       assert.deepEqual(graph.browser_image.inputs.reference_2,['reference_2',0]);
     }
     const auto=buildImageGraph({...config,shape:'auto',edit_area:selected,smart_crop_schema:schema});

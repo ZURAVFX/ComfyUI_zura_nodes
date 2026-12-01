@@ -1,6 +1,7 @@
 // Studio's configurable 4K canvas budget, not a model training limit.
 // Native model nodes accept larger sizes; high-resolution renders need more memory.
 import {SOURCE_MODEL_LIMITS,sourceModelRaster} from './source_model_resolution.js';
+import {isStudioOpenAI,OPENAI_RASTER,studioOpenAIRaster} from './studio_openai.js';
 
 export const VIDEO_CANVAS_LIMITS=Object.freeze({minDimension:256,maxDimension:4096,maxPixels:8_388_608});
 export const megapixelMaximum=cap=>Math.floor(cap.maxPixels/1e6/.05)*.05;
@@ -40,18 +41,20 @@ export function selectNumberOnFocus(input) {
 }
 export function editableDimension(input, commit, limits=()=>({step:32,min:256,max:1536})) {
   input.type='text';input.inputMode='numeric';input.setAttribute('inputmode','numeric');input.autocomplete='off';input.spellcheck=false;
-  let previous=input.value;
+  let previous=input.value,edited=false;
   selectNumberOnFocus(input);input.addEventListener('focus',()=>{previous=input.value;});
-  input.addEventListener('input',e=>{e.stopImmediatePropagation();input.removeAttribute('aria-invalid');},true);
-  const finish=()=>{
+  input.addEventListener('input',e=>{e.stopImmediatePropagation();edited=true;input.removeAttribute('aria-invalid');},true);
+  const finish=({onlyEdited=false}={})=>{
+    if(onlyEdited&&!edited)return true;
     const raw=input.value.trim(),cap=limits(),n=Number(raw);
     if(!/^\d+$/.test(raw)||!Number.isSafeInteger(n)){input.setAttribute('aria-invalid','true');return false;}
     input.value=String(Math.max(cap.min,Math.min(cap.max,Math.round(n/cap.step)*cap.step)));
-    previous=input.value;input.removeAttribute('aria-invalid');commit();return true;
+    const changed=input.value!==previous;
+    previous=input.value;edited=false;input.removeAttribute('aria-invalid');if(changed)commit();return true;
   };
   input.addEventListener('change',e=>{e.stopImmediatePropagation();finish();},true);
   input.addEventListener('blur',()=>{if(input.value!==previous)finish();});
-  input.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();finish();}if(e.key==='Escape'){e.preventDefault();input.value=previous;input.removeAttribute('aria-invalid');}});
+  input.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();finish();}if(e.key==='Escape'){e.preventDefault();input.value=previous;edited=false;input.removeAttribute('aria-invalid');}});
   input.commitDimension=finish;
 }
 
@@ -70,7 +73,38 @@ export function sourceResolution(width,height,cap){
   return sourceModelRaster({width,height},{quantum:cap.step,minDimension:cap.min,
     maxDimension:cap.max,maxPixels:cap.maxPixels,label:'Selected video model'});
 }
-export function resolutionMarkup(prefix){return `<div class="zc-resolution-header"><strong>Resolution</strong><output id="${prefix}-dimensions" class="zc-resolution-dimensions" aria-live="polite"></output></div><label class="zc-resolution-field"><span>Size</span><select id="${prefix}-shape">${RESOLUTION_SHAPES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select></label><label class="zc-resolution-field zc-resolution-mp" id="${prefix}-mp-setting"><span class="zc-resolution-field-heading"><span>Megapixels</span><output id="${prefix}-mp-label" class="zc-resolution-readout"></output></span><input id="${prefix}-mp" type="range" min="0.25" max="8.35" step="0.05" value="1"/></label><div class="zf-dimensions" id="${prefix}-custom"><label>Width (px)<input id="${prefix}-width" value="1280"/></label><label>Height (px)<input id="${prefix}-height" value="720"/></label></div><p class="zc-resolution-hint" id="${prefix}-hint"></p>`;}
+export function resolutionMarkup(prefix,shapes=RESOLUTION_SHAPES,title='Resolution'){return `<div class="zc-resolution-header"><strong>${title}</strong><output id="${prefix}-dimensions" class="zc-resolution-dimensions" aria-live="polite"></output></div><label class="zc-resolution-field"><span>Size</span><select id="${prefix}-shape">${shapes.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select></label><label class="zc-resolution-field zc-resolution-mp" id="${prefix}-mp-setting"><span class="zc-resolution-field-heading"><span>Megapixels</span><output id="${prefix}-mp-label" class="zc-resolution-readout"></output></span><input id="${prefix}-mp" type="range" min="0.25" max="8.35" step="0.05" value="1"/></label><div class="zf-dimensions" id="${prefix}-custom"><label>Width (px)<input id="${prefix}-width" value="1280"/></label><label>Height (px)<input id="${prefix}-height" value="720"/></label></div><p class="zc-resolution-hint" id="${prefix}-hint"></p>`;}
+
+export class ResolutionPicker {
+  constructor(details,{prefix,cap,change,shapes=RESOLUTION_SHAPES,title='Output resolution',minMegapixels=.25}){
+    this.summary=details.querySelector('summary');
+    const panel=details.querySelector('.zc-tool-panel');
+    panel.innerHTML=resolutionMarkup(prefix,shapes,title);
+    this.$=id=>panel.querySelector('#'+prefix+'-'+id);
+    this.$('shape').onchange=()=>change({shape:this.$('shape').value});
+    const slider=this.$('mp');
+    slider.min=String(minMegapixels);
+    slider.max=String(megapixelMaximum(cap));
+    slider.oninput=()=>{this.$('mp-label').textContent=Number(slider.value).toFixed(2)+' MP';};
+    slider.onchange=()=>change({megapixels:Number(slider.value)});
+    for(const id of ['width','height'])editableDimension(this.$(id),()=>change({width:Number(this.$('width').value),height:Number(this.$('height').value)}),()=>cap);
+  }
+  sync(choice,size,{busy=false,hint='',locked=false}={}){
+    const label=size?`${size.width} × ${size.height}`:'Resolution';
+    this.summary.textContent=label;
+    this.$('dimensions').textContent=size?label+' px':'';
+    this.$('shape').value=choice.shape;
+    this.$('mp').value=choice.megapixels;
+    this.$('mp-label').textContent=(size?size.width*size.height/1e6:choice.megapixels).toFixed(2)+' MP';
+    this.$('mp-setting').hidden=['source_size','custom'].includes(choice.shape);
+    this.$('custom').hidden=choice.shape!=='custom';
+    for(const id of ['width','height']){
+      this.$(id).value=choice.shape==='custom'?choice[id]:size?.[id]||choice[id];
+    }
+    for(const id of ['shape','mp','width','height'])this.$(id).disabled=busy||locked;
+    this.$('hint').textContent=hint;
+  }
+}
 
 /** Uses actual pipeline controls; fixed recipes expose their supported sizes. */
 export class VideoResolutionControl {
@@ -91,12 +125,13 @@ export class VideoResolutionControl {
     const s=this.studio,c=s.config,source=s.source||{},ratio=(source.width||16)/(source.height||9),opening=s.composerStage()!=='video',camera=c.workflow_mode==='camera',relight=c.workflow_mode==='relight';
     const exact=opening||camera||relight;
     const openingLimits=s.modelStatus?.opening_models?.[c.opening_model||'klein9b']?.raster_limits;
-    const openingMax=Math.max(Number(openingLimits?.max_pixels)||0,Number(s.modelStatus?.opening_max_pixels)||0,SOURCE_MODEL_LIMITS.maxPixels);
-    const openingMaxDimension=Number(openingLimits?.max_dimension)||SOURCE_MODEL_LIMITS.maxDimension;
+    const apiImage=isStudioOpenAI(c.opening_model);
+    const openingMax=Number(openingLimits?.max_pixels)||(apiImage?OPENAI_RASTER.maxPixels:SOURCE_MODEL_LIMITS.maxPixels);
+    const openingMaxDimension=Number(openingLimits?.max_dimension)||(apiImage?OPENAI_RASTER.maxDimension:SOURCE_MODEL_LIMITS.maxDimension);
     const openingStep=Number(openingLimits?.size_step)||(['qwen21','ph3'].includes(c.opening_model)?32:16);
     const largeRelight=relight&&!opening&&c.relight_engine==='wan21'&&s.modelStatus?.wan21_relight_max_pixels>=8_388_608;
     const cap=camera?{step:32,min:128,max:1280,maxPixels:1280*1280}:opening?{step:openingStep,min:SOURCE_MODEL_LIMITS.minDimension,max:openingMaxDimension,maxPixels:openingMax}:largeRelight?{step:16,min:256,max:4096,maxPixels:8_388_608}:{step:16,min:256,max:1920,maxPixels:1920*1088};
-    return {s,c,source,ratio,opening,camera,relight,exact,cap,key:camera?'camera':opening?'opening':'relight'};
+    return {s,c,source,ratio,opening,camera,relight,exact,cap,apiImage,key:camera?'camera':opening?'opening':'relight'};
   }
   apply(custom=false){
     const x=this.context(),shape=this.$('shape').value,mp=Number(this.$('mp').value);
@@ -112,7 +147,7 @@ export class VideoResolutionControl {
     if(shape==='source_size'){
       try{
         size=x.opening&&!x.camera
-          ?sourceModelRaster(x.source,{quantum:x.cap.step,minDimension:x.cap.min,maxDimension:x.cap.max,maxPixels:x.cap.maxPixels,label:'Selected starting-image model'})
+          ?startingImageSourceSize(x)
           :sourceResolution(x.source.width,x.source.height,x.cap);
       }catch(error){
         this.$('hint').textContent=error.message;
@@ -138,7 +173,7 @@ export class VideoResolutionControl {
     let sourceSize=null,sourceError='';
     if(x.exact&&requestedShape==='source_size'){
       if(x.opening&&!x.camera){
-        try{sourceSize=sourceModelRaster(x.source,{quantum:x.cap.step,minDimension:x.cap.min,maxDimension:x.cap.max,maxPixels:x.cap.maxPixels,label:'Selected starting-image model'});}
+        try{sourceSize=startingImageSourceSize(x);}
         catch(error){sourceError=error.message;}
       }else{
         try{sourceSize=sourceResolution(x.source.width,x.source.height,x.cap);}
@@ -157,7 +192,8 @@ export class VideoResolutionControl {
     this.$('custom').hidden=this.$('shape').value!=='custom';
     for(const key of ['width','height']){const field=this.$(key);if(field!==this.panel.ownerDocument.activeElement)field.value=size[key];field.disabled=busy;}
     this.$('mp').disabled=busy||(!x.exact&&(x.c.engine==='wan2'||x.c.h3_head_swap));
-    const output=x.relight&&!x.opening&&this.returnSource.checked&&x.source.width?{width:sourceWidth,height:sourceHeight}:size;
+    const returnsOriginal=x.source.width&&(x.opening&&!x.camera||x.relight&&!x.opening&&this.returnSource.checked);
+    const output=returnsOriginal?{width:sourceWidth,height:sourceHeight}:size;
     this.$('dimensions').textContent=`${output.width} × ${output.height} px`;
     const sourceHint=sourceSize?(x.opening
       ?(sourceSize.width===sourceWidth&&sourceSize.height===sourceHeight
@@ -169,4 +205,9 @@ export class VideoResolutionControl {
     this.$('hint').textContent=sourceError?sourceError:x.camera?`Camera still and video use ${size.width} × ${size.height}. Images are fitted without stretching${sourceSize&&(size.width!==sourceWidth||size.height!==sourceHeight)?'; source size adjusted for H3':''}.`:sourceSize?`${sourceHint}${size.width*size.height>1920*1088?' High resolutions need more memory and may be slower.':''}`.trim():x.opening?`Image generation · ${x.cap.step}-pixel grid. Saved frame stays ${sourceWidth} × ${sourceHeight}.${size.width*size.height>2e6?' High resolution needs more memory and may be slower.':''}`:x.exact?`Wan 2.1 · ${size.width} × ${size.height} processing. ${size.width*size.height>1920*1088?'High resolutions need more memory.':''}`.trim():'The slider selects supported native sizes for this workflow.';
     return output;
   }
+}
+
+function startingImageSourceSize({source,cap,apiImage}){
+  if(apiImage)return studioOpenAIRaster(source.width,source.height);
+  return sourceModelRaster(source,{quantum:cap.step,minDimension:cap.min,maxDimension:cap.max,maxPixels:cap.maxPixels,label:'Selected starting-image model'});
 }

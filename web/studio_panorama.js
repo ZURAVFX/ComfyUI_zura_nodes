@@ -1,3 +1,4 @@
+import {AttachmentPreview,attachmentFileURL,removableAttachment,setAttachmentThumbnail,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {workspaceStorage} from './studio_storage.js';
@@ -49,9 +50,19 @@ export class PanoramaCameraWorkspace{
     this.$('prompt').value=this.state.prompt||'';this.$('geometry-mode').value=this.state.geometryMode;this.$('two-stage').checked=!!this.state.config?.two_stage;
     this.$('size').value=['source','landscape','portrait','square','custom'].includes(this.state.size)?this.state.size:this.state.size?'custom':'source';this.$('megapixels').value=this.state.megapixels||1;this.state.sourceSize??=!this.state.size;const legacySize=String(this.state.size||'').split(',').map(Number);if(legacySize.length===2&&legacySize.every(n=>n>0)){this.state.width=legacySize[0];this.state.height=legacySize[1];}this.$('width').value=this.state.width||1920;this.$('height').value=this.state.height||1080;
     this.trimmer=new ClipTrimmer(this.$('timeline'),{onCommit:range=>{this.state.config={...this.config(),...range};this.invalidate();},onSeek:time=>{this.showMedia('source');this.$('result').currentTime=time;}});
-    this.$('source').onclick=()=>this.$('source-file').click();this.$('look').onclick=()=>this.$('look-file').click();
+    this.attachmentPreview=new AttachmentPreview(this.page.querySelector('.zpc-viewer'));
+    for(const key of ['source','look']){
+      const button=this.$(key);button.classList.add('zc-attachment');button.textContent='';button.append(this.page.ownerDocument.createElement('span'));
+    }
+    this.sourceAttachment=removableAttachment(this.$('source'),'Remove source video',()=>this.reset());
+    this.$('source').onclick=()=>{if(this.state.source){this.attachmentPreview.close();this.showMedia('source');}else this.$('source-file').click();};
+    this.$('look').onclick=()=>{
+      const asset=this.state.look;
+      if(asset)this.attachmentPreview.show({kind:'image',url:attachmentFileURL(this.api,asset),name:asset.name||'Look image'},this.$('look'));
+      else this.$('look-file').click();
+    };
     this.$('source-file').onchange=e=>this.upload('source',e.target.files[0]);this.$('look-file').onchange=e=>this.upload('look',e.target.files[0]);
-    this.$('remove-look').onclick=()=>{delete this.state.look;delete this.state.result;this.save();this.render();};
+    this.$('remove-look').onclick=()=>{this.attachmentPreview.close();delete this.state.look;delete this.state.result;this.save();this.render();};
     this.$('create-look').onclick=()=>this.createLook();this.$('edit').onclick=()=>this.editCamera();this.$('original').onclick=()=>this.showMedia('source');this.$('warp').onclick=()=>this.showMedia('warp');
     this.$('cancel').onclick=()=>cancelOwnedJob(this);
     this.$('new').onclick=()=>{if(this.busy())return;this.reset();};
@@ -105,7 +116,12 @@ export class PanoramaCameraWorkspace{
   async upload(slot,file){if(!file||this.busy())return;this.uploading=true;this.render();this.message('Loading '+file.name+'…');try{const form=new FormData();form.append('file',file);const r=await this.api.fetchApi('/zura/studio/upload?kind='+(slot==='source'?'video':'image'),{method:'POST',body:form,timeoutMs:null});const asset=await r.json();if(!r.ok)throw new Error(asset.error||'Upload failed.');if(slot==='source')this.acceptSourceAsset(asset);else{this.state[slot]=asset;delete this.state.result;this.message('');this.save();}}catch(error){this.message(error.message);}finally{this.uploading=false;this.$(slot+'-file').value='';this.render();}}
   render(){
     const busy=this.busy(),s=this.state,stage=!s.geometry?'geometry':!s.warp?'warp':'render';
-    this.$('source').textContent=s.source?.name||'Add source video';this.$('look').textContent=s.look?.name||'Look image · optional';this.$('remove-look').hidden=!s.look;
+    const source=this.$('source'),look=this.$('look');
+    source.querySelector('span').textContent=s.source?'Source video':'Add source video';source.title=s.source?.name||'Add source video';source.classList.toggle('has-media',!!s.source);
+    look.querySelector('span').textContent=s.look?'Look image':'Look image · optional';look.title=s.look?.name||'Add look image';look.classList.toggle('has-media',!!s.look);
+    this.sourceAttachment.remove.hidden=!s.source;this.sourceAttachment.remove.disabled=busy;
+    setAttachmentVideoThumbnail(source,s.source?.thumbnail_url&&this.api.apiURL(s.source.thumbnail_url),s.source&&sourceView(s.source));
+    setAttachmentThumbnail(look,attachmentFileURL(this.api,s.look));this.$('remove-look').hidden=!s.look;
     this.$('title').textContent=stage==='geometry'?'Prepare your camera shot':stage==='warp'?'Adjust and preview the camera':'Render your new angle';
     this.$('steps').textContent=stage==='geometry'?'1 Source → 2 Camera → 3 Preview → 4 Render':stage==='warp'?'Source ready → Camera → Preview → Render':'Source ready → Camera ready → Guide ready → Render';
     this.$('generate').textContent=busy?'Working…':stage==='geometry'?'Prepare geometry':stage==='warp'?(s.cameraReviewed?'Preview camera':'Choose camera angle'):'Render new angle';
@@ -123,7 +139,7 @@ export class PanoramaCameraWorkspace{
   async requestGraph(stage,state=this.state.camera){return this.fetch('/zura/studio/panorama/graph',{source_id:this.state.source?.id,config:this.config(),state,stage,warp:mediaRef(this.state.warp),look_id:this.state.look?.id,prompt:this.$('prompt').value,seed:1052});}
   async generate(){if(this.busy())return;const stage=!this.state.geometry?'geometry':!this.state.warp?'warp':'render';if(stage==='warp'&&!this.state.cameraReviewed){await this.editCamera();return;}this.submitting=true;this.render();this.message('');try{const prepared=await this.requestGraph(stage);this.state.selection=prepared.selection;this.state.camera=prepared.state;await submitOwnedGraph(this,prepared.graph,{stage,selection:prepared.selection,state:prepared.state},'auto',{zura_panorama:true});}catch(error){this.message(error.message);}finally{this.submitting=false;this.render();}}
   async editCamera(){if(this.busy()||!this.state.geometry)return;try{this.editor=await openPanoramaEditor({app:this.app,state:this.state.camera,geometryKey:this.state.selection.key,output:this.state.geometry,source:{url:sourceView(this.state.source),start:this.config().start,duration:this.config().duration,fps:this.state.selection?.fps||this.state.source?.fps||24,stillScene:false},onCancel:()=>{this.editor=null;this.render();},onError:error=>{this.editor=null;this.message(error.message);this.render();},onApply:async state=>{this.editor=null;this.state.camera=state;this.state.cameraReviewed=true;delete this.state.warp;delete this.state.result;delete this.state.opening;delete this.state.look;this.save();this.render();await this.generate();}});this.render();}catch(error){this.editor=null;this.message(error.message);this.render();}}
-  showMedia(kind){const ref=this.state[kind];if(!ref)return;const video=this.$('result');video.pause();video.poster=kind==='source'?(ref.thumbnail_url||''):'';video.src=kind==='source'?sourceView(ref):view(playbackFile(ref));video.hidden=false;this.$('empty').hidden=true;this.$('media-label').hidden=false;this.$('media-label').textContent=kind==='source'?`Source · ${ref.name||'Imported clip'}`:kind==='result'?'Finished take':'Camera guide';this.viewing=kind;}
+  showMedia(kind){this.attachmentPreview?.close();const ref=this.state[kind];if(!ref)return;const video=this.$('result');video.pause();video.poster=kind==='source'?(ref.thumbnail_url||''):'';video.src=kind==='source'?sourceView(ref):view(playbackFile(ref));video.hidden=false;this.$('empty').hidden=true;this.$('media-label').hidden=false;this.$('media-label').textContent=kind==='source'?`Source · ${ref.name||'Imported clip'}`:kind==='result'?'Finished take':'Camera guide';this.viewing=kind;}
   elapsed(){return Math.floor((Date.now()-(this.job?.started||Date.now()))/1000)+'s elapsed';}
   startPolling(){if(!this.timer)this.timer=setInterval(()=>this.poll(),1500);this.poll();}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
@@ -139,15 +155,16 @@ export class PanoramaCameraWorkspace{
     try{
       const refs=[];for(const [index,file]of [this.state.opening,this.state.sourceOpening].filter(Boolean).entries()){const r=await this.api.fetchApi(view(file));if(!r.ok)throw new Error('Camera image could not be read. Rebuild its preview.');refs.push(new File([await r.blob()],index?'Original identity.png':'New camera angle.png',{type:'image/png'}));}
       owner.imageOperation='edit';owner.show('image');if(!owner.models.length)await owner.loadModels();await owner.setImageOperation('edit',{useCanvas:false});
-      const gpt=owner.models.find(m=>m.id==='chatgptedit'&&m.ready);if(gpt)owner.$('model').value=gpt.id;
       owner.references=[];owner.$('prompt').value='Fill the magenta holes in Image 1 naturally. Keep its exact camera angle and framing. Use Image 2 for the same person, clothing and room. Preserve identity and realistic detail. '+this.$('prompt').value;
-      owner.$('width').value=this.config().width;owner.$('height').value=Math.ceil(this.config().height/16)*16;owner.$('shape').value=this.config().width>=this.config().height?'landscape':'portrait';await owner.uploadReferences(refs);if(owner.references.length!==refs.length)throw new Error('Choose an installed image editor, then add the camera references.');owner.save();owner.render();
+      owner.$('width').value=this.config().width;owner.$('height').value=this.config().height;owner.$('shape').value='auto';
+      owner.imageProcessingResolution='auto';owner.imageDeliveryResolution='original';
+      await owner.uploadReferences(refs);if(owner.references.length!==refs.length)throw new Error('Choose an installed image editor, then add the camera references.');owner.save();owner.render();
       let use=owner.root.querySelector('#zpc-use-image');if(!use){use=document.createElement('button');use.id='zpc-use-image';use.type='button';use.className='zc-tool';owner.$('gallery').parentElement.prepend(use);}use.textContent='Use image for camera shot';
       use.onclick=async()=>{const selected=owner.items[owner.selectedImage||0]?.file;if(!selected){owner.message('Generate or select a finished image first.');return;}if(owner.job||owner.pendingSubmission||owner.submitting)return;try{const r=await this.api.fetchApi(view(selected));if(!r.ok)throw new Error('Image could not be read.');const file=new File([await r.blob()],'Camera look.png',{type:'image/png'});owner.show('panorama');await this.upload('look',file);use.remove();}catch(error){owner.message(error.message);}};
-      owner.message('Optional camera look. Choose a local model or browser sign-in, generate, then use the image for your camera shot. The full video warp remains the motion guide.');
+      owner.message('Choose an image model, generate a camera look, then use it for your shot. The full video warp remains the motion guide.');
     }catch(error){this.message(error.message);}
   }
-  reset(){if(this.busy())return false;this.state={geometryMode:'temporal_scene',cameraRecipe:'temporal-scene-ltx25-v1',sourceSize:true,megapixels:1};this.$('prompt').value='';this.$('size').value='source';this.$('megapixels').value=1;this.$('geometry-mode').value='temporal_scene';this.$('two-stage').checked=false;this.save();this.render();this.$('result').pause();this.$('result').removeAttribute('src');this.$('result').poster='';this.$('result').hidden=true;this.$('media-label').hidden=true;this.$('empty').hidden=false;this.message('');return true;}
+  reset(){if(this.busy())return false;this.attachmentPreview.close();this.state={geometryMode:'temporal_scene',cameraRecipe:'temporal-scene-ltx25-v1',sourceSize:true,megapixels:1};this.$('prompt').value='';this.$('size').value='source';this.$('megapixels').value=1;this.$('geometry-mode').value='temporal_scene';this.$('two-stage').checked=false;this.save();this.render();this.$('result').pause();this.$('result').removeAttribute('src');this.$('result').poster='';this.$('result').hidden=true;this.$('media-label').hidden=true;this.$('empty').hidden=false;this.message('');return true;}
   async graph(){const stage=this.state.warp?'render':this.state.geometry?'warp':'geometry',prepared=await this.requestGraph(stage);await openStudioGraph(this.studio,prepared.graph,'Panorama camera · '+stage,'camera');}
   close(){this.modelDownloads?.close();this.editor?.cancel();this.editor=null;this.save();this.stopPolling();this.disposeExecuting?.();this.api.removeEventListener?.('progress',this.progress);}
 }

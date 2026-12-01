@@ -46,8 +46,8 @@ function paintout(Workspace=PaintoutWorkspace){
 }
 function creative(paint=paintout().w){
   const plain=()=>({state:{},config:{engine:'h3',fps:24},assets:{images:[]},references:[],draft:{clips:[]},save(){},render(){},syncForm(){},preview(){},showMedia(){},selectAvailability(){},setSource(info){this.source=info;},setSourceAsset(value){this.source=value;},setOwnAsset(value){this.ownAsset=value;},setImageOperation(){},clearImageResult(){},$(id){this.fields??=new Map();if(!this.fields.has(id))this.fields.set(id,{value:''});return this.fields.get(id);}});
-  const c={...plain(),mode:'paintout',studio:plain(),paintout:paint,watermark:paintout(WatermarkWorkspace).w,ripple:plain(),alpha:plain(),outpaint:plain(),panorama:plain(),frames:plain(),referencesVideo:plain(),director:plain(),show(id){this.mode=id;},openHDR(){this.mode='hdr';},selectRelightEngine(){this.mode='video';this.studio.config.workflow_mode='relight';},videoComposer:{selectWorkflow(id){c.mode='video';c.studio.config.workflow_mode=id;}}};
-  c.studio.hdrTool=plain();c.studio.creative=c;for(const w of [c.paintout,c.watermark,c.ripple,c.alpha,c.outpaint,c.panorama]){w.owner=c;w.studio=c.studio;}return c;
+  const c={...plain(),mode:'paintout',studio:plain(),paintout:paint,watermark:paintout(WatermarkWorkspace).w,ripple:plain(),alpha:plain(),passes:plain(),outpaint:plain(),panorama:plain(),frames:plain(),referencesVideo:plain(),director:plain(),show(id){this.mode=id;},openHDR(){this.mode='hdr';},selectRelightEngine(){this.mode='video';this.studio.config.workflow_mode='relight';},videoComposer:{selectWorkflow(id){c.mode='video';c.studio.config.workflow_mode=id;}}};
+  c.studio.hdrTool=plain();c.studio.creative=c;for(const w of [c.paintout,c.watermark,c.ripple,c.alpha,c.passes,c.outpaint,c.panorama]){w.owner=c;w.studio=c.studio;}return c;
 }
 
 assert.equal(isRawNumericProcessingInput(source),true);

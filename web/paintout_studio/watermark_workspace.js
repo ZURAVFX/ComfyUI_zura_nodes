@@ -156,7 +156,7 @@ export class WatermarkWorkspace{
 
     for(const [id,key] of Object.entries({start:'startFrame',count:'frameCount',fps:'sequenceFps',colour:'sourceColour',processing:'processingSpace',width:'width',height:'height',output:'outputMode',seed:'seed'}))this.$(id).value=this.state[key];
 
-    this.$('source').onclick=this.$('begin').onclick=()=>this.pickSource('footage');this.$('begin-sequence').onclick=()=>this.pickSource('sequence');this.$('sequence').onclick=()=>this.pickSource('sequence');this.$('mask').onclick=()=>this.pickMask();this.$('add-anchor').onclick=()=>this.pickAnchors();
+    this.$('source').onclick=()=>this.state.source?this.preview('source'):this.pickSource('footage');this.$('begin').onclick=()=>this.pickSource('footage');this.$('begin-sequence').onclick=()=>this.pickSource('sequence');this.$('sequence').onclick=()=>this.pickSource('sequence');this.$('mask').onclick=()=>this.state.mask?this.preview('mask'):this.pickMask();this.$('add-anchor').onclick=()=>this.pickAnchors();
 
     this.$('remove-source').onclick=()=>this.resetSource();this.$('remove-mask').onclick=()=>{this.state.mask='';this.maskInfo=null;this.changed();if(this.view==='mask')this.preview('source');};
 

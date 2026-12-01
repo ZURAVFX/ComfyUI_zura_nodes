@@ -1,7 +1,8 @@
 import {VideoResolutionControl} from './studio_resolution.js';
 import {OpeningLoraControl} from './studio_opening_loras.js';
 import {BrowserImageConnection} from './studio_browser_images.js';
-import {removableAttachment,setAttachmentThumbnail} from './studio_composer_patterns.js';
+import {STUDIO_OPENAI_MODELS,isStudioOpenAI,OPENAI_QUALITIES} from './studio_openai.js';
+import {AttachmentPreview,attachmentMediaURL,removableAttachment,setAttachmentThumbnail,setAttachmentVideoThumbnail,waitForAttachmentPlayback} from './studio_composer_patterns.js';
 import {clipLength} from './studio_length.js';
 import {MainLTXDelivery} from './studio_main_ltx_delivery.js';
 const svg=body=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -21,7 +22,7 @@ export const composerIcons={
   takes:svg('<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M7 3h10m-8 9 6 3-6 3z"/>'),
   download:svg('<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>'),
 };
-export const VIDEO_WORKFLOWS=[['swap','Character replacement'],['plate','Add, remove & replace'],['viewport','Viewport to final'],['camera','Change camera angle'],['relight','Relight'],['switch_x','Zura SwitchX'],['watermark','Watermark removal'],['alpha','Extract alpha'],['upscale','Upscale video'],['extend_length','Extend length'],['outpaint','Frame extension · preview'],['hdr','Convert to HDR'],['paint_vfx','Paint VFX'],['director','Director'],['frames','First & last frame'],['references','Reference to video']];
+export const VIDEO_WORKFLOWS=[['swap','Character replacement'],['plate','Add, remove & replace'],['viewport','Viewport to final'],['camera','Change camera angle'],['relight','Relight'],['switch_x','Zura SwitchX'],['watermark','Watermark removal'],['alpha','Extract alpha'],['passes','Extract passes'],['interpolation','Frame interpolation'],['upscale','Upscale video'],['extend_length','Extend length'],['outpaint','Frame extension · preview'],['hdr','Convert to HDR'],['paint_vfx','Paint VFX'],['director','Director'],['frames','First & last frame'],['references','Reference to video']];
 
 // Navigation describes the artist's task; model choices stay with generation controls.
 const MODE_DETAILS={
@@ -33,6 +34,8 @@ const MODE_DETAILS={
  relight:['Edit footage','<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>','Change the lighting using an edited frame'],
  paintout:['Edit footage','<path d="m4 15 9-11 7 6-9 11H7zM9 9l7 6M4 21h17"/>','Remove objects with masks and clean frames'],
  watermark:['Finish footage','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 15h12M8 12l8-5m-7 0 7 5"/>','Remove subtitles, logos or other overlays'],
+ interpolation:['Finish footage','<path d="M3 6h18M3 12h18M3 18h18M8 4v4m4 2v4m4 2v4"/>','Generate in-between frames or slow motion'],
+ passes:['Finish footage','<path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>','Save depth, normals and roto for compositing'],
  alpha:['Finish footage','<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>','Generate transparency for compositing'],
  extend_length:['Finish footage','<rect x="3" y="5" width="12" height="14" rx="2"/><path d="M16 12h5m-2.5-2.5L21 12l-2.5 2.5"/>','Continue a clip beyond the last frame'],
  upscale:['Finish footage','<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17 17 7m-5 0h5v5"/>','Double the resolution of a clip'],
@@ -50,6 +53,7 @@ const modeMenu=()=>`<div class="zc-mode-search"><label>${svg('<circle cx="10" cy
 export class VideoComposer {
   constructor(studio,workspace){
     this.studio=studio;this.workspace=workspace;this.root=studio.container;
+    this.attachmentPreview=new AttachmentPreview(studio.$('canvas'));
     const composer=this.root.querySelector('.gs-composer');composer.classList.add('zc-prompt-card');
     const task=document.createElement('details');task.className='zc-task-control zc-tool-popup';
     task.classList.add('zc-mode-switcher');
@@ -64,10 +68,10 @@ export class VideoComposer {
     task.addEventListener('click',e=>{if(task.querySelector('select').disabled){e.preventDefault();return;}const option=e.target.closest('[data-workflow]');if(!option||option.disabled)return;task.open=false;this.selectWorkflow(option.dataset.workflow);task.querySelector('summary').focus({preventScroll:true});});
     task.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','Home','End','Escape'].includes(e.key)||e.target.matches('input')&&!['ArrowDown','ArrowUp','Escape'].includes(e.key))return;if(e.key==='Escape'){task.open=false;task.querySelector('summary').focus({preventScroll:true});e.preventDefault();return;}e.preventDefault();task.open=true;const items=[...task.querySelectorAll('[data-workflow]')].filter(b=>!b.disabled&&!b.hidden),index=items.indexOf(this.root.ownerDocument.activeElement);const next=e.key==='Home'?0:e.key==='End'?items.length-1:index<0?(e.key==='ArrowUp'?items.length-1:0):(index+(e.key==='ArrowUp'?-1:1)+items.length)%items.length;items[next]?.focus({preventScroll:true});});
     const attachments=document.createElement('div');attachments.className='zc-composer-attachments';
-    attachments.innerHTML=`<button type="button" id="zc-attach-source" class="zc-attachment">${composerIcons.video}<span>Source video</span></button><button type="button" id="zc-attach-refs" class="zc-attachment">${composerIcons.image}<span>References</span></button><button type="button" id="zc-attach-frame" class="zc-attachment">${composerIcons.image}<span>Finished frame</span></button>`;
-    for(const [id,type,label] of [['source','source','source video'],['refs','character','references'],['frame','ready','finished frame']]){
+    attachments.innerHTML=`<button type="button" id="zc-attach-source" class="zc-attachment">${composerIcons.video}<span>Source video</span></button><button type="button" id="zc-attach-footage" class="zc-attachment" aria-label="Add original footage">${composerIcons.video}<span>Original footage</span></button><button type="button" id="zc-attach-refs" class="zc-attachment">${composerIcons.image}<span>References</span></button><button type="button" id="zc-attach-frame" class="zc-attachment">${composerIcons.image}<span>Finished frame</span></button>`;
+    for(const [id,type,label] of [['source','source','source video'],['footage','viewport-footage','original footage'],['refs','character','references'],['frame','ready','finished frame']]){
       const input=attachments.querySelector('#zc-attach-'+id);
-      const {remove}=removableAttachment(input,'Remove '+label,()=>studio.removeInput(type));
+      const {remove}=removableAttachment(input,'Remove '+label,()=>{this.attachmentPreview.close();studio.removeInput(type);});
       remove.id='zc-remove-'+id;
     }
     const sourceGroup=document.createElement('div');sourceGroup.className='zc-source-choice';sourceGroup.setAttribute('role','group');sourceGroup.setAttribute('aria-label','Choose a video source');const sourceSlot=attachments.querySelector('#zc-attach-source').parentElement;sourceSlot.before(sourceGroup);sourceGroup.append(sourceSlot);
@@ -128,6 +132,8 @@ export class VideoComposer {
       }
     });
     this.openingLoras=new OpeningLoraControl(studio,tools);
+    this.viewportGuide=this.popup('viewport-guide','Viewport video guide',composerIcons.video,studio.$('viewport-guide-setting'));
+    recipeTools.append(this.viewportGuide);
     const outputTools=document.createElement('div');outputTools.className='zc-tool-group';outputTools.setAttribute('role','group');outputTools.setAttribute('aria-label','Video size and length');tools.append(outputTools);
     const nativeQuality=studio.$('quality-setting');
     this.resolution=this.popup('resolution','Resolution',composerIcons.size,nativeQuality);outputTools.append(this.resolution);
@@ -149,9 +155,17 @@ export class VideoComposer {
       const input=this.root.querySelector(`input[name="gs-engine"][value="${e.target.value}"]`);
       if(input&&!input.disabled){for(const radio of this.root.querySelectorAll('input[name="gs-engine"]'))radio.checked=radio===input;input.dispatchEvent(new this.root.ownerDocument.defaultView.Event('change',{bubbles:true}));}
     };
-    for(const [id,type,input] of [['source','source','source'],['refs','character','character'],['frame','ready','ready']]){
+    for(const [id,type,input] of [['source','source','source'],['footage','viewport-footage','viewport-footage'],['refs','character','character'],['frame','ready','ready']]){
       const button=this.root.querySelector('#zc-attach-'+id);
-      button.onclick=()=>studio.$(input).click();
+      button.onclick=()=>{
+        const asset={source:studio.source,footage:studio.viewportFootage,frame:studio.readyAsset}[id];
+        if(id==='refs'&&studio.references.length===1){void this.inspectAttachment(studio.references[0],button);return;}
+        if(id==='refs'&&studio.references.length){
+          this.openControls();studio.revealControl(studio.$('reference-gallery'),studio.$('reference-gallery').querySelector('[data-preview-reference]'));return;
+        }
+        if(asset){this.inspectAttachment(asset,button,id==='frame'||asset.asset_kind==='image'?'image':'video',id==='source'?studio.sourcePlayback():null);return;}
+        studio.$(input).click();
+      };
       button.ondragover=e=>{e.preventDefault();e.stopPropagation();button.classList.add('is-dragging');};
       button.ondragleave=()=>button.classList.remove('is-dragging');
       button.ondrop=e=>{e.preventDefault();e.stopPropagation();button.classList.remove('is-dragging');const files=Array.from(e.dataTransfer?.files||[]);studio.upload(type,type==='character'?files:files[0]);};
@@ -166,6 +180,8 @@ export class VideoComposer {
     this.composer=composer;this.ltxOutput=new MainLTXDelivery(studio,workspace.api,outputTools);this.sync();
   }
   selectWorkflow(value){
+    this.previewAttempt=null;
+    this.attachmentPreview?.close();
     this.studio.navigationStep=null;
     if(value==='switch_x'){this.workspace.show('switch_x');return;}
     if(value==='plate'){void this.workspace.plate.select();return;}
@@ -174,7 +190,7 @@ export class VideoComposer {
     if(value==='relight'&&this.workspace.selectRelightEngine){void this.workspace.selectRelightEngine(this.workspace.relightEngine||'wan21');return;}
     if(['objects','ripple','inpaint'].includes(value)){this.workspace.ensureRippleWorkspace?.('edit');this.workspace.show('ripple');return;}
     if(value==='paintout'&&['inpaint','ripple'].includes(this.workspace.paintout?.state.mode)){this.workspace.show('paintout');this.workspace.paintout.setMode('targeted');this.syncWorkflow();return;}
-    if(['paint_vfx','director','frames','references','paintout','watermark','outpaint','alpha','upscale','extend_length'].includes(value)){this.workspace.show(value);return;}
+    if(['paint_vfx','director','frames','references','paintout','watermark','outpaint','alpha','passes','interpolation','upscale','extend_length'].includes(value)){this.workspace.show(value);return;}
     if(!VIDEO_WORKFLOWS.some(([id])=>id===value))return;
     const input=this.root.querySelector(`input[name="gs-workflow"][value="${value}"]`);
     if(input&&!input.disabled){
@@ -193,7 +209,7 @@ export class VideoComposer {
     this.syncWorkflow();
   }
   syncWorkflow(){
-    const independent=['switch_x','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','upscale','extend_length','panorama','hdr'].includes(this.workspace.mode),select=this.task.querySelector('select');
+    const independent=['switch_x','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(this.workspace.mode),select=this.task.querySelector('select');
     select.value=independent?this.workspace.mode:this.studio.config.workflow_mode==='motion'?'swap':this.studio.config.workflow_mode;
     if(this.workspace.mode==='panorama')select.value='camera';if(this.workspace.mode==='ripple'&&this.workspace.ripple?.intent==='relight')select.value='relight';
     if(this.workspace.mode==='paintout'&&this.workspace.paintout?.state.mode==='ripple')select.value='ripple';
@@ -210,17 +226,29 @@ export class VideoComposer {
     if(select.disabled)this.task.open=false;
   }
   syncOpeningModel(working){
-    const configured=this.studio.config.opening_model||'klein9b',camera=this.studio.config.workflow_mode==='camera';
+    const selected=this.studio.config.opening_model||'klein9b',camera=this.studio.config.workflow_mode==='camera';
+    const enabled=this.workspace?.outputSettings?.openAI?.enabled===true,select=this.imageModel.querySelector('select');
+    for(const model of STUDIO_OPENAI_MODELS){
+      const button=this.imageModel.querySelector('[data-opening-model="'+model.id+'"]');
+      if(enabled&&!button){
+        const option=this.root.ownerDocument.createElement('option');option.value=model.id;option.textContent=model.name+' · API key';select.append(option);
+        const item=this.root.ownerDocument.createElement('button');item.type='button';item.setAttribute('role','menuitemradio');
+        item.dataset.openingModel=model.id;item.textContent=option.textContent;
+        this.imageModel.querySelector('[data-opening-status]').before(item);
+      }else if(!enabled&&button){button.remove();select.querySelector('option[value="'+model.id+'"]')?.remove();}
+    }
+    const configured=isStudioOpenAI(selected)&&!enabled?(camera?'flux3':'klein9b'):selected;
     // The camera workspace's local image graph uses Flux 3. Browser choices
     // have their own route; other local recipes belong to the video workflows.
-    const chosen=camera&&!['flux3','chatgpt','gemini'].includes(configured)?'flux3':configured,status=this.studio.modelStatus?.opening_models,ready=this.studio.lookMode==='ready';
-    this.imageModel.querySelector('select').value=chosen;
+    const cameraAllowed=id=>isStudioOpenAI(id)||['flux3','chatgpt','gemini'].includes(id);
+    const chosen=camera&&!cameraAllowed(configured)?'flux3':configured,status=this.studio.modelStatus?.opening_models,ready=this.studio.lookMode==='ready';
+    select.value=chosen;
     const names={flux3:'Flux 3 Klein',klein9b:'FLUX Klein 9B',qwen2511:'Qwen Image Edit 2511',qwen21:'Qwen Image 2.1',ph3:'P-H3 Image',chatgpt:'ChatGPT Image · browser sign-in',gemini:'Gemini Image · browser sign-in'};
-    this.imageModel.querySelector('[data-opening-model-label]').textContent=ready?'Finished image':names[chosen]||names.klein9b;
+    this.imageModel.querySelector('[data-opening-model-label]').textContent=ready?'Finished image':select.selectedOptions?.[0]?.textContent||names[chosen]||names.klein9b;
     this.imageModel.querySelector('summary').setAttribute('aria-disabled',String(working));
     for(const option of this.imageModel.querySelectorAll('[data-opening-model]')){
       const id=option.dataset.openingModel;
-      option.hidden=camera&&!['flux3','chatgpt','gemini'].includes(id);
+      option.hidden=camera&&!cameraAllowed(id);
       const model=status?.[id],needsRestart=!model&&id!=='klein9b';option.disabled=working||needsRestart;
       let badge=option.querySelector('[data-setup-needed]');if(!badge){badge=this.root.ownerDocument.createElement('small');badge.dataset.setupNeeded='';badge.className='zura-picker-install-btn';option.append(badge);}
       const plan=this.studio.modelDownloads?.planForOption?.(id==='klein9b'?'klein9b_start':id,{statusFiles:model?.model_files,readyOverride:model?.ready,provider:!!model?.provider});
@@ -228,10 +256,13 @@ export class VideoComposer {
       badge.textContent=this.studio.modelDownloads?.job&&chosen===id?'Installing…':`Install${sizeStr}`;
       badge.hidden=!model||model.ready!==false;
       option.setAttribute('aria-checked',String(!ready&&chosen===id));
-      if(model?.provider){option.title='Browser sign-in · no API credits. The original frame and references are uploaded to your account.';continue;}
+      if(model?.provider){option.title=model.provider==='openai'?'Uses your OpenAI API key and project credits. The original frame and references are sent to OpenAI.':'Browser sign-in · no API credits. The original frame and references are uploaded to your account.';continue;}
       option.title=needsRestart?'Restart ComfyUI to enable the new image models.':model?.ready===false?'Click Install to automatically download the missing models for this generator.':id==='flux3'?'16-step INT8 edit · original frame + up to 9 references':id==='ph3'?'8-step edit · original frame + up to 7 references · may offload to RAM':id==='qwen21'?'Experimental base model - 40 steps, INT8, up to 9 references':id==='qwen2511'?'4-step INT8 edit · original frame + up to 2 references':'4-step FP8 edit · original frame + up to 3 references';
     }
-    const note=this.imageModel.querySelector('[data-opening-status]'),missing=status&&Object.values(status).some(m=>!m.ready);note.hidden=!missing&&chosen!=='qwen21';note.textContent=chosen==='qwen21'?'Qwen Image 2.1 is experimental and has not been render-tested here.':missing?'Select a generator marked Setup needed to install its missing models.':'';
+    const note=this.imageModel.querySelector('[data-opening-status]'),missing=status&&Object.values(status).some(m=>!m.ready&&(enabled||m.provider!=='openai'));
+    const usingAPI=!ready&&isStudioOpenAI(chosen);
+    note.hidden=!missing&&!usingAPI&&chosen!=='qwen21';
+    note.textContent=usingAPI?'Generation uses your OpenAI API credits.':chosen==='qwen21'?'Qwen Image 2.1 is experimental and has not been render-tested here.':missing?'Select a generator marked Setup needed to install its missing models.':'';
     const finished=this.imageModel.querySelector('[data-use-finished-image]'),input=this.root.querySelector('input[name="gs-look"][value="ready"]');finished.disabled=working||!!input?.disabled;finished.setAttribute('aria-checked',String(ready));
     if(working)this.imageModel.open=false;
   }
@@ -240,9 +271,30 @@ export class VideoComposer {
     detail.querySelector('div').append(content);return detail;
   }
   openControls(){this.root.querySelector('.gs-workspace').classList.add('zc-controls-open');this.root.querySelector('#zc-video-controls').setAttribute('aria-expanded','true');}
+  async inspectAttachment(asset,button,kind='image',playback=null){
+    const attempt=this.previewAttempt={};
+    let path=playback||asset.preview_url||(!asset.preview_file&&asset.url);
+    if(!path&&asset.id&&kind==='video'){
+      const isCurrent=()=>this.previewAttempt===attempt&&button.isConnected&&button.getClientRects().length>0;
+      this.attachmentPreview.close();this.studio.message('Preparing playback…');
+      try{
+        path=await waitForAttachmentPlayback(()=>this.studio.request('/assets/'+encodeURIComponent(asset.id)+'/preview'),isCurrent);
+        if(!path)return;
+        asset.preview_url=attachmentMediaURL(this.studio.api,path);this.studio.message('');
+      }catch(error){if(isCurrent())this.studio.message(error.message,true);return;}
+    }
+    if(!path){this.studio.message('Playback is still being prepared. Try the attachment again shortly.');return;}
+    this.studio.compareActive=false;this.studio.comparison?.hide();this.studio.$('canvas').hidden=false;
+    const fromGallery=button.closest('.gs-reference-gallery');
+    const narrow=fromGallery&&!this.root.ownerDocument.defaultView.matchMedia('(min-width: 901px)').matches;
+    if(narrow)this.root.querySelector('.gs-workspace')?.classList.remove('zc-controls-open');
+    this.attachmentPreview.show({kind,url:attachmentMediaURL(this.studio.api,path),poster:attachmentMediaURL(this.studio.api,asset.thumbnail_url),name:asset.name||button.textContent.trim()},narrow?this.root.querySelector('#zc-attach-refs'):button);
+  }
   attachment(id,asset,label){
     const button=this.root.querySelector('#zc-attach-'+id);
-    setAttachmentThumbnail(button,asset?.poster_url||asset?.url);
+    if(id==='source'&&asset?.asset_kind==='image')setAttachmentVideoThumbnail(button,attachmentMediaURL(this.studio.api,asset.url),null);
+    else if(id==='source'||id==='footage')setAttachmentVideoThumbnail(button,attachmentMediaURL(this.studio.api,asset?.thumbnail_url),attachmentMediaURL(this.studio.api,id==='source'?this.studio.sourcePlayback():asset?.preview_url||(!asset?.preview_file&&asset?.url)));
+    else setAttachmentThumbnail(button,asset?.poster_url||asset?.url);
     const remove=this.root.querySelector('#zc-remove-'+id);remove.hidden=!asset;remove.disabled=this.studio.busy||this.studio.project?.phase==='working';button.parentElement.hidden=false;button.classList.toggle('has-media',!!asset);button.querySelector('span').textContent=label;button.title=asset?.name||label;
   }
   sync(){
@@ -260,30 +312,67 @@ export class VideoComposer {
     this.model.hidden=false;this.model.title='Video model · available throughout this workflow';this.imageModel.hidden=stage==='video';
     this.videoModelPicker?.sync();
     this.syncOpeningModel(working);
-    const openingStatus=s.openingModelStatus?.(),browserImage=openingStatus?.provider&&s.lookMode!=='ready'&&stage!=='video'&&this.workspace.mode==='video';
+    const openingStatus=s.openingModelStatus?.(),apiImage=openingStatus?.provider==='openai'&&s.lookMode!=='ready'&&stage!=='video';
+    const browserImage=openingStatus?.provider&&openingStatus.provider!=='openai'&&s.lookMode!=='ready'&&stage!=='video'&&this.workspace.mode==='video';
     this.browserConnection?.sync(browserImage?{...openingStatus,name:openingStatus.provider==='chatgpt'?'ChatGPT Image':'Gemini Image'}:null);
     if(browserImage&&stage==='image'&&this.browserConnection&&!this.browserConnection.connected(openingStatus)&&!working){
       s.$('primary').disabled=true;
       if(s.source)s.$('action-note').textContent='Sign in beside the prompt to create the starting image. Uses your website account allowance, with no API credits.';
     }
+    if(apiImage&&stage==='image'&&!working&&s.source){
+      const note=s.$('action-note');
+      const billing='Uses your OpenAI API credits.';
+      if(this.workspace?.outputSettings?.openAI?.enabled&&!note.textContent.includes(billing))
+        note.textContent=[note.textContent,billing].filter(Boolean).join(' ');
+    }
     this.openingLoras.sync(stage);
     this.syncWorkflow();
     this.resolution.hidden=false;this.settings.hidden=stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
     const size=this.sizeControl.sync(),sizeContext=this.sizeControl.context();
+    if(!this.openAIQuality){
+      const field=this.root.ownerDocument.createElement('label');
+      field.textContent='OpenAI quality';const select=this.root.ownerDocument.createElement('select');
+      select.setAttribute('aria-label','OpenAI quality');
+      for(const quality of OPENAI_QUALITIES){
+        const option=this.root.ownerDocument.createElement('option');
+        option.value=quality;option.textContent={xhigh:'Extra high',max:'Maximum'}[quality]||quality[0].toUpperCase()+quality.slice(1);
+        select.append(option);
+      }
+      select.onchange=()=>{s.config.opening_api_quality=select.value;this.sizeControl.commit();};
+      field.append(select);this.sizeControl.panel.append(field);this.openAIQuality=select;
+    }
+    this.openAIQuality.parentElement.hidden=!apiImage;
+    this.openAIQuality.value=s.config.opening_api_quality||'auto';this.openAIQuality.disabled=working;
     this.root.querySelector('#zc-tool-resolution').textContent=sizeContext.exact?`${size.width} × ${size.height}`:(s.$('resolution').selectedOptions?.[0]?.textContent?.split(' · ')[0]||'Resolution');
     const length=clipLength(s.config,s.source?.duration,s.source?.fps),lengthLabel=this.root.querySelector('#zc-tool-length');
     const local24=['wan','wan2','h3','local'].includes(s.config.engine);
     lengthLabel.textContent=local24&&Number.isFinite(length.outputSeconds)?`${length.outputSeconds.toFixed(2)}s · ${length.frames}f`:(s.config.length_mode==='original'?'Full clip':`${s.config.duration}s`);
     lengthLabel.title=local24&&Number.isFinite(length.frames)?`${length.frames} selected frames at 24 fps${length.deliveryFrames>length.frames?`; ${length.deliveryFrames-length.frames} held frame${length.deliveryFrames-length.frames===1?"":"s"} added at the end`:""}`:'';
-    const audioSummary=s.$('audio-summary');audioSummary.textContent=s.config.audio_id?'Reference audio':'Original audio';audioSummary.title='Audio and facial performance';
-    const source=s.source?{...s.source,url:s.source.thumbnail_url}:null;
-    this.attachment('source',source,s.source?'Source video':'Add video');
+    const audioSummary=s.$('audio-summary');audioSummary.textContent=s.viewportH3?.()?({generate:'Generate audio',viewport:'Viewport audio',footage:'Original footage audio',reference:'Soundtrack'}[s.$('audio-mode').value]||'Audio'):s.config.audio_id?'Reference audio':'Original audio';audioSummary.title='Audio and facial performance';
+    const source=s.source;
+    const viewport=s.config.workflow_mode==='viewport';
+    const canUseFootage=s.modelStatus?.ltx_viewport_camera||s.modelStatus?.h3_viewport_footage;
+    const guide=s.viewportGuideApplies()?s.config.h3_viewport_guide:"reference";
+    const guideLabel=({clay:"Clay render",depth:"Depth pass"})[guide]||"Reference video";
+    this.viewportGuide.hidden=!s.viewportGuideApplies();
+    this.viewportGuide.querySelector('#zc-tool-viewport-guide').textContent="Guide · "+guideLabel;
+    const sourceLabel=guide==="clay"||guide==="depth"?source?guideLabel:"Add "+guideLabel.toLowerCase()
+      :source?.asset_kind==='image'?'Viewport image':source?'Viewport video':'Add image or video';
+    this.attachment('source',source,viewport?sourceLabel:source?'Source video':'Add video');
+    const footage=s.viewportFootage;
+    this.attachment('footage',footage,footage?'Original footage':'Add original footage');
+    const footageButton=this.root.querySelector('#zc-attach-footage');
+    footageButton.parentElement.hidden=!viewport;
+    footageButton.title=canUseFootage
+      ?footage?.name||'Optional appearance reference. The viewport guides camera and motion.'
+      :'Restart ComfyUI to enable original footage references.';
     this.attachment('refs',s.references?.[0],s.references?.length?`${s.references.length} reference${s.references.length===1?'':'s'}`:'References');
     this.root.querySelector('#zc-remove-refs').setAttribute('aria-label',s.references?.length>1?'Remove all references':'Remove reference');this.root.querySelector('#zc-remove-refs').title=s.references?.length>1?'Remove all references':'Remove reference';
     this.attachment('frame',s.readyAsset,s.readyAsset?'Finished frame':'Use finished frame');
-    this.root.querySelector('#zc-attach-refs').parentElement.hidden=s.lookMode==='ready';
-    this.root.querySelector('#zc-attach-frame').parentElement.hidden=(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
-    for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working;
+    this.root.querySelector('#zc-attach-refs').parentElement.hidden=s.pairedViewport()||s.lookMode==='ready';
+    this.root.querySelector('#zc-attach-frame').parentElement.hidden=s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
+    for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working&&!button.classList.contains('has-media');
+    footageButton.disabled=!footage&&(working||!canUseFootage);
     this.length.querySelector('summary').setAttribute('aria-label','Clip length: '+this.root.querySelector('#zc-tool-length').textContent);
     this.ltxOutput?.sync(stage);
   }

@@ -77,6 +77,8 @@ function activeTarget(owner){
     case 'extend_length':return {workspace:owner.extendLength,kind:'extend_length',title:'Extend length'};
     case 'upscale':return {workspace:owner.upscale,kind:'upscale',title:'Upscale video'};
     case 'alpha':return {workspace:owner.alpha,kind:'alpha',title:'Extract alpha'};
+    case 'interpolation':return {workspace:owner.interpolation,kind:'interpolation',title:'Frame interpolation'};
+    case 'passes':return {workspace:owner.passes,kind:'passes',title:'Extract passes'};
     case 'panorama':return {workspace:owner.panorama,kind:'camera',title:'Panorama camera'};
     case 'outpaint':{
       const w=owner.outpaint;

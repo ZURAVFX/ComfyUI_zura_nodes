@@ -24,6 +24,8 @@ function workspaceFor(creative){
     case 'switch_x': return creative.switchX;
     case 'ripple': return creative.ripple;
     case 'alpha': return creative.alpha;
+    case 'passes': return creative.passes;
+    case 'interpolation': return creative.interpolation;
     case 'extend_length': return creative.extendLength;
     case 'upscale': return creative.upscale;
     case 'hdr': return creative.studio?.hdrTool;
@@ -50,7 +52,7 @@ export function studioWorkspaceBusy(creative){
     workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||
     workspace?.hdrOutput?.busy||invokeBusy(workspace)
   );
-  if(mode==='paintout'||mode==='watermark'||mode==='switch_x'||mode==='ripple'||mode==='alpha'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
+  if(mode==='paintout'||mode==='watermark'||mode==='ripple'||mode==='alpha'||mode==='passes'||mode==='interpolation'||mode==='switch_x'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
   if(mode==='outpaint')return !!(
     workspace?.job||workspace?.submitting||workspace?.hdrSubmitting||
     workspace?.layers?.busy||workspace?.hdrDelivery?.busy||invokeBusy(workspace)
@@ -262,10 +264,10 @@ export async function resetStudioWorkspace(creative){
   }
   if(mode==='extend_length')return creative?.extendLength?.reset?.()===true;
   if(mode==='upscale')return creative?.upscale?.reset?.()===true;
-  if(mode==='alpha'){
-    if(typeof creative?.alpha?.reset!=='function')return false;
-    const result=await creative.alpha.reset();
-    if(result!==false)creative.show?.('alpha');
+  if(mode==='alpha'||mode==='passes'||mode==='interpolation'){
+    if(typeof creative?.[mode]?.reset!=='function')return false;
+    const result=await creative[mode].reset();
+    if(result!==false)creative.show?.(mode);
     return result!==false;
   }
   if(mode==='hdr'){
@@ -335,6 +337,8 @@ function modeLabel(mode){
     switch_x:'Zura SwitchX',
     ripple:'Ripple editing',
     alpha:'Extract alpha',
+    passes:'Extract passes',
+    interpolation:'Frame interpolation',
     upscale:'Upscale video',
     extend_length:'Extend length',
     hdr:'HDR',

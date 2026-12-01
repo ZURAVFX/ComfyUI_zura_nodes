@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-20T00:00:00+00:00",
+  "generatedAt": "2026-11-21T23:50:34.3491327+00:00",
   "title": "Design System: Zura Studio",
   "extensions": {
     "motion": [
@@ -35,6 +35,13 @@
       "description": "Visible Use source and Custom buttons with selected, disabled and focus states.",
       "html": "<div class=\"gs-length-choice\" role=\"group\" aria-label=\"Clip length\"><button type=\"button\" aria-pressed=\"false\">Use source</button><button type=\"button\" aria-pressed=\"true\">Custom</button></div>",
       "css": ":host{--gs-bg:#101013;--gs-panel:#19191e;--gs-line:#33333d;--gs-muted:#a3a3aa;--gs-accent:#caff00;--gs-ink:#17180f;--gs-accent-bright:#dcff55;--gs-focus:#d7ff50;font:14px \"Segoe UI\",system-ui,sans-serif}.gs-length-choice{display:flex;gap:4px;padding:4px;background:#19191e;border:1px solid var(--gs-line);border-radius:8px}.gs-length-choice button{flex:1;min-width:0;min-height:40px;padding:8px;color:#f2f2f0;background:transparent;border:1px solid transparent;border-radius:5px;font:inherit;cursor:pointer}.gs-length-choice button[aria-pressed=true]{background:#292a21;border-color:var(--gs-accent-bright);color:#f2f2f0}.gs-length-choice button:hover:not(:disabled){background:#26262b}.gs-length-choice button:focus-visible{outline:2px solid var(--gs-focus);outline-offset:2px}.gs-length-choice button:disabled{opacity:.55;cursor:not-allowed}"
+    },
+    {
+      "name": "Pinned look frame",
+      "kind": "custom",
+      "description": "An appearance reference can guide a scene or set its look at a source frame.",
+      "html": "<label class=\"sx-pin\"><span>Picture 1</span><input type=\"number\" min=\"0\" step=\"1\" placeholder=\"Scene reference\" aria-label=\"Pin picture 1 to source frame\"></label>",
+      "css": ".sx-pin{display:grid;gap:5px;width:128px;color:#f2f2f2;font:13px system-ui}.sx-pin input{box-sizing:border-box;max-width:100%;padding:6px;background:#222222;color:inherit;border:1px solid #383838;border-radius:4px}"
     }
   ],
   "narrative": {

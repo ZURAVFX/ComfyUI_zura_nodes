@@ -36,7 +36,7 @@ for (const engine of ['h3','local']) {
   assert.equal(context.allowed(ui.config),true);
   ui.applyVerifiedSurface();
   assert.deepEqual(engines.filter(m=>!m.label.hidden).map(m=>m.value),['local','h3']);
-  assert.equal(ui.$('audio-settings').hidden,true);
+  assert.equal(ui.$('audio-settings').hidden,engine!=='h3');
   assert.equal(stages.find(s=>s.value==='h3').disabled,engine!=='h3');
   let queued=false;ui.primaryRecipe=async()=>{queued=true;};
   await ui.primary();assert.equal(queued,true);
