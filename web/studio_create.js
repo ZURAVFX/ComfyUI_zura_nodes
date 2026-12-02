@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 25585)
-Total output lines: 861
-
 import {AttachmentPreview,attachmentFileURL,closeAttachmentPreview} from "./studio_composer_patterns.js";
 import {inspectStudioGraph,openStudioGraph} from './studio_graph_view.js';
 import {PaintVFXWorkspace} from './studio_paint_vfx.js';
@@ -200,7 +197,433 @@ export class CreativeWorkspace {
     this.$("clear-history").onclick=()=>{this.clearedItems=this.items;this.items=[];this.save();this.renderGallery();this.render();this.$("undo-history").hidden=!this.clearedItems.length;};
     this.$("undo-history").onclick=()=>{this.items=[...this.items,...(this.clearedItems||[])].slice(0,30);this.clearedItems=[];this.$("undo-history").hidden=true;this.save();this.renderGallery();this.render();};
     this.$('reference-files').accept='image/png,image/jpeg,image/webp,.exr';
-    this.$("add-references").onclick=()=>this.$("referen…11585 tokens truncated…ownloadJob=job.id;
+    this.$("add-references").onclick=()=>this.$("reference-files").click();
+    this.$("reference-files").onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value="";this.uploadReferences(files);};
+    const drop=this.$("reference-drop");
+    drop.ondragover=e=>{e.preventDefault();e.stopPropagation();drop.classList.add("is-dragging");};
+    drop.ondragleave=()=>drop.classList.remove("is-dragging");
+    drop.ondrop=e=>{e.preventDefault();e.stopPropagation();drop.classList.remove("is-dragging");this.uploadReferences(Array.from(e.dataTransfer?.files||[]));};
+    this.root.onpaste=e=>this.pasteReferences(e);
+    this.$("reference-list").onclick=e=>{const preview=e.target.closest("[data-preview-image]");if(preview){this.previewImageAttachment(this.references[Number(preview.dataset.previewImage)],preview);return;}if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;const remove=e.target.closest("[data-remove-ref]"),move=e.target.closest("[data-move-ref]");if(!remove&&!move)return;if(remove)this.removeImageReference(Number(remove.dataset.removeRef));if(move){const i=Number(move.dataset.moveRef);[this.references[i-1],this.references[i]]=[this.references[i],this.references[i-1]];}this.save();this.render();};
+    this.$("clear-references").onclick=()=>{this.references=[];this.editMainMissing=true;this.autoCanvasSuppressed=true;this.clearImageResult();};
+    this.$("refresh").onclick=()=>this.loadModels();this.$("cancel").onclick=()=>this.cancel();
+    this.$("new").onclick=()=>{this.$("prompt").value="";this.save();this.render();this.$("prompt").focus({preventScroll:true});};
+    this.$("gallery").onclick=e=>{
+      const save=e.target.closest("[data-save-image]"),download=e.target.closest('[data-download-image]');if(save||download){if(this.imageLayers?.busy){this.message('Wait for the image layers to finish updating.');return;}const button=save||download,item=this.items[Number(save?.dataset.saveImage??download.dataset.downloadImage)];if(button.disabled)return;void (save?this.outputSettings.saveImageItem(item,button):this.outputSettings.downloadImageItem(item,button)).then(path=>{if(save)this.message("Saved to "+path);}).catch(error=>this.message(error.message));return;}
+      if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;
+      const button=e.target.closest("[data-reuse]");if(!button)return;
+      const item=this.items[Number(button.dataset.reuse)];
+      this.setImageOperation(IMAGE_MODELS.find(m=>m.id===item.model)?.edit?'edit':'create',{useCanvas:false});
+      this.editMainMissing=false;this.references=(item.references||[]).map(ref=>({...ref}));this.$("prompt").value=item.prompt;if(this.models.some(m=>m.id===item.model))this.$('model').value=item.model;
+      else if(isStudioOpenAI(item.model))this.message('Enable GPT Image 2.6 in Studio Settings to reuse its model.');
+      this.$('shape').value=item.shape;this.imageProcessingResolution=item.processingResolution;this.imageDeliveryResolution=item.deliveryResolution;
+      this.$('openai-quality').value=OPENAI_QUALITIES.includes(item.openAIQuality)?item.openAIQuality:'auto';
+      const size=item.width&&item.height?[item.width,item.height]:imageDimensions(item);
+      this.$('width').value=size[0];this.$('height').value=size[1];this.$("seed").value=item.seed;this.$("random").checked=false;this.save();this.render();
+    };
+    this.root.querySelector("#gs-exit").onclick=()=>inspectStudioGraph(this);
+    this.api.addEventListener?.("progress",event=>{const d=event.detail;if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!Number.isFinite(d.value)||!(d.max>0))return;const node=d.node||this.job.currentNode||"sample",sampling=node==="sample",names={text:"Loading text encoder",prompt:"Reading your prompt",model:"Loading image model",sample:"Generating image",decode:"Decoding image",save:"Saving image",browser_image:"Generating with your browser account"};this.$("bar").value=Math.max(0,Math.min(100,100*d.value/d.max));this.$("progress-title").textContent=`${names[node]||"Processing image"} · ${sampling?"Step":"Progress"} ${d.value} of ${d.max}`;this.$("progress-detail").textContent=this.elapsed();});
+    installOwnedExecuting(this.api,event=>{const d=event.detail;if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!d.node)return;this.job.currentNode=d.node;const names={text:"Loading text encoder",prompt:"Reading your prompt",model:"Loading image model",sample:"Generating image",decode:"Decoding image",save:"Saving image",browser_image:"Generating with your browser account"};this.$("bar").removeAttribute("value");this.$("progress-title").textContent=names[d.node]||"Preparing image";});
+    for(const [id,hint] of [["zc-swap-size","Swap image width and height"],["zc-clear-history","Hide previous images from this workspace. Saved files stay on disk."],["zc-add-references","Upload reference images, or paste an image with Ctrl+V."],["zc-settings-toggle","Choose a model, exact dimensions and seed."],["gs-exit","Open the editable ComfyUI graph with your current media."]]){
+      const control=this.root.querySelector("#"+id);if(!control)continue;
+      control.title=hint;
+      const tooltip=document.createElement("wa-tooltip");tooltip.setAttribute("for",id);tooltip.textContent=hint;
+      this.root.append(tooltip);
+      if(globalThis.customElements?.get("wa-tooltip"))control.removeAttribute("title");
+    }
+    this.editInputs.mountControls();
+    this.imageArea=new ImageEditArea(this);this.imageArea.restore(this.draft.edit_area||null);this.imageLayers=new StudioImageLayers(this);
+    const imageModelPanel=document.createElement('details');imageModelPanel.className='gs-model-help';this.$('setup').before(imageModelPanel);
+    this.imageModelSetup=new StudioModelDownloads(imageModelPanel,(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
+    this.imageModelSetup.mountQuick(this.root.querySelector('.zc-image-composer'));
+    this.imageModelPicker=this.imageModelSetup.attachPicker?.(this.$('model'),{
+      resolveOption:val=>{
+        const m=this.models.find(x=>x.id===val);
+        return {key:val,readyOverride:m?.ready,provider:!!m?.provider};
+      }
+    });
+    this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
+    this.workflowProgress=new StudioWorkflowProgress(this);
+    this.show("video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
+  }
+  buildVideoInspector(settings){
+    const controls=this.root.querySelector(".gs-controls");
+    const tabs=document.createElement("nav");tabs.className="zc-inspector-tabs";tabs.setAttribute("aria-label","Shot controls");
+    tabs.innerHTML=['source','look','settings'].map((key,i)=>`<button type="button" data-panel="${key}" aria-pressed="${i===0}" aria-controls="zc-panel-${key}">${{source:'Source',look:'Look',settings:'Settings'}[key]}</button>`).join('');
+    const heading=controls.querySelector(".gs-control-heading");heading.querySelector('h1').textContent='Video';
+    const nodes=Array.from(controls.children).filter(n=>n!==heading);
+    const panels={};for(const key of ['source','look','settings']){const panel=document.createElement('section');panel.id='zc-panel-'+key;panel.className='zc-inspector-panel';panel.dataset.panel=key;panels[key]=panel;}
+    for(const node of nodes)panels[node===settings?'settings':node.classList.contains('gs-look')?'look':'source'].append(node);
+    controls.append(tabs,...Object.values(panels));settings.open=true;
+    for(const button of tabs.querySelectorAll('button'))button.onclick=()=>this.selectPanel(button.dataset.panel);
+    this.selectPanel('source');
+  }
+  buildVideoCanvas(timing){
+    const main=this.root.querySelector('.gs-main'),stage=this.root.querySelector('.gs-preview-scroll');
+    this.studio.$('canvas').append(this.studio.$('live-preview'));
+    stage.after(this.studio.$('working'));
+    const heading=this.root.querySelector('.gs-preview-heading'),tools=document.createElement('div');
+    tools.className='zc-viewer-tools';heading.append(tools);
+    this.studio.$('compare-toggle').innerHTML= composerIcons.compare+'<span>Compare</span>';this.studio.$('compare-toggle').setAttribute('aria-label','Compare source and final render');
+    const views=document.createElement('details');views.className='zc-viewer-views';views.name='zura-viewer-tools';
+    views.innerHTML=`<summary>${composerIcons.view}<span>View</span>${composerIcons.chevron}</summary>`;views.append(this.studio.$('preview-tabs'));
+    tools.append(views,this.studio.$('compare-toggle'),timing);
+    timing.name='zura-viewer-tools';
+    const takes=document.createElement('details');takes.className='zc-take-drawer';takes.name='zura-viewer-tools';
+    takes.innerHTML='<summary>'+composerIcons.takes+'<span>Takes</span> <span id="zc-take-count">0</span></summary><div class="zc-viewer-drawer"><div class="zc-drawer-heading"><strong>Your takes</strong><button type="button" aria-label="Close takes">'+closeIcon()+'</button></div></div>';
+    takes.querySelector('.zc-viewer-drawer').append(this.studio.$('results'));
+    const history=document.createElement('details');history.className='zc-recent-shots';history.name='zura-viewer-tools';
+    history.innerHTML='<summary>'+composerIcons.history+'<span>History</span></summary><div class="zc-viewer-drawer"><div class="zc-drawer-heading"><strong>Recent shots</strong><button type="button" aria-label="Close history">'+closeIcon()+'</button></div></div>';
+    history.querySelector('.zc-viewer-drawer').append(this.root.querySelector('.gs-library'));
+    tools.append(takes,history);
+    for(const detail of [takes,history,views,timing]){
+      detail.querySelector('.zc-drawer-heading button')?.addEventListener('click',()=>{detail.open=false;detail.querySelector('summary').focus({preventScroll:true});});
+      detail.addEventListener('toggle',()=>{if(detail.open)for(const other of [takes,history,views,timing])if(other!==detail)other.open=false;});
+    }
+    const inspector=document.createElement('button');inspector.id='zc-video-controls';inspector.type='button';inspector.className='gs-quiet';inspector.innerHTML=composerIcons.settings+'<span>Controls</span>';inspector.setAttribute('aria-expanded','false');inspector.setAttribute('aria-controls','zc-video-inspector');
+    this.root.querySelector('.gs-controls').id='zc-video-inspector';tools.prepend(inspector);
+    inspector.onclick=()=>{const open=!main.parentElement.classList.contains('zc-controls-open');main.parentElement.classList.toggle('zc-controls-open',open);inspector.setAttribute('aria-expanded',String(open));};
+    const hideInspector=document.createElement('button');hideInspector.type='button';hideInspector.className='zc-inspector-close';hideInspector.textContent='Done';
+    this.root.querySelector('.gs-control-heading').append(hideInspector);hideInspector.onclick=()=>{main.parentElement.classList.remove('zc-controls-open');inspector.setAttribute('aria-expanded','false');inspector.focus({preventScroll:true});};
+    const notice=document.createElement('div');notice.className='zc-viewer-notice';
+    const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='gs-quiet';dismiss.setAttribute('aria-label','Dismiss message');dismiss.innerHTML=closeIcon();dismiss.onclick=()=>{this.studio.dismissedError=this.studio.project?.error;this.studio.message('');};
+    notice.append(this.studio.$('message'),dismiss);stage.append(notice);
+    const download=document.createElement('a');download.id='zc-download-take';download.className='gs-quiet';download.innerHTML=composerIcons.download+'<span>Download</span>';download.hidden=true;download.setAttribute('download','zura-take.mp4');tools.append(download);
+    for(const control of tools.querySelectorAll(':scope>button,:scope>a,:scope>details>summary')){
+      control.classList.add('zc-viewer-trigger');
+      control.title=control.textContent.trim();
+      if(!control.hasAttribute('aria-label'))control.setAttribute('aria-label',control.title);
+    }
+    main.addEventListener('keydown',event=>{if(event.key!=='Escape')return;for(const detail of [takes,history,views,timing])if(detail.open){detail.open=false;detail.querySelector('summary').focus({preventScroll:true});event.preventDefault();return;}if(main.parentElement.classList.contains('zc-controls-open'))hideInspector.click();});
+    // Selecting a take returns its comparison to the full-size canvas.
+    takes.addEventListener('click',event=>{if(event.target.closest('[data-compare-result]'))takes.open=false;});
+    views.addEventListener('click',event=>{if(event.target.closest('[data-view]'))views.open=false;});
+  }
+  syncVideoSurface(){
+    this.videoComposer?.sync();
+    const results=this.studio.project?.results||[];this.$('take-count').textContent=String(results.length);
+    const take=this.root.querySelector('.zc-take-drawer');take.hidden=!results.length;
+    const download=this.$('download-take');download.hidden=!results.length;
+    if(results.length){
+      const result=results.at(-1),hdrTake=this.videoComposer?.ltxOutput?.result(this.studio.project);
+      const file=preferredHDRFile(hdrTake?.hdrFiles||result.hdr_files);
+      download.href=file?this.api.apiURL('/view?'+new URLSearchParams(file)):result.url;
+      download.download=file?.filename||'zura-take.mp4';
+      download.querySelector('span').textContent=file?(file.filename.endsWith('.zip')?'Download EXRs':'Download HDR'):result.native_hdr?'Download SDR preview':'Download';
+    }
+    this.root.querySelector('.zc-viewer-views').hidden=this.studio.$('preview-tabs').hidden;
+    this.studio.$('preview-description').title=this.studio.$('preview-description').textContent;
+  }
+  selectPanel(key){
+    if(!['source','look','settings'].includes(key))return;
+    this.panel=key;
+    for(const panel of this.root.querySelectorAll('.zc-inspector-panel'))panel.hidden=panel.dataset.panel!==key;
+    for(const button of this.root.querySelectorAll('.zc-inspector-tabs button'))button.setAttribute('aria-pressed',String(button.dataset.panel===key));
+  }
+  revealTarget(target){const panel=target.closest('.zc-inspector-panel');if(panel){this.selectPanel(panel.dataset.panel);if(window.matchMedia?.('(max-width: 900px)').matches){this.root.querySelector('.gs-workspace').classList.add('zc-controls-open');this.$('video-controls').setAttribute('aria-expanded','true');}}}
+  styleControls(){
+    if(globalThis.customElements?.get('wa-dropdown'))this.root.classList.add('zc-components-ready');
+    // Prefix library classes and preserve native fields, IDs and event handlers.
+    for(const button of this.root.querySelectorAll(".gs-primary,.gs-quiet,.zc-nav button,.zc-image-tools button,.zc-reference-toolbar button,#zc-theme,#zc-settings-close,#zc-swap-size,#zc-refresh")){
+      button.classList.add("zu-btn");
+      button.classList.toggle("zu-btn-primary",button.classList.contains("gs-primary"));
+      button.classList.toggle("zu-btn-ghost",!button.classList.contains("gs-primary"));
+    }
+    for(const input of this.root.querySelectorAll("input[type=number],input[type=text]"))input.classList.add("zu-input");
+    for(const select of this.root.querySelectorAll("select"))select.classList.add("zu-select");
+    for(const textarea of this.root.querySelectorAll("textarea"))textarea.classList.add("zu-textarea");
+  }
+  setTheme(theme,persist=true){
+    this.root.dataset.theme=theme;const light=theme==="light";
+    this.$("theme").textContent=light?"Dark mode":"Light mode";
+    this.$("theme").setAttribute("aria-label",light?"Switch to dark mode":"Switch to light mode");
+    if(persist)try{this.storage.setItem("zura-studio-theme",theme);}catch{this.message("Theme changed for this session. Browser storage is unavailable.");}
+  }
+  $(id){return this.root.querySelector("#zc-"+id);}
+  previewImageAttachment(asset,button){
+    if(!asset||this.imageArea?.editing)return;
+    this.imageAttachmentPreview??=new AttachmentPreview(this.root.querySelector(".zc-image-scroll"));
+    this.imageAttachmentPreview.show({kind:"image",url:attachmentFileURL(this.api,asset),name:asset.name||button.textContent.trim()},button);
+  }
+  async fetch(path,body){const r=await this.api.fetchApi(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data;try{data=await r.json();}catch{if(r.ok)return {};const e=new Error("ComfyUI is unavailable. Reconnect and try again.");e.status=r.status;throw e;}if(!r.ok){const e=new Error(data.error?.message||data.error||"ComfyUI could not complete this request.");e.status=r.status;throw e;}return data;}
+  imageLoraFamily(){return {flux2:'flux2_klein9b',flux2bf16:'flux2_klein9b',klein9b:'flux2_klein9b',klein9bbf16:'flux2_klein9b',flux3:'flux3_klein',flux3bf16:'flux3_klein',flux3edit:'flux3_klein',flux3editbf16:'flux3_klein',qwen2511:'qwen2511',qwen21edit:'qwen21',flux2devedit:'flux2_dev',ph3edit:'h3',zimage:'zimage'}[this.$('model').value]||null;}
+  async loadImageLoras(){try{const data=await this.fetch('/zura/studio/loras');this.imageLoraCatalog=Array.isArray(data.loras)?data.loras:[];this.$('image-lora-message').textContent='';this.renderImageLoras();}catch(error){this.$('image-lora-message').textContent=error.message;}}
+  renderImageLoras(){
+    const picker=this.$('image-lora-picker'),list=this.$('image-lora-list'),family=this.imageLoraFamily(),selected=picker.value;
+    picker.innerHTML='<option value="">Choose an installed LoRA</option>'+this.imageLoraCatalog.map(entry=>{const unusable=!entry.usable||/ic[-_]lora/i.test(entry.name)||entry.metadata_family&&entry.metadata_family!==family;return `<option value="${escape(entry.name)}" ${unusable?'disabled':''}>${escape(entry.name)}${unusable?' · incompatible':''}</option>`;}).join('');
+    picker.value=selected;
+    list.innerHTML=this.imageLoras.map((item,index)=>{const info=this.imageLoraCatalog.find(entry=>entry.name===item.name),unknown=!info?.metadata_family;return `<div class="zc-image-lora-row"><strong>${escape(item.name)}</strong><button type="button" data-image-lora-remove="${index}" aria-label="Remove ${escape(item.name)}">Remove</button><label>Strength<input type="number" min="-2" max="2" step="0.05" value="${escape(item.strength)}" data-image-lora-index="${index}" data-image-lora-field="strength"/></label>${unknown?`<label class="zc-check"><input type="checkbox" data-image-lora-index="${index}" data-image-lora-field="confirm" ${item.confirm_unknown?'checked':''}/> I checked this LoRA matches the selected image model</label>`:''}</div>`;}).join('');
+    this.$('image-lora-add').disabled=!family||this.imageLoras.length>=4||!!this.job||!!this.pendingSubmission||this.submitting;
+    picker.disabled=!!this.job||!!this.pendingSubmission||this.submitting;list.querySelectorAll('input,button').forEach(control=>control.disabled=!!this.job||!!this.pendingSubmission||this.submitting);
+  }
+  async imageGraph(config){
+    if(config.image_intent==='hdri')config=await this.hdri.prepareConfig(config);
+    if(config.edit_area?.enabled){
+      const capabilities=this.imageAreaCapabilities;
+      if(!capabilities?.available)throw Error('Set up Smart Image Crop and Stitch, then refresh models to use a painted edit area. Whole-image editing is still available.');
+      config={...config,smart_crop_schema:capabilities.schema};
+    }
+    if(IMAGE_MODELS.find(model=>model.id===config.model)?.provider)return buildImageGraph({...config,loras:[]});
+    if(!config.loras?.length)return buildImageGraph(config);
+    const result=await this.fetch('/zura/studio/image-loras/validate',{model:config.model,loras:config.loras});
+    if(!Array.isArray(result.loras)||result.loras.length!==config.loras.length)throw new Error('Could not validate the selected image LoRAs.');
+    return buildImageGraph({...config,loras:result.loras});
+  }
+  config(){const intermediate=aeIntermediateImage(this),request=this.rippleImage?.request,retainLayerContext=this.mode==='image'&&this.imageIntent!=='hdri'&&request?.workspace?.platePrimary&&this.rippleImage.current(request);const config={...(retainLayerContext?{retain_layer_context:true}:{}),...(intermediate?{ae_intermediate_image:intermediate}:{}),image_intent:this.imageIntent||'standard',...(!this.outpaintGuide?.request&&(this.rippleImage?.request||this.rippleImage?.stored)?{ripple_guide:(this.rippleImage.request||this.rippleImage.stored).id}:{}),...(this.outpaintGuide?.request?{outpaint_guide:this.outpaintGuide.request.id}:{}),edit_area:this.imageArea?.config()||null,operation:this.imageOperation,editMainMissing:!!this.editMainMissing,autoCanvasSuppressed:!!this.autoCanvasSuppressed,model:this.$("model").value||(this.imageOperation==='edit'?'qwen2511':'flux2'),prompt:this.$("prompt").value,shape:this.$("shape").value,processingResolution:this.imageProcessingResolution,deliveryResolution:this.imageDeliveryResolution,openAIQuality:this.$('openai-quality')?.value||'auto',references:this.references.map(r=>({...r})),loras:IMAGE_MODELS.find(model=>model.id===this.$('model').value)?.provider?[]:this.imageLoras.map(l=>({...l})),width:Number(this.$("width").value),height:Number(this.$("height").value),seed:Number(this.$("seed").value),random:this.$("random").checked};if(this.imageOperation==='edit'&&!request&&this.imageIntent!=='hdri'){config.image_layer_base=this.imageLayers?.generationBase(config)||null;config.retain_layer_context=!!config.image_layer_base;}if(config.image_layer_base){try{const guide=this.outpaintGuide?.request;config.image_delivery_size=guide?{width:guide.width,height:guide.height}:imageResolutionPlan(config).output;}catch{}}return this.imageIntent==='hdri'?{...config,operation:'create',editMainMissing:false,edit_area:null,...environmentSize(config),shape:'custom',processingResolution:'manual',deliveryResolution:'custom'}:config;}
+  async setImageOperation(operation,{useCanvas=true}={}){
+    this.imageAttachmentPreview?.close();
+    if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;
+    const previous=this.$('model').value;
+    this.imageIntent='standard';this.imageOperation=operation;
+    if(isStudioOpenAI(previous)&&this.outputSettings.openAI.enabled)
+      this.$('model').value=previous.replace(/edit$/,'')+(operation==='edit'?'edit':'');
+    for(const option of this.$('model').querySelectorAll('option'))option.hidden=!!this.models.find(m=>m.id===option.value)?.edit!==(operation==='edit');
+    if(!this.models.some(m=>m.id===this.$('model').value&&!!m.edit===(operation==='edit')))this.$('model').value=this.models.find(m=>m.ready&&!!m.edit===(operation==='edit'))?.id||this.models.find(m=>!!m.edit===(operation==='edit'))?.id||'';
+    this.save();this.render();
+    if(operation==='edit'&&useCanvas&&!this.autoCanvasSuppressed)await this.useCanvasReference();
+  }
+  removeImageReference(index){
+    if(!Number.isInteger(index)||index<0||index>=this.references.length)return;
+    this.imageAttachmentPreview?.close();
+    const main=index===0&&(this.imageOperation!=='edit'||!this.editMainMissing);
+    this.references.splice(index,1);
+    if(main){this.editMainMissing=true;this.autoCanvasSuppressed=true;this.clearImageResult();}
+  }
+  clearImageResult(){
+    this.imageAttachmentPreview?.close();
+    this.selectedImage=-1;this.autoCanvasSuppressed=true;
+    if(this.imageComparison)this.imageComparison.active=false;
+    this.save();this.renderGallery();this.render();
+  }
+  async useCanvasReference(){
+    const file=this.items[this.selectedImage||0]?.file;if(!file?.filename)return;
+    const origin=JSON.stringify([file.filename,file.subfolder||'',file.type||'output']);
+    const existing=this.references.find(r=>r.canvasOrigin===origin);
+    if(existing){this.editMainMissing=false;this.references=[existing,...this.references.filter(r=>r!==existing)];this.save();this.render();return;}
+    this.uploading=true;this.message('Adding the canvas image as Image 1…');this.render();
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);
+    try{
+      const response=await this.api.fetchApi('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||'output'}),{signal:controller.signal});
+      if(!response.ok)throw new Error('Could not load the canvas image. Choose Edit image again to retry.');
+      const body=new FormData();const blob=await response.blob(),dimensions=await referenceDimensions(blob);body.append('image',blob,crypto.randomUUID()+'.png');body.append('subfolder','zura_images/references');body.append('type','input');
+      const uploaded=await this.api.fetchApi('/upload/image',{method:'POST',body,signal:controller.signal});
+      if(!uploaded.ok)throw new Error('Could not add the canvas image. Choose Edit image again to retry.');
+      const asset=await uploaded.json();if(!asset.name)throw new Error('ComfyUI did not return the canvas reference.');
+      this.editMainMissing=false;this.references=[{...dimensions,name:file.filename,filename:asset.name,subfolder:asset.subfolder||'',file:(asset.subfolder?asset.subfolder+'/':'')+asset.name,canvasOrigin:origin},...this.references];
+      this.save();this.message('');
+    }catch(error){this.message(error.name==='AbortError'?'Adding the canvas image timed out. Choose Edit image again to retry.':error.message);}
+    finally{clearTimeout(timer);this.uploading=false;this.render();}
+  }
+  save(){const painting=this.draft?.paintaplate_canvas;this.draft=this.config();if(painting)this.draft.paintaplate_canvas=painting;try{this.storage.setItem(KEY,JSON.stringify({draft:this.draft,items:this.items,selectedImage:this.selectedImage,job:this.job,pendingSubmission:this.pendingSubmission}));return true;}catch{this.message("Browser storage is full. Your generated files remain saved on disk.");return false;}}
+  message(text){this.$("message").textContent=text||"";this.$("message").hidden=!text;}
+  open(){
+    if(this.root?.ownerDocument&&(!this.workflowProgress||this.workflowProgress.closed))this.workflowProgress=new StudioWorkflowProgress(this);
+    this.modelDownloadClosed=false;
+    this.imageArea?.open();
+    this.videoComposer?.ltxOutput?.open();
+    this.disposePopovers=installPopoverDismissal(this.root);
+    this.show(this.mode||'video');
+  }
+  openHDR({preferSource=false}={}){
+    const tool=this.studio.hdrTool;if(!tool)return;
+    if(this.mode!=='hdr')this.hdrReturnMode=this.mode||'video';
+    const destination=this.mode==='outpaint'?'frame extension':this.mode==='video'?'LTX performance':'paintout';
+    tool.$('use-video').textContent='Use in '+destination;
+    if(preferSource&&['outpaint','paintout','video'].includes(this.mode))tool.$('mode').value='native';
+    tool.$('back').onclick=()=>this.show(this.hdrReturnMode||'video');
+    tool.onUseVideo=this.mode==='paintout'&&this.paintout&&this.studio.modelStatus?.hdr_paintout_handoff?async(asset,colour,output)=>{
+      const exports={hlg_and_exr:'EXR + HLG video',hlg_video:'HLG video',acescg_exr:'EXR sequence'};
+      await this.paintout.importStudioHDR(asset.id,colour,exports[output]||'HLG video');this.show('paintout');
+    }:this.mode==='video'&&this.studio.modelStatus?.native_hdr_performance&&this.studio.config.engine==='local'&&this.studio.config.workflow_mode==='motion'&&this.studio.config.edit_area==='scene'?async(asset,colour)=>{
+      const source=await this.fetch('/zura/studio/ltx/hdr-performance/source',{asset_id:asset.id,colour_space:colour});
+      const parts=source.file.split('/');source.url=this.api.apiURL('/view?'+new URLSearchParams({filename:parts.pop(),subfolder:parts.join('/'),type:'input'}));
+      this.studio.source=source;this.studio.hdrSourceLook=false;this.studio.project=null;this.studio.lastVideo=null;this.storage.removeItem('genj-studio-project');
+      Object.assign(this.studio.config,{start:0,duration:Math.min(2,source.duration),mask_points:[],ltx_output:'hlg_and_exr'});
+      this.studio.trimSeeking=false;this.studio.trimSeekTime=null;this.studio.pointFrameStart=0;this.studio.syncForm();this.show('video');this.studio.render();
+      this.studio.message('HDR video loaded. Choose an HDR EXR or use the source frame for its appearance.');
+    }:this.mode==='outpaint'&&this.outpaint?.capabilities?.hdr_expand_experiment?async(asset,colour)=>{
+      await this.outpaint.importStudioHDR(asset,colour);this.show('outpaint');
+    }:null;
+    tool.onUseResult=this.mode==='paintout'&&this.paintout&&this.studio.modelStatus?.hdr_paintout_handoff?async(ref,output)=>{
+      const exports={hlg_and_exr:'EXR + HLG video',hlg_video:'HLG video',acescg_exr:'EXR sequence'};
+      await this.paintout.importStudioHDROutput(ref,exports[output]||'HLG video');this.show('paintout');
+    }:null;
+    let ref=null,source=null;
+    if(!preferSource&&this.mode==='frames'&&this.frames&&!this.frames.$('result').hidden){
+      const file=this.frames.selectedResult,item=this.frames.items.find(value=>value.file===file||value.file?.filename===file?.filename&&value.file?.subfolder===file?.subfolder);
+      if(item?.config?.engine==='ltx'){ref=file;tool.$('mode').value='sdr';}
+    }else if(this.mode==='outpaint'&&this.outpaint){if(!preferSource&&!this.outpaint.result.hidden){ref=this.outpaint.outputRef;if(ref&&typeof this.outpaint.outputIsHDR==='boolean')tool.$('mode').value=this.outpaint.outputIsHDR?'native':'sdr';}else source=this.outpaint.source;}
+    else if(!preferSource&&this.mode==='paintout'&&this.paintout?.view==='result'){
+      const result=this.paintout.result;ref=[result?.master,result?.file].find(file=>/\.(mp4|mov|mkv|webm)$/i.test(file?.filename||''));
+    }else if(!preferSource&&this.mode==='video'&&this.studio.config.engine==='local')ref=this.studio.project?.results?.at(-1)?.asset;
+    tool.setOutput(ref);
+    if(!ref&&source?.id)tool.setOwnAsset(source);
+    else if(!ref&&this.mode==='video'&&this.studio.source?.id){tool.$('source-kind').value='upload';tool.updateMode();}
+    else if(!ref){tool.$('source-kind').value='own';tool.updateMode();}
+    this.show('hdr');
+  }
+  ensureRippleWorkspace(intent){
+    intent=intent||this.ripple?.intent||'edit';intent=intent==='relight'?'relight':'edit';this.rippleWorkspaces??=new Map();if(this.ripple&&!this.rippleWorkspaces.has(this.ripple.intent||'edit'))this.rippleWorkspaces.set(this.ripple.intent||'edit',this.ripple);
+    if(!this.rippleWorkspaces.has(intent)){const workspace=new RippleWorkspace(this,{intent});installRippleJobs(workspace);this.rippleWorkspaces.set(intent,workspace);}
+    this.ripple=this.rippleWorkspaces.get(intent);
+    this.rippleImage??=new RippleImageHandoff(this);
+    this.editRippleFrame=(workspace,anchor)=>this.rippleImage.edit(workspace,anchor);
+    return this.ripple;
+  }
+  show(mode){
+    if(this.mode!==mode)closeAttachmentPreview(this.root);
+    if(this.mode==='paint_vfx'&&mode!=='paint_vfx')this.paint_vfx?.deactivate();
+    this.mode=mode;this.root.dataset.workspace=mode;
+    const globalModels=this.studio.$('model-downloads');if(globalModels){globalModels.hidden=!['video','image'].includes(mode);globalModels.open=false;}
+    // Readiness for the main video recipe must not label unrelated workspaces.
+    const recipeStatus=this.root.querySelector('#gs-models');if(recipeStatus)recipeStatus.hidden=mode!=='video';
+    if(mode==='image'){if(this.hdri)this.hdri.closed=false;this.browserConnection?.open();this.imageModelSetup?.resume();}else this.browserConnection?.close();
+    if(mode==='paint_vfx')this.paint_vfx??=new PaintVFXWorkspace(this);
+    if(mode==='frames')this.frames??=new FrameVideoWorkspace(this);
+    if(mode==='director')this.director??=new DirectorWorkspace(this);
+    if(mode==='references')this.referencesVideo??=new ReferenceVideoWorkspace(this);
+    if(mode==='paintout')this.paintout=getPaintoutWorkspace(this);
+    if(mode==='watermark')this.watermark=getWatermarkWorkspace(this);
+    if(mode==='outpaint')this.outpaint??=new OutpaintWorkspace(this);
+    if(mode==='switch_x')this.switchX??=new SwitchXWorkspace(this);
+    if(mode==='ripple')this.ensureRippleWorkspace();
+    if(mode==='alpha')this.alpha??=new AlphaWorkspace(this);
+    if(mode==='interpolation')this.interpolation??=new InterpolationWorkspace(this);
+    else this.interpolation?.close();
+    if(mode==='face_fix')this.face_fix??=new FaceFixWorkspace(this);
+    if(mode==='passes')this.passes??=new ExtractPassesWorkspace(this);
+    if(mode==='upscale')this.upscale??=new UpscaleWorkspace(this);
+    if(mode==='extend_length')this.extendLength??=new ExtendLengthWorkspace(this);
+    if(mode==='panorama')this.panorama??=new PanoramaCameraWorkspace(this);
+    this.videoComposer?.mountWorkflow(mode);
+    // Set real visibility as well as the CSS state, so another page cannot
+    // cover navigation when the workspace changes or styles are still loading.
+    const pages={'.zs-switch-page':'switch_x','.zvfx-page':'paint_vfx','.zdir-page':'director','.zc-home':'home','.zc-image-page':'image','.zf-page:not(.zr-page):not(.zp-page):not(.zh-page)':'frames','.zr-page':'references','.zp-page:not(.zwm-page)':'paintout','.zwm-page':'watermark','.zh-page':'hdr','.zo-page':'outpaint','.zru-page':'ripple','.zalpha-page:not(.zup-page):not(.zpasses-page):not(.zinterp-page):not(.zface-fix-page)':'alpha','.zinterp-page':'interpolation','.zpasses-page':'passes','.zface-fix-page':'face_fix','.zup-page:not(.zup-extend)':'upscale','.zup-extend':'extend_length','.zpc-page':'panorama','.gs-workspace':'video','.gs-steps':'video'};
+    for(const child of this.root.children)for(const [selector,space] of Object.entries(pages))if(child.matches(selector))child.hidden=mode!==space||(space==='ripple'&&child!==this.ripple?.page);
+    for(const b of this.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space===(['switch_x','face_fix','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(mode)?'video':mode)?'page':'false');
+    this.root.querySelectorAll('video,audio').forEach(m=>m.pause());
+    this.root.querySelector('#zc-open-hdr').setAttribute('aria-current',mode==='hdr'?'page':'false');
+    if(mode==='hdr')this.studio.hdrTool?.activate();else this.studio.hdrTool?.deactivate();
+    if(mode==='video'){this.videoComposer?.sync();if(this.studio.modelDownloads?.context?.route==='image')this.studio.modelDownloads.setContext(null);this.studio.updateModelStatus();}
+    if(mode==='image')this.render();
+    if(mode==='image'&&!this.models.length)this.loadModels();
+    if(mode==='paint_vfx')void this.paint_vfx.open();
+    if(mode==='frames')this.frames.open();
+    if(mode==='director')this.director.open();
+    if(mode==='references')this.referencesVideo.open();
+    if(mode==='paintout')this.paintout.open();
+    if(mode==='watermark')this.watermark.open();
+    if(mode==='outpaint')this.outpaint.open();
+    if(mode==='switch_x')this.switchX.open();
+    if(mode==='ripple')this.ripple.open();
+    if(mode==='alpha')this.alpha.open();
+    if(mode==='passes')this.passes.open();
+    if(mode==='face_fix')this.face_fix.open();
+    if(mode==='interpolation')this.interpolation.open();
+    if(mode==='upscale')this.upscale.open();
+    else this.upscale?.comparison.hide();
+    if(mode==='extend_length')this.extendLength.open();
+    else this.extendLength?.video.pause();
+    if(mode==='panorama')this.panorama.open();
+    if(this.job||this.pendingSubmission)this.startPolling();
+    if(mode==='image'||mode==='ripple')void this.rippleImage?.resume();
+    this.rippleImage?.syncImageUI();
+    this.imageArea?.sync();this.imageLayers?.sync();this.hdri?.sync();if(this.plate?.inline)this.plate.surface?.sync();
+    this.plate?.sync();this.studio.characterFlow?.sync();this.studio.aeBridge?.modeChanged();
+  }
+  openAIAvailabilityChanged(enabled){
+    if(this.allImageModels){
+      this.syncImageModelOptions(this.$('model').value||this.draft.model);
+      this.render();
+    }
+    const s=this.studio;
+    if(!enabled&&isStudioOpenAI(s.config?.opening_model)&&!s.busy&&s.project?.phase!=='working')
+      s.changeOpeningModel(s.config.workflow_mode==='camera'?'flux3':'klein9b');
+    else s.render();
+  }
+  syncImageModelOptions(preferred){
+    this.models=this.allImageModels.filter(m=>!m.apiModel||this.outputSettings?.openAI?.enabled);
+    const edit=this.imageOperation==='edit', select=this.$('model');
+    const groups=[
+      ['Local models',m=>!m.provider],
+      ['Browser sign-in · no API credits',m=>m.provider&&!m.apiModel],
+      ['OpenAI API key · uses API credits',m=>m.apiModel],
+    ];
+    select.innerHTML=groups.map(([label,filter])=>{
+      const options=this.models.filter(filter);
+      return options.length?'<optgroup label="'+label+'">'+options.map(m=>'<option value="'+m.id+'" '+(!!m.edit===edit?'':'hidden')+'>'+escape(m.name)+(m.apiModel?' · API key':m.provider?' · Browser sign-in':'')+(m.ready?'':' · Setup needed')+'</option>').join('')+'</optgroup>':'';
+    }).join('');
+    if(!this.allImageModels.some(m=>m.id===preferred))preferred=this.draft.model;
+    select.value=this.models.find(m=>m.id===preferred&&!!m.edit===edit)?.id||
+      this.models.find(m=>m.ready&&!!m.edit===edit)?.id||this.models.find(m=>!!m.edit===edit)?.id||'';
+  }
+  async loadModels(){
+    if(this.loading){await this.modelsReady;return;}this.loading=true;let modelsFinished;this.modelsReady=new Promise(resolve=>{modelsFinished=resolve;});
+    try{
+      const types=[...new Set(IMAGE_MODELS.flatMap(m=>Object.values(buildImageGraph({model:m.id,prompt:"check",references:m.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]})).map(n=>n.class_type)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
+      const parts=await Promise.all(types.map(t=>this.fetch("/object_info/"+t).catch(error=>{if(error.status===404)return {};throw error;})));
+      const nodeInfo=Object.assign({},...parts);this.imageAreaCapabilities=smartCropCapabilities(nodeInfo);this.allImageModels=imageAvailability(nodeInfo);
+      let available=[],activeDownload=null;try{const catalogue=await this.fetch('/zura/studio/model-downloads');available=catalogue.models||[];activeDownload=catalogue.active||null;}catch{}
+      const map={flux2:'flux2_klein_9b',flux2bf16:'flux2_klein_9b_bf16',flux3:'flux3_klein',flux3bf16:'flux3_klein_bf16',flux3edit:'flux3_klein',flux3editbf16:'flux3_klein_bf16',zimage:'zimage_turbo',klein9b:'flux2_klein_9b',klein9bbf16:'flux2_klein_9b_bf16',qwen2511:'qwen2511',qwen21edit:'qwen21',flux2devedit:'flux2_dev',ph3edit:'ph3_image_edit'};
+      // The catalogue pins a download version, not every valid local conversion.
+      // Keep Comfy's file/node readiness separate from overwrite protection.
+      for(const model of this.allImageModels){const pack=available.find(p=>p.id===map[model.id]);model.variants=(pack?.files||[]).filter(file=>file.incomplete).map(file=>file.filename);}
+      this.syncImageModelOptions(this.$('model').value||this.draft.model);
+      this.$('setup').innerHTML=this.allImageModels.map(m=>{
+        if(m.apiModel)return '<div class="zc-model-setup" data-image-model="'+m.id+'" hidden><p>'+escape(m.hint)+'</p></div>';
+        if(m.provider)return `<div class="zc-model-setup" data-image-model="${escape(m.id)}"><strong>${escape(m.name)} · Browser sign-in</strong><p>${m.ready?'Connect your account beside the prompt. No model download or API key.':'Update Zura Nodes and restart ComfyUI to load '+escape(m.node)+'.'}</p><p>Your website plan limits apply. References are uploaded to the provider. Choose an installed browser beside the sign-in button. Safari is available on macOS. This unofficial connection can be affected by website changes.</p></div>`;
+        const pack=available.find(p=>p.id===map[m.id]);
+        const gb=n=>(n/1e9).toFixed(2)+' GB';
+        const files=pack?.files?.map(f=>`${escape(f.filename)} · ${gb(f.size_bytes)}${f.installed?' · installed':f.incomplete?' · existing version differs from this download; it will not be overwritten':''}`).join('<br>')||'';
+        const blocked=pack?.files?.some(f=>f.incomplete);
+        const sources=pack?[...new Set(pack.files.map(f=>f.repo).filter(Boolean))].map(repo=>`<a href="https://huggingface.co/${escape(repo)}" target="_blank" rel="noopener noreferrer">${escape(repo)}</a>`).join(' · '):'';
+        const requiredNodes=groupMissingNodes(m.missing).packs;
+        const nodeSetup=requiredNodes.map(source=>`<p><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.name)}</a> · ${escape(source.missing.join(', '))}${source.note?`<br>${escape(source.note)}`:''}</p>`).join('');
+        const download=pack&&pack.remaining_bytes?`<p>${files}</p><p>${gb(pack.remaining_bytes)} to download. Sign in and accept the licence if required.</p>${pack.note?`<p>${escape(pack.note)}</p>`:''}<p>${sources}</p><a href="${escape(pack.license_url)}" target="_blank" rel="noopener noreferrer">Review licence and access</a> <button type="button" data-download-model="${escape(pack.id)}" ${blocked?'disabled':''}>${blocked?'Check existing files':'Download model'}</button> <button type="button" data-download-cancel="${escape(pack.id)}" hidden>Cancel</button><progress data-download-progress="${escape(pack.id)}" max="100" value="0" hidden></progress><p data-download-status="${escape(pack.id)}" aria-live="polite"></p>`:'';
+        const variantNote=m.variants.length?`<p>Local file differs from the pinned download: ${escape(m.variants.join(', '))}. This can be another version; file size alone does not establish compatibility. The existing file is retained.</p>`:'';
+        return `<div class="zc-model-setup" data-image-model="${escape(m.id)}"><strong>${escape(m.name)}</strong><p>${m.ready?"Available in ComfyUI":escape("Missing: "+m.missing.join(", "))}</p>${variantNote}${nodeSetup}${download||`<a href="${escape(m.url)}" target="_blank" rel="noopener noreferrer">Model files & instructions</a>`}</div>`;
+      }).join("");
+      this.imageDownloadPackages=available;for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelAccess=new Map();
+      for(const pack of available){const model=this.models.find(m=>map[m.id]===pack.id),host=model&&this.$('setup').querySelector(`[data-image-model="${model.id}"]`);if(!host||!pack.remaining_bytes)continue;
+        const access=new ModelAccess(host,(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.startModelDownload(pack.id));access.setFiles(pack.files);this.imageModelAccess.set(pack.id,access);
+        for(const file of pack.files.filter(f=>!f.installed&&f.gated&&f.browser_url)){const actions=document.createElement('div');actions.className='zura-browser-model-actions';const link=document.createElement('a');link.textContent=`Download ${file.filename} in browser`;link.href=file.browser_url;link.target='_blank';link.rel='noopener noreferrer';const install=document.createElement('button');install.type='button';install.textContent='Install downloaded file';install.disabled=!!file.incomplete;install.onclick=()=>this.importImageModelFile(pack,file);actions.append(link,install);host.append(actions);}
+      }
+      this.$('setup').onclick=event=>{const button=event.target.closest('[data-download-model]');if(button)this.startModelDownload(button.dataset.downloadModel);const cancel=event.target.closest('[data-download-cancel]');if(cancel&&this.modelDownloadJob)this.fetch('/zura/studio/model-downloads/'+encodeURIComponent(this.modelDownloadJob)+'/cancel',{}).catch(error=>this.message(error.message));};
+      if(activeDownload?.id&&!this.modelDownloadActive&&this.$('setup').querySelector(`[data-download-status="${activeDownload.model_id}"]`))void this.startModelDownload(activeDownload.model_id,activeDownload.id);
+    }
+    catch(e){this.message(e.message);}finally{this.loading=false;modelsFinished();this.render();}
+  }
+  async importImageModelFile(pack,file){
+    if(this.modelDownloadActive)return;this.modelDownloadActive=true;
+    const set=text=>this.$('setup').querySelectorAll(`[data-download-status="${pack.id}"]`).forEach(node=>node.textContent=text);
+    try{set('Choose the completed model download.');const data=await importModelFile('/zura/studio/model-downloads',pack.id,file,(done,total)=>set(`Importing ${file.filename} · ${Math.floor(done/total*100)}%`));this.modelDownloadActive=false;if(data.cancelled){set('');return;}await this.startModelDownload(pack.id,data.id);}
+    catch(error){set(error.message);}
+    finally{this.modelDownloadActive=false;}
+  }
+  async startModelDownload(modelId,existingJobId=null){
+    const entries=()=>[...this.$('setup').querySelectorAll(`[data-download-status="${modelId}"]`)];
+    const set=text=>entries().forEach(e=>e.textContent=text);
+    if(this.modelDownloadActive){set('A model download is already running.');return;}
+    this.modelDownloadActive=true;
+    try{
+      if(!existingJobId){const access=this.imageModelAccess?.get(modelId);if(access&&!await access.check(this.imageDownloadPackages?.find(pack=>pack.id===modelId)?.files||[])){access.root.closest('.zc-advanced')?.setAttribute('open','');access.root.open=true;return;}}
+      set(existingJobId?'Reconnecting to the existing download…':'Starting download…');
+      let job;
+      if(existingJobId)job={id:existingJobId};
+      else try{job=await this.fetch('/zura/studio/model-downloads',{model_id:modelId});}
+      catch(startError){
+        let catalogue;
+        while(!this.modelDownloadClosed){
+          try{catalogue=await this.fetch('/zura/studio/model-downloads');break;}
+          catch{set('Connection lost. Checking whether the download started…');await new Promise(resolve=>setTimeout(resolve,1000));}
+        }
+        if(this.modelDownloadClosed)return;
+        if(catalogue?.active?.id&&catalogue.active.model_id===modelId){job={id:catalogue.active.id};set('Reconnecting to the existing download…');}
+        else if(catalogue?.active?.id)throw new Error('Another model download is already running. Refresh models to see its progress.');
+        else throw startError;
+      }
+      if(!job.id)throw new Error('Download could not be started.');
+      this.modelDownloadJob=job.id;
       this.$('setup').querySelectorAll(`[data-download-cancel="${modelId}"],[data-download-progress="${modelId}"]`).forEach(e=>e.hidden=false);
       for(;;){
         if(this.modelDownloadClosed)break;
