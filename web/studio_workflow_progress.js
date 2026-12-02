@@ -57,6 +57,8 @@ export function workflowProgress(owner){
     w=owner.upscale;view=flow(mode,'Upscale video',['Source','Upscale','Result'],running(w)?1:w?.result?2:0,w?.result);
   }else if(mode==='interpolation'){
     w=owner.interpolation;view=flow(mode,'Frame interpolation',['Source','Settings','Interpolate','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
+  }else if(mode==='face_fix'){
+    w=owner.face_fix;view=flow(mode,'Face Fix',['Source','Portrait','Repair','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='alpha'||mode==='passes'){
     w=owner[mode];view=flow(mode,mode==='passes'?'Extract passes':'Extract alpha',['Source','Settings','Extract','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='hdr'){

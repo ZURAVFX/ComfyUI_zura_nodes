@@ -24,6 +24,7 @@ function workspaceFor(creative){
     case 'switch_x': return creative.switchX;
     case 'ripple': return creative.ripple;
     case 'alpha': return creative.alpha;
+    case 'face_fix': return creative.face_fix;
     case 'passes': return creative.passes;
     case 'interpolation': return creative.interpolation;
     case 'extend_length': return creative.extendLength;
@@ -52,7 +53,7 @@ export function studioWorkspaceBusy(creative){
     workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||
     workspace?.hdrOutput?.busy||invokeBusy(workspace)
   );
-  if(mode==='paintout'||mode==='watermark'||mode==='ripple'||mode==='alpha'||mode==='passes'||mode==='interpolation'||mode==='switch_x'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
+  if(mode==='paintout'||mode==='watermark'||mode==='ripple'||mode==='alpha'||mode==='passes'||mode==='face_fix'||mode==='interpolation'||mode==='switch_x'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
   if(mode==='outpaint')return !!(
     workspace?.job||workspace?.submitting||workspace?.hdrSubmitting||
     workspace?.layers?.busy||workspace?.hdrDelivery?.busy||invokeBusy(workspace)
@@ -264,7 +265,7 @@ export async function resetStudioWorkspace(creative){
   }
   if(mode==='extend_length')return creative?.extendLength?.reset?.()===true;
   if(mode==='upscale')return creative?.upscale?.reset?.()===true;
-  if(mode==='alpha'||mode==='passes'||mode==='interpolation'){
+  if(mode==='alpha'||mode==='passes'||mode==='face_fix'||mode==='interpolation'){
     if(typeof creative?.[mode]?.reset!=='function')return false;
     const result=await creative[mode].reset();
     if(result!==false)creative.show?.(mode);
@@ -338,6 +339,7 @@ function modeLabel(mode){
     ripple:'Ripple editing',
     alpha:'Extract alpha',
     passes:'Extract passes',
+    face_fix:'Face Fix',
     interpolation:'Frame interpolation',
     upscale:'Upscale video',
     extend_length:'Extend length',
