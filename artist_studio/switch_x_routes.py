@@ -9,6 +9,7 @@ from .switch_x_graph import (
     context_budget, context_windows, generation_graph, model_length,
 )
 from .switch_x_media import STILLS, active_picture, canvas, input_path, opened, source_info
+from .switch_x_refinement import face_model_path
 
 
 def processing_size(width, height, config):
@@ -145,6 +146,9 @@ def build(config):
 def native_context_graph(config, path, refs, instruction, width, height, side,
                          total, source_frames, seed, steps, audio_file):
     faster = config.get("fasterSegments", False)
+    refine_source_face = bool(config.get("refineSourceFace"))
+    if refine_source_face:
+        face_model_path()
     budget = context_budget(24, float(config.get("segmentSeconds", 2)), reduce_padding=faster)
     opening_look = bool(refs and config.get("openingLook"))
     if opening_look:
@@ -182,7 +186,8 @@ def native_context_graph(config, path, refs, instruction, width, height, side,
         "images": ["decode", 0], "source": source, "side": side, "native": True,
         "source_resolution": bool(faster), "lossless": bool(config.get("lossless", False)),
         "audio_file": audio_file or "", "mute": not bool(audio_file),
-    }}
+        "lock_opening_geometry": opening_look, "refine_source_face": refine_source_face,
+    }, "_meta": {"title": "Refine source face and export" if refine_source_face else "Export shot"}}
     return graph
 
 

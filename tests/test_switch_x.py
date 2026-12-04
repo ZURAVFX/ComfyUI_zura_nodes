@@ -133,12 +133,47 @@ class OneGeneration(unittest.TestCase):
     def test_native_opening_look_anchors_the_first_frame_and_crops_only_the_motion_reference(self):
         with patch.object(routes, "active_picture", return_value=(384, 0, 896, 720)):
             g = self.graph(97, method="native", segmented=True, openingLook=True)
+        self.assertTrue(g["finish"]["inputs"]["lock_opening_geometry"])
         self.assertEqual(g["opening_look"]["inputs"]["image"], ["ref_0", 0])
         self.assertEqual(g["opening_anchor"]["inputs"]["frame_idx"], 0)
         self.assertEqual(g["guide"]["inputs"]["conditioning"], ["opening_anchor", 0])
         self.assertEqual(g["plates"]["inputs"]["active_picture"], "384,0,896,720")
         self.assertEqual(g["opening_anchor"]["inputs"]["latent"], ["scene", 1])
         self.assertIn("Animate <Picture 1> as the full-frame shot", g["scene"]["inputs"]["prompt"])
+
+    def test_face_refinement_is_opt_in_and_checks_setup_before_generation(self):
+        options = dict(method="native", segmented=True)
+        with patch.object(routes, "face_model_path", side_effect=ValueError("Install the face model")) as model:
+            default = self.graph(97, **options)["finish"]["inputs"]
+            self.assertFalse(default["refine_source_face"])
+            self.assertFalse(default["lock_opening_geometry"])
+            model.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "Install the face model"):
+                self.graph(97, refineSourceFace=True, **options)
+        with patch.object(routes, "face_model_path", return_value="face.onnx"):
+            finish = self.graph(97, refineSourceFace=True, **options)["finish"]["inputs"]
+        self.assertTrue(finish["refine_source_face"])
+
+    def test_opening_geometry_reduces_stretch_and_preserves_a_pan(self):
+        import cv2
+        import numpy as np
+
+        finishing = importlib.import_module(package.__name__ + ".switch_x_refinement")
+        random = np.random.default_rng(88)
+        base = cv2.resize(random.integers(0, 65535, (18, 32, 3), dtype=np.uint16),
+                          (320, 180), interpolation=cv2.INTER_CUBIC)
+        warp = np.float32([[1, 0, 0], [0, 1.024, -2.148]])
+        stretched = cv2.warpAffine(base, warp, (320, 180), borderMode=cv2.BORDER_REFLECT_101)
+        geometry = finishing.OpeningGeometry()
+        self.assertIs(geometry.apply(base), base)
+        corrected = geometry.apply(stretched)
+        # The outer rows may be interpolated after the inverse warp.
+        def error(frame):
+            return np.abs(frame[4:-4].astype(np.int32) - base[4:-4]).mean()
+
+        self.assertLess(error(corrected), error(stretched) * .6)
+        pan = cv2.warpAffine(base, np.float32([[1, 0, 8], [0, 1, 0]]), (320, 180))
+        self.assertIs(geometry.apply(pan), pan)
 
     def test_colour_offsets_recover_spatial_colour_drift_despite_an_outlier(self):
         import torch

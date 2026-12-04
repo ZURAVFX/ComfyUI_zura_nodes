@@ -513,6 +513,13 @@ CATALOG['panorama_hdri'] = dict(name='Panorama / HDRI · Klein 9B 360 adapter',g
     note='Seamless SDR panorama generation with the matching FLUX.2 Klein 9B model. Real HDR sources and artist-added lights are preserved in float EXR export by the HDRI builder.',
     files=[_file('loras','flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors','nomadoor/flux-2-klein-9B-360-erp-outpaint-lora','64b1a5d1e2dea2d9173a5ea46e09645672e2acfb','flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors',82867136,'204e8b96027f7f329a9327bad763bd2461f7bb0ed3e09e1c6d0a7b9f7ee1a148')])
 
+CATALOG["switchx_face_refine"] = dict(name="SwitchX · face refinement", gated=False,
+        license_url="https://huggingface.co/opencv/face_detection_yunet/blob/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/LICENSE",
+        note="YuNet face landmarks for the optional SwitchX source-performance pass.",
+        files=[_file("detection", "face_detection_yunet_2023mar.onnx", "opencv/face_detection_yunet",
+                     "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310", "face_detection_yunet_2023mar.onnx",
+                     232_589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4")])
+
 def inspect(model_id, locations, filenames=None):
     """Return required files and exact remaining bytes, including shared files."""
     if model_id not in CATALOG:

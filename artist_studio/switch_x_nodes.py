@@ -18,9 +18,11 @@ from .switch_x_graph import OVERLAP_FRAMES, model_length
 from .switch_x_structure import ZuraH3SourceStructure, ZuraSwitchXProtectedLatent
 from .character_mask import editable_mask
 from .section_colour import colour_offsets
+from .switch_x_refinement import OpeningGeometry, SourceFaceRefinement, face_model_path
 
 
 from .switch_x_media import (
+    active_picture,
     alpha_image,
     canvas,
     fit,
@@ -153,9 +155,14 @@ class SwitchLookFrame:
 
 
 def render_master(source, frames, side, directory, lossless, audio_file=None, mute=False, *,
-                  native=False, source_resolution=False):
+                  native=False, source_resolution=False, lock_opening_geometry=False,
+                  face_model=None):
     """Write one continuous video stream and mux the original soundtrack once."""
-    w, h, n, rate = source_info(source)
+    w, h, source_count, source_rate = source_info(source)
+    n, rate = source_count, source_rate
+    geometry = OpeningGeometry() if lock_opening_geometry else None
+    refine = SourceFaceRefinement(face_model) if face_model else None
+    source_crop = (active_picture(source, source_count) or (0, 0, w, h)) if refine else None
     fw, fh, gw, gh = canvas(w, h, side)
     if native:
         n = round(n * 24 / rate)
@@ -179,7 +186,10 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                 stream.codec_context.color_primaries = 1
                 stream.codec_context.color_trc = 1
 
-            timing = repeat(None, n) if native else original.decode(video=0)
+            original_frames = original.decode(video=0)
+            timing = repeat(None, n) if native else original_frames
+            source_index = -1
+            source_rgb = None
             written = 0
             for index, plate in enumerate(timing):
                 from comfy.model_management import throw_exception_if_processing_interrupted
@@ -193,6 +203,22 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                     frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_LANCZOS4)
                 if frame.dtype != np.uint16:
                     frame = (frame.clip(0, 1) * 65535.0).round().astype(np.uint16)
+                if geometry:
+                    frame = geometry.apply(frame)
+                if refine:
+                    if native:
+                        target_index = min(source_count - 1, int(index * source_rate / rate))
+                        if target_index != source_index:
+                            while source_index < target_index:
+                                donor = next(original_frames, None)
+                                if donor is None:
+                                    raise ValueError("The source frames changed before face refinement.")
+                                source_index += 1
+                            source_rgb = donor.to_ndarray(format="rgb24")
+                    else:
+                        source_rgb = plate.to_ndarray(format="rgb24")
+                    left, top, right, bottom = source_crop
+                    frame = refine.apply(frame, source_rgb[top:bottom, left:right], index)
                 output = av.VideoFrame.from_ndarray(frame, format="rgb48le")
                 if index == 0:
                     first_pts = plate.pts if plate is not None else 0
@@ -311,11 +337,13 @@ class SwitchDeliver:
             },
             "optional": {"audio_file": ("STRING",), "mute": ("BOOLEAN", {"default": False}),
                          "native": ("BOOLEAN", {"default": False}),
-                         "source_resolution": ("BOOLEAN", {"default": False})},
+                         "source_resolution": ("BOOLEAN", {"default": False}),
+                         "lock_opening_geometry": ("BOOLEAN", {"default": False}),
+                         "refine_source_face": ("BOOLEAN", {"default": False})},
         }
 
     def finish(self, images, source, side, lossless, audio_file="", mute=False, native=False,
-               source_resolution=False):
+               source_resolution=False, lock_opening_geometry=False, refine_source_face=False):
         import folder_paths
 
         frames = (image.detach().to(dtype=torch.float32, device="cpu").numpy() for image in images)
@@ -327,6 +355,8 @@ class SwitchDeliver:
             lossless,
             input_path(audio_file) if audio_file else None,
             mute, native=native, source_resolution=source_resolution,
+            lock_opening_geometry=lock_opening_geometry,
+            face_model=face_model_path() if refine_source_face else None,
         )
 
         return {"ui": switch_assets(master, preview)}

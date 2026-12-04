@@ -3,7 +3,7 @@ import {workspaceStorage} from './studio_storage.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 
 const storageKey='zura-switch-x-native-v3';
-const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:8,segmented:false,fasterSegments:true,openingLook:true,segmentSeconds:2,depthGuide:false,lossless:false};
+const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:8,segmented:false,fasterSegments:true,openingLook:true,refineSourceFace:false,segmentSeconds:2,depthGuide:false,lossless:false};
 const videoAccept='video/*,.mov,.mkv,.mxf,.avi';
 
 export class SwitchXWorkspace {
@@ -66,6 +66,7 @@ export class SwitchXWorkspace {
           <label data-segment-length hidden>Context length (s)<input data-segmentseconds type="number" min="0.5" max="8" step="0.1" required></label>
           <label data-faster-segments-control hidden title="Limits H3 processing to a 1280 px long edge and exports at the source resolution."><input type="checkbox" data-fastersegments> Faster segments</label>
           <label data-opening-look-control hidden><input type="checkbox" data-openinglook> Use first reference for appearance</label>
+          <label data-refine-source-face-control hidden title="Aligns the source eyes, mouth and expression to the generated face. Use for the same performer."><input type="checkbox" data-refinesourceface> Refine face from source</label>
         </div>
         <details class="zs-switch-advanced"><summary>Render settings</summary><div class="zs-switch-settings">
           <label>Sampling<select data-steps><option value="8">8 steps · Turbo</option><option value="40">40 steps · Ref2VA</option></select></label>
@@ -76,7 +77,7 @@ export class SwitchXWorkspace {
           <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
       </div></div>`;
     owner.root.append(this.page);
-    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','segmentSeconds']){
+    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds']){
       const el=this.$(key);
       if(el.type==='checkbox')el.checked=this.config[key];else el.value=this.config[key];
       el.oninput=()=>{this.config[key]=el.type==='checkbox'?el.checked:el.value;if(key==='method'){this.result=this.results[el.value]||null;this.view=this.result?'result':'source';}this.save();if(['method','audioMode','whiteMeans','maskChannel','segmented','fasterSegments'].includes(key))this.render();};
@@ -152,6 +153,7 @@ export class SwitchXWorkspace {
     this.$('faster-segments-control').hidden=!this.config.segmented;
     const masked=this.config.method==='masked';
     this.$('opening-look-control').hidden=masked||!this.config.segmented||!this.config.refs.length;
+    this.$('refine-source-face-control').hidden=masked||!this.config.segmented;
     this.$('empty').hidden=!!this.config.source||!!this.result;
     this.$('empty').disabled=busy;
     const current=this.owner.studio?.project;
@@ -309,7 +311,8 @@ export class SwitchXWorkspace {
     const {graph}=await this.fetch('/zura/studio/switch-x/graph',{...this.config,selectedAudio});
     const native=this.config.method==='native';
     const finish=this.config.segmented&&!native?'ZuraSwitchXDeliverSegments':'ZuraSwitchXDeliver';
-    if(graph.finish?.class_type!==finish||native&&!graph.windowed_model)
+    if(graph.finish?.class_type!==finish||native&&!graph.windowed_model||
+      native&&this.config.refineSourceFace&&!graph.finish.inputs?.refine_source_face)
       throw Error('Restart ComfyUI to load the current SwitchX backend.');
     return graph;
   }
