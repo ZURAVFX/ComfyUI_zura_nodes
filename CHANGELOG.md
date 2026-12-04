@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.3.87 - 4 December 2026
+
+- Keep the unqualified LTX Layout-to-Render viewport package out of the Studio picker. This patch carries the continuous SwitchX and LTX 2.5 catalogue updates from 1.3.86 into the Registry release.
+
 ## 1.3.86 - 4 December 2026
 
 - Add optional SwitchX segment rendering, configurable context length and a 1% processing-resolution slider. Faster segments uses a smaller H3 canvas and delivers at the source size.
