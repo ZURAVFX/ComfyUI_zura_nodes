@@ -125,6 +125,6 @@ try{
   ui.state.mask='';ui.state.maskProject=null;ui.state.maskRevision=null;doc.mask_revision=null;editor.document.mask_revision=null;
   await plate.select('remove');await settle();assert.equal(editor.stage,'mask','Switching from Paint without a tracked removal mask returns to selection');
   assert.equal(ui.state.anchors,anchors,'Switching operations keeps accepted edited frames');assert.ok(visible(editor.$('track')));
-  ui.job=queued;ui.render();assert.equal(surface.$('source').disabled,true);assert.equal(surface.$('trim').disabled,true);
+  ui.job=queued;ui.render();assert.equal(surface.replaceSource.disabled,true);assert.equal(surface.$('trim').disabled,true);
   console.log('Remove flow: visible source/trim/mask/track/clean/render controls, exact request sequence, cancellation access, prompt routing and Paint-to-Remove recovery passed');
 }finally{ui.close();clearTimeout(editor.saveTimer);clearTimeout(editor.autoPreviewTimer);}

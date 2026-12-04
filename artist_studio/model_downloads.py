@@ -294,6 +294,64 @@ CATALOG.update({
 
 # Full packages keep a fresh installation usable in one action. Installed
 # shared files are recognised by inspect() and never downloaded again.
+# Additional official LTX 2.5 adapters for use with their publisher workflows.
+for package_id, (name, repo, revision, filename, size, digest) in {
+    "ltx25_ingredients": ("Ingredients", "Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients",
+        "e7ab724d46630b9f8b974c7ed807826ab040f4e6", "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors",
+        1308787472, "ff873a5beada3c579a8137c7c53343916f78bcc9a529ba910143073fe8715e95"),
+    "ltx25_day_to_night": ("Day to night", "Lightricks/LTX-2.5-22b-IC-LoRA-Day-To-Night",
+        "efacd584eb2275c1cbf82c3d80093c428d4382cd", "ltx-2.5-22b-ic-lora-day-to-night-0.9.safetensors",
+        327318440, "2212838ea446628a07eddb57734427b2150e9cf159b19360cda28365a30b275b"),
+    "ltx25_water_simulation": ("Water simulation", "Lightricks/LTX-2.5-22b-IC-LoRA-Water-Simulation",
+        "9e390ae5224c8416dc5e627e445c10fa9fca3ab6", "ltx-2.5-22b-ic-lora-water-simulation-0.9.safetensors",
+        906080568, "58c244d24a4381858749e66fae9fd1b91aec6b546f83f3f81a7a10b4934a7857"),
+    "ltx25_colorization": ("Colourisation", "Lightricks/LTX-2.5-22b-IC-LoRA-Colorization",
+        "aaf4c3059b2845219601c269de54b9c79090dbc7", "ltx-2.5-22b-ic-lora-colorization-0.9.safetensors",
+        906080571, "0fe109f249778531442ddca35251e1eed0e44c98a7d7f4344e353b878ed98b6f"),
+    "ltx25_restore": ("Restore", "Lightricks/LTX-2.5-22b-IC-LoRA-Restore",
+        "edcc59233ba034620962fd0fd554a37abaf64c23", "ltx-2.5-22b-ic-lora-restore-1.0.safetensors",
+        1711643914, "357728bc704b3f56e59c5f09cf0540ef3b3fb88a93bbd0b050dbfacd5e05c8b0"),
+    "ltx25_deblur": ("Deblur", "Lightricks/LTX-2.5-22b-IC-LoRA-Deblur",
+        "3cb83280c7559fbfd85a499a888f16728f548090", "ltx-2.5-22b-ic-lora-deblur-0.9.safetensors",
+        906080571, "62dce32f671429c0ca98fdba997cabb9925fcfe79bbf788c5aa62a3a4c4a5a93"),
+    "ltx25_decompression": ("Decompression", "Lightricks/LTX-2.5-22b-IC-LoRA-Decompression",
+        "34d894589c9ae0e4e62646c8d3e24fe95862a033", "ltx-2.5-22b-ic-lora-decompression-0.9.safetensors",
+        906080571, "dd42b8fb53e2fb004bc36479ce4f1ea977ec5ba2160aba51e0fbfdcce00db0b1"),
+    "ltx25_pixel_x2": ("Pixel spatial upscaler 2×", "Lightricks/LTX-2.5-22b-IC-LoRA-Pixel-Spatial-Upscaler",
+        "0d85601add8298d431507144d370c9aa00ac7863", "ltx-2.5-22b-ic-lora-pixel-spatial-upscaler-x2-1.0.safetensors",
+        327322640, "984851b769ea2bcb4c9e0a239a7676239e42c6a6001ddc69943b41ff0b283c1d"),
+    "ltx25_slow_motion": ("Slow motion control", "Lightricks/LTX-2.5-22b-LoRA-Slow-Motion-Control",
+        "68f4fab435f82f6bfdd404f2ea398b773db076d7", "ltx-2.5-22b-lora-slow-motion-control-1.0.safetensors",
+        654474448, "59d2b02bec69cdaf7d06ae297b9408c6a210919de0020938fa455e8df49cfad3"),
+    "ltx25_cinemagraph": ("Cinemagraph", "Lightricks/LTX-2.5-22b-LoRA-Cinemagraph",
+        "88ce4c6a22b152164188e9933421e60df71f3f27", "ltx-2.5-22b-lora-cinemagraph-0.9.safetensors",
+        201462650, "fcd06225e1646080cbb21958a25c9f339ee484519e798bfb00c9b91022cfccfa"),
+}.items():
+    CATALOG[package_id] = dict(
+        name=f"LTX 2.5 · {name}", gated=True,
+        license_url=f"https://huggingface.co/{repo}",
+        note="Optional adapter for the publisher's matching workflow.",
+        files=[_file("loras", filename, repo, revision, filename, size, digest)],
+    )
+
+CATALOG["ltx25_distillation"] = dict(
+    name="LTX 2.5 · Distillation adapter 450", gated=True,
+    license_url="https://huggingface.co/Lightricks/LTX-2.5",
+    note="Official distillation adapter for workflows using the LTX 2.5 dev transformer.",
+    files=[_file("loras", "ltx-2.5-22b-distilled-lora-450-bf16.safetensors", "Lightricks/LTX-2.5",
+        "69ecadd4932572caf956135d41cbcdbd697aa442", "loras/ltx-2.5-22b-distilled-lora-450-bf16.safetensors",
+        8899889568, "86370bbf79a9eb4edaa158907e2b48a5188fe4c5dc8ce30c7eb8f2f131a9bbf5")],
+)
+
+CATALOG["ltx25_temporal_x2"] = dict(
+    name="LTX 2.5 · Latent temporal upscaler 2×", gated=True,
+    license_url="https://huggingface.co/Lightricks/LTX-2.5",
+    note="Optional temporal-upscaling model for the publisher's matching workflow.",
+    files=[_file("latent_upscale_models", "ltx-2.5-latent-temporal-upscaler-x2-bf16-1.0.safetensors", "Lightricks/LTX-2.5",
+        "69ecadd4932572caf956135d41cbcdbd697aa442", "latent_upscale_models/ltx-2.5-latent-temporal-upscaler-x2-bf16-1.0.safetensors",
+        261944000, "2bc3300f2b3c3c1834d72164fbf13a3b9fd73e5a741e8a2c3f4035f89a75c3fe")],
+)
+
 CATALOG["flux2_klein_9b_bf16"]["files"] += CATALOG["flux2_klein_9b"]["files"][1:]
 CATALOG["flux3_klein_bf16"]["files"] += CATALOG["flux3_klein"]["files"][1:]
 CATALOG["ph3_image_edit"] = dict(

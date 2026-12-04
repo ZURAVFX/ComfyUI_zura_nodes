@@ -42,6 +42,33 @@ def source_info(path):
         return stream.width, stream.height, count, stream.average_rate or Fraction(24)
 
 
+def active_picture(path, frames):
+    """Find a baked black border shared by five positions across the shot."""
+    samples = {round(i * (frames - 1) / 4) for i in range(5)}
+    rows = columns = None
+    with opened(path) as media:
+        for index, frame in enumerate(media.decode(video=0)):
+            if index not in samples:
+                continue
+            bright = frame.to_ndarray(format="gray") > 16
+            y = bright.sum(axis=1) >= max(2, frame.width // 200)
+            x = bright.sum(axis=0) >= max(2, frame.height // 200)
+            rows = y if rows is None else rows | y
+            columns = x if columns is None else columns | x
+            if index == max(samples):
+                break
+    if rows is None or not rows.any() or not columns.any():
+        return None
+    top, bottom = np.flatnonzero(rows)[[0, -1]]
+    left, right = np.flatnonzero(columns)[[0, -1]]
+    right, bottom = right + 1, bottom + 1
+    if right - left < len(columns) // 4 or bottom - top < len(rows) // 4:
+        return None
+    if max(left, top, len(columns) - right, len(rows) - bottom) < 8:
+        return None
+    return tuple(map(int, (left, top, right, bottom)))
+
+
 @contextmanager
 def paired_frames(source, matte, start=0, count=None):
     with ExitStack() as stack:

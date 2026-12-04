@@ -70,6 +70,95 @@ class OneGeneration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lower processing resolution"):
             routes.processing_size(4096, 4096, {"scale": 1})
 
+    def test_resolution_accepts_one_percent_increments(self):
+        self.assertEqual(routes.processing_size(1920, 1080, {"scale": 0.83}), (1594, 1600, 928))
+        for invalid in (0.249, 1.01, float("nan")):
+            with self.assertRaises(ValueError):
+                routes.processing_size(1920, 1080, {"scale": invalid})
+
+    def test_two_second_masked_windows_cover_the_shot_and_anchor_each_boundary(self):
+        graph = self.graph(96, method="masked", segmented=True, segmentSeconds=2,
+                           selectedAudio="dialogue.wav", pinnedFrames={"car.png": 50})
+        for index, expected in enumerate((48, 43, 5), 1):
+            segment = f"segment_{index}"
+            store = graph[segment + "_store"]["inputs"]
+            prefix = 5 if index > 1 else 0
+            self.assertEqual((store["discard"], store["count"]), (prefix, expected))
+            self.assertLessEqual(graph[segment + "_scene"]["inputs"]["length"], 56)
+            if index > 1:
+                previous = [f"segment_{index - 1}_store", 1]
+                self.assertEqual(graph[segment + "_continuity"]["inputs"]["image"], previous)
+                self.assertEqual(store["colour_reference"], previous)
+                self.assertEqual(graph[segment + "_sample"]["inputs"]["latent_image"],
+                                 [segment + "_lock_prefix", 0])
+                self.assertEqual(graph[segment + "_lock_prefix"]["inputs"]["continuity"],
+                                 [segment + "_continuity", 0])
+        self.assertEqual(graph["segment_2_plates"]["inputs"]["start"], 43)
+        self.assertEqual(graph["finish"]["inputs"]["audio_file"], "dialogue.wav")
+        self.assertEqual(graph["finish"]["inputs"]["segments"], ["segment_3_store", 0])
+        self.assertFalse(graph["finish"]["inputs"]["native"])
+        self.assertEqual(sum(n["class_type"] == "UNETLoader" for n in graph.values()), 1)
+        self.assertEqual(graph["segment_2_look_0_pin"]["inputs"]["frame_idx"], 7)
+
+    def test_faster_segments_reduces_sampling_and_reference_canvases(self):
+        g = self.graph(97, method="masked", segmented=True, segmentSeconds=2, fasterSegments=True)
+        self.assertEqual(g["segment_1_scene"]["inputs"]["length"], 39)
+        self.assertEqual(g["segment_3_scene"]["inputs"]["length"], 39)
+        self.assertEqual(g["segment_1_plates"]["inputs"]["reference_side"], 960)
+        self.assertTrue(g["finish"]["inputs"]["source_resolution"])
+        self.assertEqual(sum(g[f"segment_{i}_store"]["inputs"]["count"] for i in (1, 2, 3)), 97)
+        native = self.graph(97, method="native", segmented=True, segmentSeconds=2, fasterSegments=True,
+                            selectedAudio="dialogue.wav")
+        self.assertEqual(native["scene"]["inputs"]["length"], 107)
+        self.assertEqual(native["plates"]["inputs"]["count"], 97)
+        self.assertEqual(native["plates"]["inputs"]["reference_side"], 640)
+        self.assertEqual(native["windowed_model"]["inputs"]["context_length"], 39)
+        self.assertEqual(native["windowed_model"]["inputs"]["context_overlap"], 5)
+        self.assertEqual(native["guide"]["inputs"]["model"], ["windowed_model", 0])
+        self.assertEqual(native["vocal_guide"]["inputs"]["audio"], ["audio_window", 0])
+        self.assertEqual(native["finish"]["inputs"]["audio_file"], "dialogue.wav")
+        self.assertTrue(native["finish"]["inputs"]["source_resolution"])
+        self.assertEqual(sum(n["class_type"] == "SamplerCustomAdvanced" for n in native.values()), 1)
+        self.assertEqual(sum(n["class_type"] == "VAEDecode" for n in native.values()), 1)
+        self.assertEqual(routes.processing_size(1920, 1080, {
+            "scale": 1, "segmented": True, "fasterSegments": True,
+        }), (1280, 1280, 736))
+        self.assertEqual(routes.processing_size(1920, 1080, {
+            "scale": .49, "segmented": True, "fasterSegments": True,
+        }), routes.processing_size(1920, 1080, {"scale": .49}))
+        self.assertEqual(routes.processing_size(1920, 1080, {
+            "scale": 1, "fasterSegments": True,
+        }), (1920, 1920, 1088))
+
+    def test_native_opening_look_anchors_the_first_frame_and_crops_only_the_motion_reference(self):
+        with patch.object(routes, "active_picture", return_value=(384, 0, 896, 720)):
+            g = self.graph(97, method="native", segmented=True, openingLook=True)
+        self.assertEqual(g["opening_look"]["inputs"]["image"], ["ref_0", 0])
+        self.assertEqual(g["opening_anchor"]["inputs"]["frame_idx"], 0)
+        self.assertEqual(g["guide"]["inputs"]["conditioning"], ["opening_anchor", 0])
+        self.assertEqual(g["plates"]["inputs"]["active_picture"], "384,0,896,720")
+        self.assertEqual(g["opening_anchor"]["inputs"]["latent"], ["scene", 1])
+        self.assertIn("Animate <Picture 1> as the full-frame shot", g["scene"]["inputs"]["prompt"])
+
+    def test_colour_offsets_recover_spatial_colour_drift_despite_an_outlier(self):
+        import torch
+
+        colour = importlib.import_module(package.__name__ + ".section_colour")
+        previous = torch.full((5, 96, 192, 3), 0.5)
+        incoming = previous.clone()
+        incoming[:, :, :96] += torch.tensor([0.07, 0.03, -0.02])
+        incoming[:, :, 96:] += torch.tensor([-0.04, 0.02, 0.08])
+        incoming[2] = 0.9
+        _, offsets = colour.colour_offsets(previous, incoming)
+        torch.testing.assert_close(offsets[:, 2, 0], torch.tensor([-0.07, -0.03, 0.02]))
+        torch.testing.assert_close(offsets[:, 2, -1], torch.tensor([0.04, -0.02, -0.08]))
+
+    def test_context_length_changes_the_number_of_passes(self):
+        short = self.graph(96, segmented=True, segmentSeconds=1.0)
+        long = self.graph(96, segmented=True, segmentSeconds=4.0)
+        self.assertGreater(sum(n["class_type"] == "SamplerCustomAdvanced" for n in short.values()), 3)
+        self.assertEqual(sum(n["class_type"] == "SamplerCustomAdvanced" for n in long.values()), 1)
+
     def test_stale_two_pass_settings_cannot_reactivate_another_generation(self):
         g = self.graph(independentEnvironment=True, environmentRefs=["car.png"], cleanFringe=True)
         self.assertFalse(any("environment" in key or "fringe" in key for key in g))

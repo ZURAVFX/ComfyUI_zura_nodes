@@ -4,8 +4,11 @@ import asyncio
 
 from aiohttp import web
 
-from .switch_x_graph import CONTROL, generation_graph
-from .switch_x_media import STILLS, canvas, input_path, opened, source_info
+from .switch_x_graph import (
+    CONTROL, FAST_NATIVE_REFERENCE_SIDE, FAST_REFERENCE_SIDE, FAST_RENDER_SIDE,
+    context_budget, context_windows, generation_graph, model_length,
+)
+from .switch_x_media import STILLS, active_picture, canvas, input_path, opened, source_info
 
 
 def processing_size(width, height, config):
@@ -16,9 +19,11 @@ def processing_size(width, height, config):
             raise ValueError("Choose a supported H3 processing resolution.")
     else:
         scale = float(scale)
-        if scale not in (1, 0.75, 0.5, 0.25):
-            raise ValueError("Choose Full, 75%, 50% or 25% resolution.")
+        if not 0.25 <= scale <= 1:
+            raise ValueError("Choose a processing resolution between 25% and 100%.")
         side = max(32, round(max(width, height) * scale))
+    if config.get("segmented") and config.get("fasterSegments"):
+        side = min(side, FAST_RENDER_SIDE)
     _, _, gw, gh = canvas(width, height, side)
     if max(gw, gh) > 4096 or gw * gh > 8_388_608:
         raise ValueError("This size exceeds the H3 canvas. Choose a lower processing resolution.")
@@ -26,16 +31,24 @@ def processing_size(width, height, config):
 
 
 def build(config):
-    source, matte = config["source"], config["matte"]
-    w, h, total, rate = source_info(input_path(source))
-    mask_file = input_path(matte)
-    mw, mh, mcount, mrate = source_info(mask_file)
-    if (mw, mh) != (w, h) or mask_file.suffix.lower() not in STILLS and mcount != total:
-        raise ValueError(
-            "Match the source dimensions and frame count, or use a single still matte."
-        )
-    if total < 1 or total / rate > 20.05:
+    source = config["source"]
+    path = input_path(source)
+    w, h, source_frames, source_rate = source_info(path)
+    masked = config.get("method", "masked") == "masked"
+    segmented = config.get("segmented", False)
+    if not masked and not segmented:
+        raise ValueError("Enable segmented rendering for the native SwitchX graph.")
+    if masked:
+        mask_file = input_path(config["matte"])
+        mw, mh, mcount, _ = source_info(mask_file)
+        if (mw, mh) != (w, h) or mask_file.suffix.lower() not in STILLS and mcount != source_frames:
+            raise ValueError("Match the source dimensions and frame count, or use a single still matte.")
+    if source_frames < 1 or source_frames / source_rate > 20.05:
         raise ValueError("Choose a shot up to 20 seconds long.")
+    rate = source_rate if masked else 24
+    total = source_frames if masked else round(source_frames * rate / source_rate)
+    if total < 1:
+        raise ValueError("Choose a longer source clip.")
     side, gw, gh = processing_size(w, h, config)
     guidance = float(config.get("structureStrength", 0.96))
     if not 0 <= guidance <= 1:
@@ -43,7 +56,7 @@ def build(config):
     refs = config.get("refs", [])
     for ref in refs:
         input_path(ref)
-    pins = config.get("pinnedFrames", {})
+    pins = config.get("pinnedFrames", {}) if masked else {}
     if not isinstance(pins, dict) or any(
         path not in refs or type(number) is not int or not 0 <= number < total
         for path, number in pins.items()
@@ -57,10 +70,142 @@ def build(config):
         raise ValueError("Pin one appearance reference per source frame.")
     instruction = config.get("prompt", "").strip()
     if not instruction and refs:
-        instruction = "Use the references to change the scene around the filmed performance."
+        instruction = ("Use the references to change the scene around the filmed performance." if masked
+                       else "Edit <Video 1> using the supplied location and appearance references.")
     if not instruction:
         raise ValueError("Describe the requested change or choose a reference image.")
-    graph = generation_graph(refs, instruction, gw, gh, total, seed, steps, guidance)
+    audio_file = config.get("selectedAudio")
+    if audio_file:
+        input_path(audio_file)
+    if not masked:
+        return native_context_graph(config, path, refs, instruction, gw, gh, side,
+                                    total, source_frames, seed, steps, audio_file)
+    if segmented:
+        faster_segments = config.get("fasterSegments", False)
+        windows = list(context_windows(
+            total, rate, float(config.get("segmentSeconds", 2)), reduce_padding=faster_segments,
+        ))
+        reference_side = min(FAST_REFERENCE_SIDE, side) if faster_segments else 0
+        graph = {}
+        shared = {"model", "turbo", "attention", "shift", "vae", "audio_vae",
+                  "text", "noise", "sampler", "schedule", "control_weights", "source_audio"}
+        shared.update(f"ref_{i}" for i in range(len(refs)))
+        previous = None
+        for index, (start, count, prefix) in enumerate(windows, 1):
+            window = window_graph(config, refs, instruction, gw, gh, side, start, count,
+                                  rate, seed, steps, guidance, pins, masked, audio_file, True, reference_side)
+            node_ids = {key: key if key in shared else f"segment_{index}_{key}" for key in window}
+            for key, node in window.items():
+                if key in shared and key in graph:
+                    continue
+                inputs = {name: [node_ids[value[0]], value[1]] if isinstance(value, list) else value
+                          for name, value in node["inputs"].items()}
+                graph[node_ids[key]] = {**node, "inputs": inputs}
+            guider = graph[node_ids["guide"]]["inputs"]
+            if previous:
+                anchor = f"segment_{index}_continuity"
+                graph[anchor] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+                    "positive": guider["conditioning"], "latent": [node_ids["scene"], 1],
+                    "vae": ["vae", 0], "image": [previous, 1], "frame_idx": 0,
+                }}
+                guider["conditioning"] = [anchor, 0]
+                sample = graph[node_ids["sample"]]["inputs"]
+                lock = f"segment_{index}_lock_prefix"
+                graph[lock] = {"class_type": "ZuraSwitchXLockPrefix", "inputs": {
+                    "latent": sample["latent_image"], "continuity": [anchor, 0],
+                }}
+                sample["latent_image"] = [lock, 0]
+            graph[node_ids["sample"]]["_meta"] = {"title": f"Render segment {index} of {len(windows)}"}
+            segment = f"segment_{index}_store"
+            graph[segment] = {"class_type": "ZuraSwitchXStoreSegment", "inputs": {
+                "images": [node_ids["decode"], 0], "discard": prefix, "count": count - prefix,
+                **({"previous": [previous, 0], "colour_reference": [previous, 1]} if previous else {}),
+            }}
+            previous = segment
+        graph["finish"] = {"class_type": "ZuraSwitchXDeliverSegments", "inputs": {
+            "segments": [previous, 0], "source": source, "side": side, "native": not masked,
+            "lossless": bool(config.get("lossless", False)), "audio_file": audio_file or "",
+            "source_resolution": bool(faster_segments),
+        }}
+        return graph
+
+    graph = window_graph(config, refs, instruction, gw, gh, side, 0, total, rate,
+                         seed, steps, guidance, pins, masked, audio_file, False)
+    graph["finish"] = {
+        "class_type": "ZuraSwitchXDeliver",
+        "inputs": {"images": ["decode", 0], "source": source, "side": side,
+                   "lossless": bool(config.get("lossless", False))},
+    }
+    if "selectedAudio" in config:
+        graph["finish"]["inputs"]["audio_file"] = audio_file or ""
+        graph["finish"]["inputs"]["mute"] = not bool(audio_file)
+    return graph
+
+
+def native_context_graph(config, path, refs, instruction, width, height, side,
+                         total, source_frames, seed, steps, audio_file):
+    faster = config.get("fasterSegments", False)
+    budget = context_budget(24, float(config.get("segmentSeconds", 2)), reduce_padding=faster)
+    opening_look = bool(refs and config.get("openingLook"))
+    if opening_look:
+        instruction = (
+            "Animate <Picture 1> as the full-frame shot. Preserve its subject, framing, set, "
+            "furniture, and lighting throughout. Use <Video 1> to match the speaker's gesture, "
+            "expression, head movement, and timing. " + instruction
+        )
+    # The moving reference conditions every context window, so give it a compact canvas.
+    reference_side = min(FAST_NATIVE_REFERENCE_SIDE, side) if faster else 0
+    graph = window_graph(config, refs, instruction, width, height, side, 0, total,
+                         24, seed, steps, 0, {}, False, audio_file, True, reference_side)
+    source = config["source"]
+    if opening_look:
+        crop = active_picture(path, source_frames)
+        if crop:
+            graph["plates"]["inputs"]["active_picture"] = ",".join(map(str, crop))
+        graph["opening_look"] = {"class_type": "ZuraSwitchXLookFrame", "inputs": {
+            "image": ["ref_0", 0], "source": source, "frame": 0, "side": side,
+            "crop_to_fit": True,
+        }}
+        graph["opening_anchor"] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+            "positive": graph["guide"]["inputs"]["conditioning"], "latent": ["scene", 1],
+            "vae": ["vae", 0], "image": ["opening_look", 0], "frame_idx": 0,
+        }}
+        graph["guide"]["inputs"]["conditioning"] = ["opening_anchor", 0]
+    graph["windowed_model"] = {"class_type": "MiniMaxH3ContextWindows", "inputs": {
+        "model": ["shift", 0], "context_length": model_length(max(22, budget)),
+        "context_overlap": 5, "fuse_method": "pyramid", "freenoise": True,
+        "split_conds_to_windows": False,
+    }}
+    graph["guide"]["inputs"]["model"] = ["windowed_model", 0]
+    graph["sample"]["_meta"] = {"title": "Denoise the continuous shot"}
+    graph["finish"] = {"class_type": "ZuraSwitchXDeliver", "inputs": {
+        "images": ["decode", 0], "source": source, "side": side, "native": True,
+        "source_resolution": bool(faster), "lossless": bool(config.get("lossless", False)),
+        "audio_file": audio_file or "", "mute": not bool(audio_file),
+    }}
+    return graph
+
+
+def window_graph(config, refs, instruction, gw, gh, side, start, count, rate,
+                 seed, steps, guidance, pins, masked, audio_file, segmented, reference_side=0):
+    graph = generation_graph(refs, instruction, gw, gh, count, seed, steps, guidance, masked=masked)
+    source = config["source"]
+    if not masked:
+        graph["plates"] = {"class_type": "ZuraSwitchXNativeReference", "inputs": {
+            "source": source, "start": start, "count": count,
+            **({"reference_side": reference_side} if reference_side else {}),
+        }}
+        if audio_file:
+            add_window_audio(graph, audio_file, start, count, rate)
+            audio = ["audio_window", 0]
+            graph["scene"]["inputs"]["ref_video_audios.ref_video_audio_0"] = audio
+            graph["vocal_guide"] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+                "positive": ["scene", 0], "latent": ["scene", 1], "audio_vae": ["audio_vae", 0],
+                "audio": audio, "frame_idx": 0,
+            }}
+            graph["guide"]["inputs"]["conditioning"] = ["vocal_guide", 0]
+        return graph
+
     role = config.get("whiteMeans", "keep")
     channel = config.get("maskChannel", "luma")
     if role not in ("keep", "replace") or channel not in ("luma", "alpha"):
@@ -69,14 +214,16 @@ def build(config):
         "class_type": "ZuraSwitchXGuide",
         "inputs": dict(
             source=source,
-            matte=matte,
-            start=0,
-            count=total,
+            matte=config["matte"],
+            start=start,
+            count=count,
             side=side,
             white_means=role,
             mask_channel=channel,
         ),
     }
+    if reference_side:
+        graph["plates"]["inputs"]["reference_side"] = reference_side
     graph["protected_latent"] = {
         "class_type": "ZuraSwitchXProtectedLatent",
         "inputs": {
@@ -129,6 +276,8 @@ def build(config):
         graph["edit_region"]["inputs"]["control_video"] = ["depth", 0]
     positive = ["scene", 0]
     for path, number in sorted(pins.items(), key=lambda pair: pair[1]):
+        if not start <= number < start + count:
+            continue
         slot = refs.index(path)
         key = f"look_{slot}"
         graph[key] = {
@@ -147,24 +296,21 @@ def build(config):
                 "vae": ["vae", 0],
                 "latent": ["scene", 1],
                 "image": [key, 0],
-                "frame_idx": number,
+                "frame_idx": number - start,
             },
         }
         positive = [key + "_pin", 0]
     graph["guide"]["inputs"]["conditioning"] = positive
-    audio_file = config.get("selectedAudio")
     if audio_file:
-        input_path(audio_file)
-        graph["source_audio"] = {"class_type": "LoadAudio", "inputs": {"audio": audio_file}}
-        graph["shot_audio"] = {
-            "class_type": "TrimAudioDuration",
-            "inputs": {
-                "audio": ["source_audio", 0],
-                "start_index": 0,
-                "duration": float(total / rate),
-            },
-        }
-        audio = ["shot_audio", 0]
+        if segmented:
+            add_window_audio(graph, audio_file, start, count, rate)
+            audio = ["audio_window", 0]
+        else:
+            graph["source_audio"] = {"class_type": "LoadAudio", "inputs": {"audio": audio_file}}
+            graph["shot_audio"] = {"class_type": "TrimAudioDuration", "inputs": {
+                "audio": ["source_audio", 0], "start_index": 0, "duration": float(count / rate),
+            }}
+            audio = ["shot_audio", 0]
         if rate != 24:
             graph["audio_clock"] = {
                 "class_type": "ZuraComfyLinkRateAudio",
@@ -180,19 +326,15 @@ def build(config):
             },
         }
         graph["sample"]["inputs"]["latent_image"] = ["vocal_lock", 0]
-    graph["finish"] = {
-        "class_type": "ZuraSwitchXDeliver",
-        "inputs": {
-            "images": ["decode", 0],
-            "source": source,
-            "side": side,
-            "lossless": bool(config.get("lossless", False)),
-        },
-    }
-    if "selectedAudio" in config:
-        graph["finish"]["inputs"]["audio_file"] = audio_file or ""
-        graph["finish"]["inputs"]["mute"] = not bool(audio_file)
     return graph
+
+
+def add_window_audio(graph, file, start, count, rate):
+    graph["source_audio"] = {"class_type": "LoadAudio", "inputs": {"audio": file}}
+    graph["audio_window"] = {"class_type": "ZuraSwitchXAudioWindow", "inputs": {
+        "audio": ["source_audio", 0], "start": float(start / rate),
+        "duration": float(model_length(count) / rate), "source_duration": float(count / rate),
+    }}
 
 
 def register(routes):
@@ -239,6 +381,7 @@ def register(routes):
                     "fps": float(rate),
                     "duration": float(count / rate),
                     "hasAudio": has_audio,
+                    "fasterSegments": bool(config.get("segmented") and config.get("fasterSegments")),
                 }
             )
         except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:

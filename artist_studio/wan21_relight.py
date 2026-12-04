@@ -16,6 +16,7 @@ from typing import Any, Mapping
 import av
 
 from .hardware import snapshot as hardware_snapshot
+from .section_colour import colour_offsets
 
 HERE = Path(__file__).parent
 RECIPE = HERE / "graphs" / "07_Wan21_Relight_Recipe.json"
@@ -83,15 +84,9 @@ class GenjJoinRelightSections:
         # window and foreground match independently without blending details.
         samples = min(overlap, 12)
         height, width = incoming.shape[1:3]
-        rows = max(1, min(6, height // 16))
-        columns = max(1, min(6, width // 16))
-        block = 8
-        size = (rows * block, columns * block)
-        before = F.adaptive_avg_pool2d(previous[section_start:section_start + samples].movedim(-1, 1).float(), size)
-        after = F.adaptive_avg_pool2d(incoming[:samples].movedim(-1, 1).float(), size)
-        patches = (before - after).unfold(2, block, block).unfold(3, block, block)
-        changes = patches.flatten(-2).median(dim=-1).values
-        shared = changes.median(dim=0).values
+        changes, shared = colour_offsets(
+            previous[section_start:section_start + samples], incoming[:samples],
+        )
         maps = torch.stack((changes[0], shared)).clamp(-0.15, 0.15)
         boundary, steady = F.interpolate(maps, size=(height, width), mode='bilinear',
                                          align_corners=False).movedim(1, -1).to(incoming)

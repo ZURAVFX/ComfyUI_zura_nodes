@@ -1,6 +1,6 @@
 """Local MiniMax H3 masked environment generation for Switch X Remake."""
 
-from math import ceil
+from math import ceil, isfinite
 
 DIFFUSION = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 TEXT = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
@@ -14,7 +14,37 @@ def model_length(count):
     return 5 + 17 * max(0, ceil((count - 5) / 17))
 
 
-def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guidance=1.0):
+# Five frames are the shortest video guide H3 can carry across a boundary.
+OVERLAP_FRAMES = 5
+FAST_RENDER_SIDE = 1280
+FAST_REFERENCE_SIDE = 960
+FAST_NATIVE_REFERENCE_SIDE = 640
+
+
+def context_budget(rate, seconds, *, reduce_padding=False):
+    if not isfinite(seconds) or not 0.5 <= seconds <= 8:
+        raise ValueError("Choose a segment length from 0.5 to 8 seconds.")
+    budget = max(OVERLAP_FRAMES + 1, round(seconds * rate))
+    if reduce_padding and budget >= 22:
+        # H3 allocates video tokens in 17-frame groups after the initial five.
+        budget = 5 + 17 * ((budget - 5) // 17)
+    return budget
+
+
+def context_windows(total, rate, seconds, *, reduce_padding=False):
+    """Return (source start, source count, repeated prefix) for each pass."""
+    budget = context_budget(rate, seconds, reduce_padding=reduce_padding)
+    start, prefix = 0, 0
+    while start < total:
+        count = min(budget, total - start)
+        yield start, count, prefix
+        if start + count == total:
+            break
+        start += count - OVERLAP_FRAMES
+        prefix = OVERLAP_FRAMES
+
+
+def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guidance=1.0, *, masked=True):
     """Source and matte are frame-indexed, aspect-fitted model guides."""
     if refs and not prompt.strip():
         prompt = "Transform the surrounding scene and its light using the supplied reference images. Preserve the original performance and camera motion."
@@ -38,15 +68,16 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
     )
     model = add("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=6.0)
     vae = add("vae", "VAELoader", vae_name=VIDEO_VAE)
-    source_latent = add("source_latent", "VAEEncode", pixels=["plates", 0], vae=vae)
-    structure = add(
-        "structure",
-        "ZuraH3SourceStructure",
-        model=model,
-        source=source_latent,
-        replace=["plates", 1],
-        strength=guidance,
-    )
+    if masked:
+        source_latent = add("source_latent", "VAEEncode", pixels=["plates", 0], vae=vae)
+        model = add(
+            "structure",
+            "ZuraH3SourceStructure",
+            model=model,
+            source=source_latent,
+            replace=["plates", 1],
+            strength=guidance,
+        )
     images = {
         f"ref_images.ref_image_{i}": add(f"ref_{i}", "LoadImage", image=f)
         for i, f in enumerate(refs)
@@ -62,7 +93,7 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
         height=height,
         ref_image_size="match",
         length=model_length(count),
-        **{"ref_videos.ref_video_0": ["plates", 2]},
+        **{"ref_videos.ref_video_0": ["plates", 2 if masked else 0]},
         **images,
     )
     samples = add(
@@ -70,12 +101,12 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
         "SamplerCustomAdvanced",
         latent_image=["scene", 1],
         noise=add("noise", "RandomNoise", noise_seed=seed),
-        guider=add("guide", "BasicGuider", model=structure, conditioning=positive),
+        guider=add("guide", "BasicGuider", model=model, conditioning=positive),
         sampler=add("sampler", "KSamplerSelect", sampler_name="res_multistep"),
         sigmas=add(
             "schedule",
             "BasicScheduler",
-            model=model,
+            model=["shift", 0],
             scheduler="simple" if steps == 8 else "beta",
             steps=steps,
             denoise=1.0,

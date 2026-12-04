@@ -67,6 +67,7 @@ Download only the engine you plan to try first. Put every file under the matchin
 
 Add the files for the LTX route you intend to use:
 
+- **Additional official LTX 2.5 downloads:** Studio’s **Models** panel includes Ingredients, Day to Night, Water Simulation, Colourisation, Restore, Deblur, Decompression, Pixel Spatial Upscaler, Slow Motion Control, Cinemagraph, the 450 distillation LoRA and the temporal upscaler. Use each with its matching publisher workflow. Accept the terms for each model you choose. Clean Plate already supplies the [full-scene paintout workflow](docs/paintout-studio/MODEL_DOWNLOADS.md).
 - **Object swap / masked editing:** `vae/ltx-2.5-video-vae-bf16.safetensors` from the [official LTX 2.5 DiffVAE files](https://huggingface.co/Lightricks/LTX-2.5/blob/main/vae/ltx-2.5-video-vae-bf16.safetensors), plus `loras/ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors` from the [official In-Outpainting adapter](https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting). This route requests the DiffVAE; the similarly named ConvVAE above does not replace it.
 - **Viewport to final (experimental):** `loras/ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors` from the [official Layout-to-Render adapter](https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render). This route uses the ConvVAE above and raw blockout frames. It does not need the Union adapter or DWPose detectors. H3 remains the recommended viewport engine.
 

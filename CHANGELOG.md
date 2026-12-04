@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.86 - 4 December 2026
+
+- Add optional SwitchX segment rendering, configurable context length and a 1% processing-resolution slider. Faster segments uses a smaller H3 canvas and delivers at the source size.
+- Anchor Native Ref2VA to the first appearance reference when requested. Native context windows share one denoising timeline and use a single decode. Mask-guided segments lock their overlap during denoising and match colour before a straight cut.
+- Add optional official LTX 2.5 adapters and temporal upscaling weights to Studio’s model catalogue. Verified existing Clean Plate and other model files against current publisher checksums.
+
 ## 1.3.85 - 1 December 2026
 
 - Add **Frame interpolation** under **Video → Finish footage**. FILM generates 2× to 16× locally. Multiplied FPS keeps the selected duration and audio speed. Source FPS produces slow motion with matching audio and the source raster.

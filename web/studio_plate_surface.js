@@ -244,7 +244,7 @@ export class PlateSurface{
   if(!models)return this.w.message('Model setup is still loading. Try again in a moment.');
   const panel=models.root||models.panel;
   if(!panel)return this.w.message('Model setup is unavailable. Refresh Studio and try again.');
-  if(propagation){
+  if(propagation&&models.inlineSetup){
    this.root.classList.add('is-side-open');
    this.$('side-toggle').setAttribute('aria-expanded','true');
    const check=models.checkSetup();
@@ -267,7 +267,8 @@ export class PlateSurface{
   this.modelSetupAction=this.plate.action;
   panel.classList.add('zc-tool-popup');
   panel.querySelector('.gs-advanced-body')?.classList.add('zc-tool-panel');
-  panel.querySelector('summary').textContent='Models';
+  const summary=panel.querySelector('summary');
+  if(!summary.querySelector('[data-model-badge]'))summary.textContent='Models';
  }
  syncVideoProcessing(busy){
   const p=this.plate,w=this.w,control=this.$('processing'),slider=this.$('megapixels');
