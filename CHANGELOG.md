@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.89 - 6 December 2026
+
+- Add **Environment Swap** to Studio Video. Render a wide MiniMax H3 plate with an independent megapixel control and automatic framing stabilisation for locked shots.
+- Add the optional **Subject Detail Pass** with its own megapixel control, automatic crop tracking, synchronised face and pose guides, and dialogue conditioning. The finish blends the generated detail with the generated wide plate.
+- Add **Render refined HDR** to run the wide render, subject refinement and Studio HDR reconstruction in one job sequence. Keep the generated SDR masters available alongside the HDR delivery.
+
 ## 1.3.87 - 4 December 2026
 
 - Keep the unqualified LTX Layout-to-Render viewport package out of the Studio picker. This patch carries the continuous SwitchX and LTX 2.5 catalogue updates from 1.3.86 into the Registry release.

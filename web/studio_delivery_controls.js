@@ -51,7 +51,7 @@ export class StudioDeliveryControls {
     this.advancedPanel=doc.createElement('div');this.advancedPanel.className='zc-delivery-advanced-panel';this.$('space-wrap').append(this.advancedPanel);this.advancedPanel.append(this.sourceSpaceRow);
     this.$('input').onchange=()=>this.changeInput(this.$('input').value);
     this.$('space').onchange=()=>this.changeInput(this.$('input').value,this.$('space').value);
-    this.$('output').value=this.output;this.$('output').onchange=()=>{if(this.aeTransfer){this.$('output').value=this.output;return;}this.output=this.$('output').value;this.save();this.sync();if(this.output==='hdr')void this.convertCurrent();};
+    this.$('output').value=this.output;this.$('output').onchange=()=>{if(this.aeTransfer){this.$('output').value=this.output;return;}this.output=this.$('output').value;this.save();this.sync();if(this.output==='hdr'&&!this.workspace()?.deferHDRSelection)void this.convertCurrent();};
     this.$('cancel').onclick=()=>this.cancel();
     this.progressHost=doc.createElement('dialog');this.progressHost.dataset.deliveryProgress='';this.progressHost.hidden=true;
     this.progressHost.setAttribute('aria-labelledby','zc-hdr-progress-title');
@@ -194,10 +194,10 @@ export class StudioDeliveryControls {
       const original=w.poll;w.poll=async(...args)=>{
         const selectedMode=w===this.owner.studio?(w.project?.config?.workflow_mode||w.config?.workflow_mode||mode):mode;
         const currentMode=selectedMode==='motion'?'swap':selectedMode;
-        const before=w.job||w.project?.phase==='working',config=w.job?.config||w.config,old=this.raw(currentMode);
+        const job=w.job,before=job||w.project?.phase==='working',config=job?.config||w.config,old=this.raw(currentMode);
         const value=await original.apply(w,args);
         const raw=this.raw(currentMode);
-        if(before&&!w.job&&w.project?.phase!=='working'&&raw&&fileKey(raw.master)!==fileKey(old?.master))void this.completed(currentMode,w,raw,typeof config==='object'?config:{});
+        if(before&&!w.job&&w.project?.phase!=='working'&&raw&&fileKey(raw.master)!==fileKey(old?.master)&&w.shouldAutoDeliver?.(config,job)!==false)void this.completed(currentMode,w,raw,typeof config==='object'?config:{});
         return value;
       };
     }
@@ -374,7 +374,7 @@ export class StudioDeliveryControls {
   mountOutputChoice(mode,w){
     const page=w?.page||w?.root||this.root;
     const selectors={image:'.zc-image-composer .zc-composer-bottom',video:'.gs-composer .zc-prompt-tools',swap:'.gs-composer .zc-prompt-tools',viewport:'.gs-composer .zc-prompt-tools',hdr:'.zh-footer',paint_vfx:'.zvfx-settings',paintout:'.zpx-properties',watermark:'.zf-composer .zc-prompt-tools',outpaint:'.zo-action .zc-prompt-tools',ripple:'.zru-tools',relight:'.zru-tools',camera:'.zpc-composer .zc-prompt-tools',panorama:'.zpc-composer .zc-prompt-tools',frames:'.zf-composer .zc-prompt-tools',references:'.zf-composer .zc-prompt-tools',alpha:'.zc-prompt-tools',director:'.zdir-composer-row'};
-    const selector=mode==='switch_x'?'.zs-switch-tools':this.owner.plate?.inline?'.zpx-properties':w===this.owner.studio?'.gs-composer .zc-prompt-tools':selectors[mode],host=selector&&(page.querySelector?.(selector)||this.root.querySelector(selector))||this.element;
+    const selector=mode==='switch_x'?(w?.environment?'[data-environment-output]':'.zs-switch-tools'):this.owner.plate?.inline?'.zpx-properties':w===this.owner.studio?'.gs-composer .zc-prompt-tools':selectors[mode],host=selector&&(page.querySelector?.(selector)||this.root.querySelector(selector))||this.element;
     this.outputChoice.hidden=['home','passes','upscale','extend_length','interpolation'].includes(mode);const primary=host.querySelector(':scope > button.gs-primary');if(primary){if(this.outputChoice.nextSibling!==primary)host.insertBefore(this.outputChoice,primary);}else if(this.outputChoice.parentElement!==host)host.append(this.outputChoice);
   }
   sync(){
@@ -412,7 +412,7 @@ export class StudioDeliveryControls {
       if(input.input==='hdr'&&!input.space&&!busy&&!aeSource)this.message('Choose the actual HDR source colour space');
       this.$('cancel').hidden=true;this.renderProgress();this.$('files').replaceChildren();
       const raw=this.raw(mode),record=raw&&this.recordFor(mode,raw);
-      if(mode==='switch_x')w?.syncMaster?.(this);
+      if(mode==='switch_x')w?.syncDelivery?.(this);
       const availableFiles=record?.state==='complete'?record.take.hdrFiles||[]:this.alreadyHDR(raw)&&isFile(raw?.master)?[raw.master]:[];
       if(this.output==='hdr')for(const file of availableFiles){const a=this.root.ownerDocument.createElement('a');a.textContent=/\.(zip|exr)$/i.test(file.filename)?'EXR':'HDR video';a.href=this.api.apiURL('/view?'+new URLSearchParams(file));a.download=file.filename;this.$('files').append(a);}
       this.sourceControls?.sync();

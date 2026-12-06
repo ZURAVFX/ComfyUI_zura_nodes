@@ -19,6 +19,7 @@ from .switch_x_structure import ZuraH3SourceStructure, ZuraSwitchXProtectedLaten
 from .character_mask import editable_mask
 from .section_colour import colour_offsets
 from .switch_x_refinement import OpeningGeometry, SourceFaceRefinement, face_model_path
+from .switch_x_framing import apply_framing_warp, framing_warps
 
 
 from .switch_x_media import (
@@ -156,7 +157,7 @@ class SwitchLookFrame:
 
 def render_master(source, frames, side, directory, lossless, audio_file=None, mute=False, *,
                   native=False, source_resolution=False, lock_opening_geometry=False,
-                  face_model=None):
+                  face_model=None, generated_canvas=None):
     """Write one continuous video stream and mux the original soundtrack once."""
     w, h, source_count, source_rate = source_info(source)
     n, rate = source_count, source_rate
@@ -164,6 +165,8 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
     refine = SourceFaceRefinement(face_model) if face_model else None
     source_crop = (active_picture(source, source_count) or (0, 0, w, h)) if refine else None
     fw, fh, gw, gh = canvas(w, h, side)
+    if generated_canvas is not None:
+        fw, fh = gw, gh = generated_canvas
     if native:
         n = round(n * 24 / rate)
         rate = Fraction(24)
@@ -338,17 +341,30 @@ class SwitchDeliver:
             "optional": {"audio_file": ("STRING",), "mute": ("BOOLEAN", {"default": False}),
                          "native": ("BOOLEAN", {"default": False}),
                          "source_resolution": ("BOOLEAN", {"default": False}),
+                         "generated_canvas": ("BOOLEAN", {"default": False}),
                          "lock_opening_geometry": ("BOOLEAN", {"default": False}),
+                         "stabilise_framing": ("BOOLEAN", {"default": False}),
                          "refine_source_face": ("BOOLEAN", {"default": False})},
         }
 
     def finish(self, images, source, side, lossless, audio_file="", mute=False, native=False,
-               source_resolution=False, lock_opening_geometry=False, refine_source_face=False):
+               source_resolution=False, lock_opening_geometry=False, refine_source_face=False, generated_canvas=False,
+               stabilise_framing=False):
         import folder_paths
 
+        path = input_path(source)
         frames = (image.detach().to(dtype=torch.float32, device="cpu").numpy() for image in images)
+        if stabilise_framing:
+            from comfy.model_management import throw_exception_if_processing_interrupted
+
+            _, _, count, rate = source_info(path)
+            count = round(count * 24 / rate) if native else count
+            samples = (image.detach().to(dtype=torch.float32, device="cpu").numpy() for image in images[:count])
+            warps = framing_warps(samples, throw_exception_if_processing_interrupted)
+            if warps is not None:
+                frames = (apply_framing_warp(frame, matrix) for frame, matrix in zip(frames, warps))
         master, preview = render_master(
-            input_path(source),
+            path,
             frames,
             side,
             Path(folder_paths.get_output_directory()) / "Zura SwitchX",
@@ -357,6 +373,7 @@ class SwitchDeliver:
             mute, native=native, source_resolution=source_resolution,
             lock_opening_geometry=lock_opening_geometry,
             face_model=face_model_path() if refine_source_face else None,
+            generated_canvas=(images.shape[2], images.shape[1]) if generated_canvas else None,
         )
 
         return {"ui": switch_assets(master, preview)}

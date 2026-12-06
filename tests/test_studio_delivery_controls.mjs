@@ -39,6 +39,26 @@ function fixture(storage=memoryStorage()){
 }
 {
   const f=fixture();await Promise.resolve();
+  const master=filename=>({filename,type:'output'});
+  const completed=[];
+  const workspace=f.c.switchX={environment:true,deferHDRSelection:true,
+    config:{},shouldAutoDeliver:config=>config.subjectDetailStage==='detail',
+    async poll(){this.result={master:this.nextMaster};this.job=null;}};
+  f.controls.completed=async(mode,w,raw)=>{completed.push(raw.master.filename);};
+  let requested=0;f.controls.convertCurrent=async()=>{requested++;};
+  f.c.show('switch_x');
+  f.controls.$('output').value='hdr';f.controls.$('output').onchange();
+  assert.equal(requested,0,'Choosing HDR with subject refinement waits for the render action');
+  workspace.job={config:{subjectDetailStage:'wide'}};workspace.nextMaster=master('wide.mov');
+  await workspace.poll();
+  assert.deepEqual(completed,[]);
+  workspace.job={config:{subjectDetailStage:'detail'}};workspace.nextMaster=master('refined.mov');
+  await workspace.poll();
+  assert.deepEqual(completed,['refined.mov']);
+  f.close();
+}
+{
+  const f=fixture();await Promise.resolve();
   f.controls.setAETransfer('float32');
   assert.equal(f.controls.output,'hdr','32-bit AE transfer requires HDR output');
   assert.equal(f.controls.hdrFormat,'acescg_exr','32-bit AE transfer requires EXR, not an SDR or HLG-only movie');

@@ -28,6 +28,34 @@ class OneGeneration(unittest.TestCase):
         ):
             return routes.build(cfg)
 
+    def test_environment_main_resolves_its_own_raster_and_uses_only_the_decode(self):
+        def media(path):
+            if path.suffix == ".png":
+                return 900, 1600, 1, Fraction(24)
+            return 1920, 1080, 97, Fraction(24)
+
+        config = {"source": "shot.mov", "refs": ["approved.png"], "method": "environment",
+                  "mainMegapixels": .6, "fasterSegments": True, "refineSourceFace": True}
+        with (patch.object(routes, "input_path", side_effect=Path),
+              patch.object(routes, "source_info", side_effect=media),
+              patch.object(routes, "active_picture", return_value=None),
+              patch.object(routes, "face_model_path") as source_face):
+            wide = routes.build(config)
+            self.assertEqual(wide, routes.build({**config, "subjectDetail": True, "detailMegapixels": 2}))
+            unstabilised = routes.build({**config, "stabiliseFraming": False})
+            larger = routes.build({**config, "mainMegapixels": 2.1})
+        source_face.assert_not_called()
+        self.assertEqual((wide["scene"]["inputs"]["width"], wide["scene"]["inputs"]["height"]), (576, 1024))
+        self.assertEqual((larger["scene"]["inputs"]["width"], larger["scene"]["inputs"]["height"]), (1088, 1920))
+        finish = wide["finish"]["inputs"]
+        self.assertEqual(finish["images"], ["decode", 0])
+        self.assertTrue(finish["generated_canvas"])
+        self.assertTrue(finish["stabilise_framing"])
+        self.assertFalse(finish["lock_opening_geometry"])
+        self.assertFalse(unstabilised["finish"]["inputs"]["stabilise_framing"])
+        self.assertFalse(finish["source_resolution"])
+        self.assertFalse(finish["refine_source_face"])
+
     def test_whole_shot_enters_one_native_reference_condition_and_sampler(self):
         for count in (5, 124, 359, 479):
             with self.subTest(count=count):
@@ -174,6 +202,33 @@ class OneGeneration(unittest.TestCase):
         self.assertLess(error(corrected), error(stretched) * .6)
         pan = cv2.warpAffine(base, np.float32([[1, 0, 8], [0, 1, 0]]), (320, 180))
         self.assertIs(geometry.apply(pan), pan)
+
+    def test_environment_framing_corrects_a_small_squash_and_declines_a_camera_move(self):
+        import cv2
+        import numpy as np
+
+        framing = importlib.import_module(package.__name__ + ".switch_x_framing")
+        rng = np.random.default_rng(343)
+        plate = cv2.resize(rng.integers(16, 236, (46, 79, 3), dtype=np.uint8),
+                           (640, 384), interpolation=cv2.INTER_CUBIC)
+        frames = [plate]
+        for index in range(1, 14):
+            scale = 1 - .012 * index / 13
+            transform = np.float32([[1, 0, 0], [0, scale, (1-scale)*191.5 + 2*index/13]])
+            frames.append(cv2.warpAffine(plate, transform, (640, 384), borderMode=cv2.BORDER_REFLECT_101))
+        warps = framing.framing_warps(iter(frames))
+        self.assertIsNotNone(warps)
+        self.assertEqual(warps.shape, (len(frames), 2, 3))
+        self.assertAlmostEqual(warps[-1, 1, 1] / warps[0, 1, 1], .988, delta=.002)
+        fixed_opening = framing.apply_framing_warp(frames[0], warps[0])
+        fixed_last = framing.apply_framing_warp(frames[-1], warps[-1])
+        difference = np.abs(fixed_last.astype(np.int16) - fixed_opening).mean()
+        original = np.abs(frames[-1].astype(np.int16) - frames[0]).mean()
+        self.assertLess(difference, original * .4)
+        pan = cv2.warpAffine(plate, np.float32([[1, 0, 18], [0, 1, 0]]), (640, 384),
+                             borderMode=cv2.BORDER_REFLECT_101)
+        self.assertIsNone(framing.framing_warps(iter([plate, frames[1], pan])))
+        self.assertIsNone(framing.framing_warps(iter([plate] * 5)))
 
     def test_colour_offsets_recover_spatial_colour_drift_despite_an_outlier(self):
         import torch

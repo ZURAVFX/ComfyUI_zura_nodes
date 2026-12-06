@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {buildReferenceVideoGraph} from '../web/reference_video_recipes.js';
 import {nativeSwitchGraph} from '../web/switch_x_recipe.js';
+import {SwitchXWorkspace} from '../web/studio_switch_x.js';
 const cfg={source:'performance.mov',refs:['carriage.jpg'],steps:8,prompt:'Edit <Video 1> using <Picture 1>.',audioMode:'source'};
 const src={duration:124/24,width:1024,height:576,hasAudio:false};
 test('the preferred visual graph is the native Ref2VA recipe',()=>{
@@ -26,4 +27,52 @@ test('mute does not synthesize a voice',()=>{
   assert.equal(g.video.inputs.audio,undefined);
   assert.equal(g.decode_audio,undefined);
   assert.equal(g.vocal_guide,undefined);
+});
+
+test('Environment Swap requests independent plate and detail rasters',()=>{
+  const workspace=Object.create(SwitchXWorkspace.prototype);
+  workspace.config={method:'environment',source:cfg.source,refs:cfg.refs,mainMegapixels:2.1,detailMegapixels:.75};
+  const filename='Switch-X-0123456789ab.mov';
+  const cropReview={plate:filename,rect:[375,68,336,508]};
+  workspace.result={wide:{master:{filename,type:'output',subfolder:'Zura SwitchX'}},cropReview,performance:cfg.source};
+  assert.deepEqual(workspace.sourceRequest(),{source:cfg.source,refs:cfg.refs,method:'environment',mainMegapixels:2.1});
+  assert.deepEqual(workspace.subjectRequest('track'),{plate:filename});
+  assert.deepEqual(workspace.subjectRequest('detail'),{review:cropReview,megapixels:.75,performance:cfg.source});
+  workspace.config.detailMegapixels=1.25;
+  assert.equal(workspace.sourceRequest().mainMegapixels,2.1);
+  assert.equal(workspace.subjectRequest('detail').megapixels,1.25);
+  const plan={...workspace.config,faceGuide:'face.mkv',poseGuide:'pose.mp4'};
+  workspace.result.dialogue='dialogue.wav';
+  assert.deepEqual(workspace.subjectRequest('detail',plan),{review:cropReview,megapixels:1.25,
+    performance:cfg.source,face:'face.mkv',pose:'pose.mp4',dialogue:'dialogue.wav'});
+  assert.deepEqual(workspace.subjectRequest('track',plan),{plate:filename});
+});
+
+test('Environment Swap hands only the refined master to HDR and keeps SDR crop review',async()=>{
+  const plan={source:cfg.source,subjectDetail:true,studioDelivery:{output:'hdr',hdrFormat:'hlg_video'}};
+  const master={filename:'Switch-X-0123456789ab.mov'},preview={filename:'wide.mp4'};
+  const transitions=[];
+  const workspace=Object.assign(Object.create(SwitchXWorkspace.prototype),{
+    config:{method:'environment',subjectDetail:true},$:()=>({}),message(){},save(){},render(){},stopPolling(){},
+    runSubjectDetail(stage,config){transitions.push([stage,config]);},
+    async fetch(){return {test:{outputs:this.outputs}};},
+  });
+  async function complete(stage,outputs,config=plan,cancelPending=false){
+    workspace.job={id:'test',config:{...config,subjectDetailStage:stage},cancelPending};
+    workspace.outputs=outputs;await workspace.poll();
+  }
+  await complete('wide',{finish:{master:[master],videos:[preview]}});
+  assert.deepEqual(transitions,[['track',{...plan,subjectDetailStage:'wide'}]]);
+  const cropReview={plate:master.filename,rect:[375,68,336,508]};
+  await complete('track',{review:{review:[cropReview]}},{...plan,studioDelivery:{output:'sdr'}});
+  assert.equal(transitions.length,1);
+  await complete('track',{review:{review:[cropReview]}});
+  assert.deepEqual(transitions.at(-1),['detail',{...plan,subjectDetailStage:'track'}]);
+  await complete('track',{review:{review:[cropReview]}},plan,true);
+  assert.equal(transitions.length,2);
+  assert.equal(workspace.shouldAutoDeliver({...plan,subjectDetailStage:'wide'}),false);
+  assert.equal(workspace.shouldAutoDeliver({...plan,subjectDetail:false,subjectDetailStage:'wide'}),true);
+  const finalPlan={...plan,subjectDetailStage:'detail'};
+  assert.equal(workspace.shouldAutoDeliver(finalPlan),true);
+  assert.equal(workspace.shouldAutoDeliver(finalPlan,{cancelPending:true}),false);
 });

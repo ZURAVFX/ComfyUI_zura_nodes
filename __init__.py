@@ -68,7 +68,7 @@ NODE_DISPLAY_NAME_MAPPINGS.update(QWEN_DESIGN_NAMES)
 
 WEB_DIRECTORY = "./web"
 PACKAGE_ROOT = Path(__file__).resolve().parent
-__version__ = "1.3.88"
+__version__ = "1.3.89"
 
 
 def _register_routes():
@@ -314,6 +314,8 @@ NODE_DISPLAY_NAME_MAPPINGS.update(H3_REFERENCE_MEDIA_NAMES)
 
 from .artist_studio.switch_x_nodes import NODE_CLASS_MAPPINGS as SWITCH_X_NODES
 NODE_CLASS_MAPPINGS.update(SWITCH_X_NODES)
+from .artist_studio.subject_detail import NODE_CLASS_MAPPINGS as SUBJECT_DETAIL_NODES
+NODE_CLASS_MAPPINGS.update(SUBJECT_DETAIL_NODES)
 if getattr(PromptServer, "instance", None) is not None:
     from .artist_studio.switch_x_routes import register as register_switch_x
     register_switch_x(PromptServer.instance.routes)
