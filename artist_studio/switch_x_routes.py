@@ -6,13 +6,19 @@ from aiohttp import web
 
 from .switch_x_graph import (
     CONTROL, FAST_NATIVE_REFERENCE_SIDE, FAST_REFERENCE_SIDE, FAST_RENDER_SIDE,
-    context_budget, context_windows, generation_graph, model_length,
+    context_budget, context_windows, generation_graph, megapixel_size, model_length,
 )
 from .switch_x_media import STILLS, active_picture, canvas, input_path, opened, source_info
 from .switch_x_refinement import face_model_path
 
 
 def processing_size(width, height, config):
+    if config.get("method") == "environment" or config.get("environmentSwap"):
+        refs = config.get("refs") or []
+        if refs:
+            width, height, _, _ = source_info(input_path(refs[0]))
+        gw, gh = megapixel_size(width, height, config.get("mainMegapixels", .60))
+        return max(gw, gh), gw, gh
     scale = config.get("scale", "legacy")
     if scale == "legacy":
         side = int(config.get("side", 1024))
@@ -32,6 +38,9 @@ def processing_size(width, height, config):
 
 
 def build(config):
+    if config.get("method") == "environment":
+        config = {**config, "method": "native", "environmentSwap": True, "segmented": True,
+                  "fasterSegments": False, "refineSourceFace": False, "openingLook": True}
     source = config["source"]
     path = input_path(source)
     w, h, source_frames, source_rate = source_info(path)
@@ -186,7 +195,10 @@ def native_context_graph(config, path, refs, instruction, width, height, side,
         "images": ["decode", 0], "source": source, "side": side, "native": True,
         "source_resolution": bool(faster), "lossless": bool(config.get("lossless", False)),
         "audio_file": audio_file or "", "mute": not bool(audio_file),
-        "lock_opening_geometry": opening_look, "refine_source_face": refine_source_face,
+        "lock_opening_geometry": opening_look and not config.get("environmentSwap", False),
+        "refine_source_face": refine_source_face,
+        **({"generated_canvas": True, "stabilise_framing": bool(config.get("stabiliseFraming", True))}
+           if config.get("environmentSwap") else {}),
     }, "_meta": {"title": "Refine source face and export" if refine_source_face else "Export shot"}}
     return graph
 
@@ -344,6 +356,8 @@ def add_window_audio(graph, file, start, count, rate):
 
 def register(routes):
     from .switch_x_selection import preview_selection, reviewed_inputs
+    from ..media_source import require_same_origin
+    from .subject_detail import detail_graph, review_graph
 
     @routes.post("/zura/studio/switch-x/review")
     async def import_review(request):
@@ -375,7 +389,7 @@ def register(routes):
             width, height, count, rate = await asyncio.to_thread(source_info, path)
             with opened(path) as media:
                 has_audio = bool(media.streams.audio)
-            _, gw, gh = processing_size(width, height, config)
+            _, gw, gh = await asyncio.to_thread(processing_size, width, height, config)
             return web.json_response(
                 {
                     "width": gw,
@@ -397,5 +411,26 @@ def register(routes):
         try:
             config = await request.json()
             return web.json_response({"graph": await asyncio.to_thread(build, config)})
+        except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @routes.post("/zura/studio/switch-x/subject-detail/review")
+    async def subject_review(request):
+        require_same_origin(request)
+        try:
+            config = await request.json()
+            return web.json_response({"graph": await asyncio.to_thread(review_graph, config["plate"])})
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @routes.post("/zura/studio/switch-x/subject-detail/graph")
+    async def subject_graph(request):
+        require_same_origin(request)
+        try:
+            config = await request.json()
+            prompt, size = await asyncio.to_thread(detail_graph, config["review"], config["megapixels"],
+                                                   config.get("seconds", 4.1), config.get("performance"),
+                                                   config.get("face"), config.get("pose"), config.get("dialogue"))
+            return web.json_response({"graph": prompt, **size})
         except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
             return web.json_response({"error": str(exc)}, status=400)

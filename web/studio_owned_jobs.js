@@ -46,9 +46,9 @@ export async function recoverOwnedSubmission(ui, {onMissing}={}) {
   }finally{ui.polling=false;}
 }
 
-export async function submitOwnedGraph(ui, graph, config, previewMethod, extra, {assertCurrent}={}) {
+export async function submitOwnedGraph(ui, graph, config, previewMethod, extra, {assertCurrent,prepareDelivery=true}={}) {
   assertCurrent?.();
-  const prepared=await prepareAEFrameGraph(ui,graph,config);graph=prepared.graph;config=prepared.config;
+  if(prepareDelivery){const prepared=await prepareAEFrameGraph(ui,graph,config);graph=prepared.graph;config=prepared.config;}
   assertCurrent?.();
   if(ui.aeSessionEnded)throw Object.assign(new Error('This AE shot has ended'),{name:'AbortError'});
   const pending={requestId:crypto.randomUUID(),started:Date.now(),config,previewMethod,

@@ -16,6 +16,20 @@ Choose **Video → Zura SwitchX** in Zura Studio. Use it for a new location, a l
 6. Choose **Source audio**, **Choose audio** or **Silent**, then **Generate shot**. A selected recording conditions the H3 performance and supplies the soundtrack. Review the spoken section for lip sync.
 7. Compare the result with the source at the same playhead position. **Save master** downloads the full render. **Graph view** opens the editable ComfyUI graph.
 
+## Environment Swap
+
+Choose **Video → Environment Swap**, add the performance clip, and put the approved environment still first among the reference images. **Main plate** sets the generated master size in megapixels. Studio uses the first reference's proportions, or the video's proportions when working from a prompt alone.
+
+**Stabilise framing** in **Render settings** corrects small scale and position drift before the detail pass. Studio tracks the background and uses one small crop to keep the edges filled. Turn it off for deliberate camera moves.
+
+Enable **Subject Detail Pass** to track one performer across the generated wide pass. Studio adds padding and shows the fixed crop on the wide preview. Scrub through the shot to check coverage, set **Detail resolution** independently, then select **Render detail pass**. The megapixel setting changes how many pixels H3 renders inside the crop. The crop bounds and delivered wide dimensions stay fixed. Both sliders show the pixel dimensions on the H3 grid once Studio knows the plate or crop proportions.
+
+The detail render uses the generated crop for its appearance and the original clip as a performance guide. Studio matches colour at the edge and feathers the two generated layers together. You can compare the wide and refined results. Automatic crop detection uses the SAM 3.1 Multiplex checkpoint from Studio Model Downloads.
+
+Open **Performance guides** to add a synchronised close-up of the original face. An optional pose video can guide head position and hand movement when its framing matches the wide pass. Studio uses the dialogue selected for the wide render to guide mouth timing in the detail pass. Guide videos must cover the same interval as the performance.
+
+To finish in one run, enable **Subject Detail Pass**, set **Output** to **HDR**, and select **Render refined HDR**. Studio generates the wide plate, tracks and refines the subject, then runs HDR reconstruction on the refined shot. **Refine wide to HDR** starts with an existing wide pass. Studio keeps the generated SDR masters available while it delivers HDR in the format chosen in Output settings. Choose EXR to retain the full range of the ACEScg reconstruction. [Studio video delivery](VIDEO_DELIVERY.md)
+
 ## Reuse a Character Replacement selection
 
 With an approved Character Replacement project active, open Zura SwitchX, choose Mask-guided Ref2VA and select **Use reviewed selection**. This imports the exact reviewed clip and its frame-matched mask. The import uses the separate original selection when the review contains one. Older reviews carry their saved matte, including any margin baked into it. For original-resolution work, upload the camera master and a matching full-resolution matte.

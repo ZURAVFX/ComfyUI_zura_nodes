@@ -15,7 +15,7 @@ export async function navigateStudioMode(creative,id){
   if(id==='ripple'){creative.ensureRippleWorkspace?.('edit');return creative.show('ripple');}
   if(id==='hdr')return creative.openHDR();
   if(id==='relight')return creative.selectRelightEngine(creative.relightEngine||'wan21');
-  if(mainModes.has(id))return creative.videoComposer.selectWorkflow(id);
+  if(mainModes.has(id)||id==='environment_swap'||id==='switch_x')return creative.videoComposer.selectWorkflow(id);
   if(['home','video',...definitions.map(d=>d[0])].includes(id))return creative.show(id);
 }
 export function activeStudioMode(creative){

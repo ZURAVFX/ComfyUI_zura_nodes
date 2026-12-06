@@ -1,6 +1,6 @@
 """Local MiniMax H3 masked environment generation for Switch X Remake."""
 
-from math import ceil, isfinite
+from math import ceil, isfinite, sqrt
 
 DIFFUSION = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 TEXT = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
@@ -8,6 +8,20 @@ VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
 AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
 TURBO = "minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors"
 CONTROL = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
+MAX_PIXELS = 8_388_608
+
+
+def megapixel_size(width, height, value):
+    """Resolve the same 32-pixel raster grid used by Studio's video selectors."""
+    mp = float(value)
+    if not isfinite(mp) or not 0.25 <= mp <= 8.35:
+        raise ValueError("Choose a resolution between 0.25 and 8.35 MP.")
+    scale = sqrt(mp * 1_000_000 / (width * height))
+    snapped = [max(256, min(4096, int(size * scale / 32 + 0.5) * 32)) for size in (width, height)]
+    while snapped[0] * snapped[1] > MAX_PIXELS:
+        axis = int(snapped[1] > snapped[0])
+        snapped[axis] -= 32
+    return tuple(snapped)
 
 
 def model_length(count):

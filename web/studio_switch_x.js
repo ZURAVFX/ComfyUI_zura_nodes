@@ -1,10 +1,13 @@
 import {nativeSwitchGraph} from './switch_x_recipe.js';
 import {workspaceStorage} from './studio_storage.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
+import {megapixelMaximum,resolutionSize,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 
 const storageKey='zura-switch-x-native-v3';
-const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:8,segmented:false,fasterSegments:true,openingLook:true,refineSourceFace:false,segmentSeconds:2,depthGuide:false,lossless:false};
+const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:8,segmented:false,fasterSegments:true,openingLook:true,refineSourceFace:false,segmentSeconds:2,depthGuide:false,lossless:false,mainMegapixels:.60,subjectDetail:false,detailMegapixels:.75,faceGuide:'',poseGuide:'',stabiliseFraming:true};
 const videoAccept='video/*,.mov,.mkv,.mxf,.avi';
+const maxMP=megapixelMaximum(VIDEO_CANVAS_LIMITS);
+const detailLimits={step:32,min:VIDEO_CANVAS_LIMITS.minDimension,max:VIDEO_CANVAS_LIMITS.maxDimension,maxPixels:VIDEO_CANVAS_LIMITS.maxPixels};
 
 export class SwitchXWorkspace {
   constructor(owner){
@@ -38,11 +41,12 @@ export class SwitchXWorkspace {
       link.href=new URL('./studio_switch_x.css',import.meta.url).href;doc.head.append(link);
     }
     this.page.innerHTML=`<div class="zs-switch-shell">
-      <header class="zs-switch-heading"><h2>Zura SwitchX</h2><span>MiniMax H3 Ref2VA</span></header>
+      <header class="zs-switch-heading"><h2 data-mode-title>Zura SwitchX</h2><span>MiniMax H3 Ref2VA</span></header>
       <section class="zs-switch-player" aria-label="Shot viewer">
         <div class="zs-switch-monitor"><video controls playsinline data-preview hidden></video>
+          <svg data-crop-overlay hidden aria-hidden="true" preserveAspectRatio="xMidYMid meet"><rect data-crop-outline fill="none" vector-effect="non-scaling-stroke"/></svg>
           <button type="button" data-empty class="zs-switch-empty"><span aria-hidden="true">+</span>Add source footage</button></div>
-        <nav class="zs-switch-transport" aria-label="Compare shot"><div><button type="button" data-view-source>Source</button><button type="button" data-view-matte>Selection</button><button type="button" data-view-result>Result</button></div><small data-shot-meta></small></nav>
+        <nav class="zs-switch-transport" aria-label="Compare shot"><div><button type="button" data-view-source>Source</button><button type="button" data-view-matte>Selection</button><button type="button" data-view-wide hidden>Wide pass</button><button type="button" data-view-result>Result</button></div><small data-shot-meta></small></nav>
         <label class="zs-switch-scrub" data-selection-scrub hidden><span data-frame-label>Frame 1</span><input data-selection-frame type="range" min="0" value="0" step="1"></label>
       </section>
       <div class="zs-switch-composer"><fieldset>
@@ -57,9 +61,10 @@ export class SwitchXWorkspace {
           <button type="button" data-use-review hidden>Use reviewed selection</button></div>
         <div class="zs-switch-tray" data-tray><div data-ref-strip class="zs-switch-ref-strip"></div><button type="button" data-clear hidden>Clear references</button></div>
         <label class="zs-switch-direction">Scene direction<textarea data-prompt rows="2" placeholder="Describe the new setting, lighting and action…"></textarea></label>
-        <div class="zs-switch-tools"><label>Workflow<select class="zu-select" data-method><option value="native">Native Ref2VA</option><option value="masked">Mask-guided Ref2VA</option></select></label>
+        <div class="zs-switch-tools"><label>Workflow<select class="zu-select" data-method><option value="native">Native Ref2VA</option><option value="masked">Mask-guided Ref2VA</option><option value="environment">Environment Swap</option></select></label>
           <label>Audio<select class="zu-select" data-audiomode><option value="source">Source audio</option><option value="upload">Choose audio</option><option value="mute">Silent</option></select></label>
-          <label><span class="zs-switch-scale-label">Processing resolution <span data-scale-label></span></span><input data-scale type="range" min="25" max="100" step="1"></label>
+          <label data-legacy-size><span class="zs-switch-scale-label">Processing resolution <span data-scale-label></span></span><input data-scale type="range" min="25" max="100" step="1"></label>
+          <label data-environment-size hidden><span class="zs-switch-scale-label">Main plate <output data-main-mp-label></output></span><input aria-label="Main plate megapixels" data-mainmegapixels type="range" min=".25" max="${maxMP}" step=".05"></label>
         </div><output data-processing-size class="zs-switch-size" aria-live="polite"></output>
         <div class="zs-switch-segments zs-switch-settings">
           <label><input type="checkbox" data-segmented> Segment render</label>
@@ -68,19 +73,47 @@ export class SwitchXWorkspace {
           <label data-opening-look-control hidden><input type="checkbox" data-openinglook> Use first reference for appearance</label>
           <label data-refine-source-face-control hidden title="Aligns the source eyes, mouth and expression to the generated face. Use for the same performer."><input type="checkbox" data-refinesourceface> Refine face from source</label>
         </div>
+        <section class="zs-switch-detail" data-subject-tools hidden aria-label="Subject Detail Pass">
+          <div class="zs-switch-finishing" data-environment-output><label class="zs-switch-detail-toggle"><input type="checkbox" data-subjectdetail> Subject Detail Pass</label></div>
+          <div class="zs-switch-tools" data-detail-settings hidden>
+            <label><span class="zs-switch-scale-label">Detail resolution <output data-detail-mp-label></output></span><input aria-label="Detail pass megapixels" data-detailmegapixels type="range" min=".25" max="${maxMP}" step=".05"></label>
+          </div>
+          <details class="zs-switch-advanced" data-guide-settings hidden><summary>Performance guides</summary>
+            <div class="zs-switch-files zs-switch-settings">
+              <label class="zs-switch-upload" title="A close-up of the original face, synchronised to the source clip."><strong>Face reference video</strong><small data-faceguide-name></small><input type="file" data-faceguide accept="${videoAccept}"></label>
+              <label class="zs-switch-upload" title="A synchronised pose video registered to the wide pass framing."><strong>Pose guide video</strong><small data-poseguide-name></small><input type="file" data-poseguide accept="${videoAccept}"></label>
+              <button type="button" data-clear-guides hidden>Clear guides</button>
+            </div>
+          </details>
+          <output data-crop-size class="zs-switch-size" aria-live="polite" hidden></output>
+        </section>
         <details class="zs-switch-advanced"><summary>Render settings</summary><div class="zs-switch-settings">
           <label>Sampling<select data-steps><option value="8">8 steps · Turbo</option><option value="40">40 steps · Ref2VA</option></select></label>
+          <label data-framing-setting hidden title="Corrects small framing drift in locked shots. Turn off for deliberate camera movement."><input type="checkbox" data-stabiliseframing> Stabilise framing</label>
           <label data-edit-margin>Replacement margin (px)<input data-replacementmargin type="number" min="0" max="128" step="1"></label><label data-mask-only>Source detail<input data-structurestrength type="range" min="0" max="1" step=".01"></label>
           <label data-mask-only><input type="checkbox" data-depthguide> Source depth guidance</label>
           <label data-mask-only><input type="checkbox" data-lossless> Lossless RGB master</label></div></details></fieldset>
         <footer><div class="zs-switch-feedback" role="status" aria-live="polite"><strong data-progress-title></strong> <span data-progress-detail></span><span data-message></span><progress data-bar hidden></progress></div>
-          <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
+          <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-subject-run hidden>Find subject crop</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
       </div></div>`;
     owner.root.append(this.page);
-    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds']){
+    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds','subjectDetail','stabiliseFraming']){
       const el=this.$(key);
       if(el.type==='checkbox')el.checked=this.config[key];else el.value=this.config[key];
-      el.oninput=()=>{this.config[key]=el.type==='checkbox'?el.checked:el.value;if(key==='method'){this.result=this.results[el.value]||null;this.view=this.result?'result':'source';}this.save();if(['method','audioMode','whiteMeans','maskChannel','segmented','fasterSegments'].includes(key))this.render();};
+      el.oninput=()=>{
+        if(key==='method'){this.selectMethod(el.value);return;}
+        this.config[key]=el.type==='checkbox'?el.checked:el.value;
+        this.save();if(['audioMode','whiteMeans','maskChannel','segmented','fasterSegments','subjectDetail'].includes(key))this.render();
+      };
+    }
+    for(const key of ['mainMegapixels','detailMegapixels']){
+      const slider=this.$(key);slider.value=this.config[key];
+      slider.oninput=()=>{
+        this.config[key]=Number(slider.value);this.syncMegapixels();this.save();
+        if(key==='detailMegapixels')this.render();
+        else{clearTimeout(this.scaleTimer);this.scaleTimer=setTimeout(()=>this.render(),180);}
+      };
+      slider.onchange=()=>{clearTimeout(this.scaleTimer);this.render();};
     }
     const scale=this.$('scale');
     this.syncScale();
@@ -91,16 +124,18 @@ export class SwitchXWorkspace {
       this.scaleTimer=setTimeout(()=>this.render(),180);
     };
     scale.onchange=()=>{clearTimeout(this.scaleTimer);this.render();};
-    for(const key of ['source','matte','refs','audioFile'])this.$(key).onchange=e=>void this.upload(key,[...e.target.files]);
+    for(const key of ['source','matte','refs','audioFile','faceGuide','poseGuide'])this.$(key).onchange=e=>void this.upload(key,[...e.target.files]);
     this.$('empty').onclick=()=>this.$('source').click();
     this.$('use-review').onclick=()=>void this.importReview();
     this.$('selection-frame').oninput=e=>{this.$('frame-label').textContent='Frame '+(Number(e.target.value)+1);};
     this.$('selection-frame').onchange=e=>{this.compareTime=Number(e.target.value)/(this.sourceMeta?.fps||24);this.render();};
     this.$('clear').onclick=()=>{this.config.refs=[];this.config.pinnedFrames={};this.save();this.render();};
+    this.$('clear-guides').onclick=()=>{this.config.faceGuide='';this.config.poseGuide='';this.save();this.render();};
     this.$('run').onclick=()=>void this.run();
+    this.$('subject-run').onclick=()=>void this.runSubjectDetail(this.result?.cropReview?'detail':'track');
     this.$('cancel').onclick=()=>void cancelOwnedJob(this).catch(e=>this.message(e.message));
     this.view=this.result?'result':'source';
-    for(const kind of ['source','matte','result']){
+    for(const kind of ['source','matte','wide','result']){
       this.$('view-'+kind).onclick=()=>{
         const player=this.$('preview');
         if(!player.hidden&&player.readyState>=1)this.compareTime=player.currentTime;
@@ -126,10 +161,18 @@ export class SwitchXWorkspace {
   $(name){return this.page.querySelector('[data-'+name.toLowerCase()+']');}
   fetch(path,body){return this.owner.fetch(path,body);}
   message(s){this.$('message').textContent=s;}
+  get environment(){return this.config.method==='environment';}
+  selectMethod(method){
+    if(this.busy()){this.$('method').value=this.config.method;return false;}
+    if(!['native','masked','environment'].includes(method))return false;
+    this.config.method=method;this.$('method').value=method;
+    this.result=this.results[method]||null;this.view=this.result?'result':'source';
+    this.save();this.render();this.owner.videoComposer?.syncWorkflow();return true;
+  }
   save(){try{if(this.result)this.results[this.config.method]=this.result;this.storage.setItem(storageKey,JSON.stringify({config:this.config,job:this.job,pendingSubmission:this.pendingSubmission,results:this.results}));return true;}catch{return false;}}
   reset(){
     if(this.busy())return false;
-    this.config={...initial,refs:[],pinnedFrames:{}};
+    this.config={...initial,method:this.config.method,refs:[],pinnedFrames:{}};
     this.results={};this.result=null;this.view='source';this.sourceMeta=null;this.metaSource='';this.sizeError='';this.compareTime=0;
     for(const [key,value] of Object.entries(this.config)){
       const field=this.$(key);
@@ -145,15 +188,21 @@ export class SwitchXWorkspace {
   busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.uploading);}
   render(){
     const busy=this.busy();
-    this.page.querySelector('fieldset').disabled=busy;
-    this.$('run').disabled=busy;
+    const environment=this.environment;
+    this.$('mode-title').textContent=environment?'Environment Swap':'Zura SwitchX';
     this.$('cancel').hidden=!this.job;
     this.$('bar').hidden=!busy;
-    this.$('segment-length').hidden=!this.config.segmented;
-    this.$('faster-segments-control').hidden=!this.config.segmented;
     const masked=this.config.method==='masked';
-    this.$('opening-look-control').hidden=masked||!this.config.segmented||!this.config.refs.length;
-    this.$('refine-source-face-control').hidden=masked||!this.config.segmented;
+    this.$('opening-look-control').hidden=environment||masked||!this.config.segmented||!this.config.refs.length;
+    this.$('refine-source-face-control').hidden=environment||masked||!this.config.segmented;
+    this.$('faster-segments-control').hidden=environment||!this.config.segmented;
+    this.$('segmented').parentElement.hidden=environment;
+    this.$('segment-length').hidden=!environment&&!this.config.segmented;
+    this.$('legacy-size').hidden=environment;
+    this.$('environment-size').hidden=!environment;
+    this.$('framing-setting').hidden=!environment;
+    this.syncMegapixels();
+    this.renderSubjectDetail();
     this.$('empty').hidden=!!this.config.source||!!this.result;
     this.$('empty').disabled=busy;
     const current=this.owner.studio?.project;
@@ -163,7 +212,7 @@ export class SwitchXWorkspace {
     const meta=this.sourceMeta;
     this.$('shot-meta').textContent=meta?Math.round(meta.frames)+' frames · '+Number(meta.fps.toFixed(3))+' fps':'';
     const size=this.$('processing-size');
-    const sourceDelivery=masked||this.config.segmented&&this.config.fasterSegments;
+    const sourceDelivery=!environment&&(masked||this.config.segmented&&this.config.fasterSegments);
     size.textContent=meta?`${meta.width} × ${meta.height} processing · ${sourceDelivery?meta.sourceWidth:meta.width} × ${sourceDelivery?meta.sourceHeight:meta.height} output`:this.sizeError||'';
     size.hidden=!size.textContent;
     this.$('selection-scrub').hidden=this.view!=='matte'||!this.config.source||!this.config.matte;
@@ -207,14 +256,15 @@ export class SwitchXWorkspace {
       }
     }
     strip.hidden=!this.config.refs.length;
-    this.syncMaster(this.owner.outputSettings?.delivery);
-    for(const kind of ['source','matte','result']){
+    this.syncDelivery(this.owner.outputSettings?.delivery);
+    for(const kind of ['source','matte','wide','result']){
       const button=this.$('view-'+kind);
-      button.disabled=!(kind==='result'?this.result:this.config[kind]);
+      button.disabled=!(kind==='result'?this.result:kind==='wide'?this.result?.wide:this.config[kind]);
       button.setAttribute('aria-pressed',String(this.view===kind));
     }
     let asset=this.result?.preview;
-    if(this.view!=='result'){
+    if(this.view==='wide')asset=this.result?.wide?.preview;
+    else if(this.view!=='result'){
       const pieces=(this.config[this.view]||'').split('/');
       const filename=pieces.pop();
       asset=filename?{filename,subfolder:pieces.join('/'),type:'input'}:null;
@@ -244,15 +294,58 @@ export class SwitchXWorkspace {
     label.textContent=legacy?this.config.side+' px':scale.value+'%';
     scale.setAttribute('aria-valuetext',label.textContent);
   }
+  syncMegapixels(){
+    for(const [field,output] of [['mainMegapixels','main-mp-label'],['detailMegapixels','detail-mp-label']]){
+      const slider=this.$(field),label=`${Number(this.config[field]).toFixed(2)} MP`;
+      this.$(output).textContent=label;slider.setAttribute('aria-valuetext',label);
+    }
+  }
+  renderSubjectDetail(){
+    const enabled=this.environment&&this.config.subjectDetail;
+    const wide=this.environment&&this.result?.wide;
+    const review=wide&&this.result.cropReview;
+    this.$('subject-tools').hidden=!this.environment;
+    this.$('detail-settings').hidden=!enabled;
+    this.$('guide-settings').hidden=!enabled;
+    for(const key of ['faceGuide','poseGuide'])this.$(key+'-name').textContent=this.config[key].split('/').pop()||'Choose video…';
+    this.$('clear-guides').hidden=!(this.config.faceGuide||this.config.poseGuide);
+    this.$('view-wide').hidden=!wide;
+    this.$('subject-run').hidden=!(enabled&&wide);
+    const overlay=this.$('crop-overlay'),box=this.$('crop-outline'),size=this.$('crop-size');
+    overlay.toggleAttribute('hidden',!(enabled&&review&&this.view==='wide'));
+    size.hidden=!enabled;
+    if(!review){size.textContent='The crop is detected across the generated wide shot.';return;}
+    const [x,y,w,h]=review.rect;
+    overlay.setAttribute('viewBox',`0 0 ${review.width} ${review.height}`);
+    for(const [key,value] of Object.entries({x,y,width:w,height:h}))box.setAttribute(key,value);
+    const raster=resolutionSize(w/h,this.config.detailMegapixels,detailLimits);
+    size.textContent=`${w} × ${h} crop · ${raster.width} × ${raster.height} detail render · ${review.tracked}/${review.frames} frames tracked`;
+  }
+  get deferHDRSelection(){return this.environment&&this.config.subjectDetail;}
+  shouldAutoDeliver(config,job){
+    if(!config?.subjectDetailStage)return true;
+    return !job?.cancelPending&&!job?.cancelRequested&&!(config.subjectDetailStage==='wide'&&config.subjectDetail);
+  }
+  syncDelivery(delivery){
+    const hdr=delivery?.output==='hdr',busy=this.busy()||delivery?.isBusyFor?.('switch_x');
+    this.page.querySelector('fieldset').disabled=!!busy;
+    this.$('run').disabled=!!busy;
+    this.$('subject-run').disabled=!!busy;
+    this.$('run').textContent=!this.environment?'Generate shot':hdr?(this.config.subjectDetail?'Render refined HDR':'Render HDR'):'Generate wide pass';
+    this.$('subject-run').textContent=hdr?'Refine wide to HDR':this.result?.cropReview?'Render detail pass':'Find subject crop';
+    this.syncMaster(delivery);
+  }
   sourceRequest(){
     const {source,scale,side,segmented,fasterSegments}=this.config;
+    if(this.environment)return {source,method:'environment',mainMegapixels:this.config.mainMegapixels,refs:this.config.refs.slice(0,1)};
     const request=scale==='legacy'?{source,side}:{source,scale:Number(scale)};
     return segmented&&fasterSegments?{...request,segmented,fasterSegments}:request;
   }
   syncMaster(delivery){
-    const master=this.result?.master,link=this.$('master');
+    const shown=this.view==='wide'?this.result?.wide:this.result;
+    const master=shown?.master,link=this.$('master');
     const hdr=master&&delivery?.output==='hdr';
-    const selected=hdr?delivery.outputFor('switch_x',{kind:'video',...this.result})?.master:null;
+    const selected=hdr?delivery.outputFor('switch_x',{kind:'video',...shown})?.master:null;
     link.hidden=!master;
     link.textContent=selected?'Save HDR master':hdr?'Save SDR master':'Save master';
     if(master)link.href=this.api.apiURL('/view?'+new URLSearchParams(selected||master));
@@ -299,34 +392,64 @@ export class SwitchXWorkspace {
       if(key==='refs'){
         this.config.pinnedFrames=Object.fromEntries(Object.entries(this.config.pinnedFrames||{}).filter(([path])=>paths.includes(path)));
       }
+      if(key==='source'&&this.config.source!==paths[0]){this.config.faceGuide='';this.config.poseGuide='';}
       this.config[key]=key==='refs'?paths:paths[0];if(key==='source'||key==='matte'){this.compareTime=0;this.view=key;}this.message('');this.save();
     }catch(e){this.message(e.message);}finally{this.$(key).value='';this.uploading=false;this.render();}
   }
   async buildGraph(){
+    if(this.environment&&this.result?.wide&&this.config.subjectDetail&&this.result.cropReview&&this.view==='wide'){
+      return (await this.fetch('/zura/studio/switch-x/subject-detail/graph',this.subjectRequest('detail'))).graph;
+    }
+    return this.buildWideGraph();
+  }
+  async buildWideGraph(){
     const source=await this.readSource(this.sourceRequest());
     if(this.config.method==='native'&&!this.config.segmented)return nativeSwitchGraph(this.config,source);
     const selectedAudio=this.config.audioMode==='upload'?this.config.audioFile:
       this.config.audioMode==='mute'?'':source.hasAudio?this.config.source:'';
     if(this.config.audioMode==='upload'&&!selectedAudio)throw Error('Choose the dialogue recording.');
     const {graph}=await this.fetch('/zura/studio/switch-x/graph',{...this.config,selectedAudio});
-    const native=this.config.method==='native';
+    const native=this.config.method!=='masked';
     const finish=this.config.segmented&&!native?'ZuraSwitchXDeliverSegments':'ZuraSwitchXDeliver';
     if(graph.finish?.class_type!==finish||native&&!graph.windowed_model||
-      native&&this.config.refineSourceFace&&!graph.finish.inputs?.refine_source_face)
+      !this.environment&&native&&this.config.refineSourceFace&&!graph.finish.inputs?.refine_source_face||
+      this.environment&&!graph.finish.inputs?.generated_canvas)
       throw Error('Restart ComfyUI to load the current SwitchX backend.');
     return graph;
   }
   async run(){
     if(this.busy())return;
     if(!this.config.source||this.config.method==='masked'&&!this.config.matte||(!this.config.prompt.trim()&&!this.config.refs.length)){this.message('Add the footage and scene direction. Mask-guided Ref2VA also needs a keep matte.');return;}
-    if(this.config.segmented&&!this.$('segmentSeconds').reportValidity())return;
+    if((this.config.segmented||this.environment)&&!this.$('segmentSeconds').reportValidity())return;
     this.submitting=true;this.render();this.message('Checking the shot and audio…');
     try{
-      const graph=await this.buildGraph();
+      const graph=await this.buildWideGraph();
       const delivery=this.owner.outputSettings?.delivery;
       const config=delivery?delivery.configure(this,this.config,'switch_x'):{...this.config};
-      await submitOwnedGraph(this,graph,config,'auto',{zura_switch_x:true});
+      await submitOwnedGraph(this,graph,{...config,selectedAudio:this.environment?graph.finish.inputs.audio_file:undefined,
+        subjectDetailStage:this.environment?'wide':undefined},'auto',{zura_switch_x:true});
     }catch(e){this.message(e.status===404?'Restart ComfyUI to load the Zura SwitchX backend.':e.message);}
+    finally{this.submitting=false;this.render();}
+  }
+  subjectRequest(stage,config=this.config){
+    const plate=this.result?.wide?.master;
+    if(!plate||plate.type!=='output'||plate.subfolder!=='Zura SwitchX')throw Error('Generate the Environment Swap wide pass first.');
+    return stage==='track'?{plate:plate.filename}:{review:this.result.cropReview,megapixels:config.detailMegapixels,
+      performance:this.result.performance||undefined,
+      ...(config.faceGuide?{face:config.faceGuide}:{}),...(config.poseGuide?{pose:config.poseGuide}:{}),
+      ...(this.result.dialogue?{dialogue:this.result.dialogue}:{})};
+  }
+  async runSubjectDetail(stage,plan){
+    const delivery=this.owner.outputSettings?.delivery;
+    if(this.busy()||delivery?.isBusyFor?.('switch_x')||!this.environment||!this.config.subjectDetail)return;
+    this.submitting=true;this.render();this.message(stage==='track'?'Checking the generated wide pass…':'Preparing the reviewed crop…');
+    try{
+      const config=plan||(delivery?delivery.configure(this,this.config,'switch_x'):this.config);
+      const route=stage==='track'?'review':'graph';
+      const {graph}=await this.fetch('/zura/studio/switch-x/subject-detail/'+route,this.subjectRequest(stage,config));
+      await submitOwnedGraph(this,graph,{...config,subjectDetailStage:stage},'auto',{zura_switch_x:true},
+        {prepareDelivery:stage!=='track'});
+    }catch(e){this.message(e.status===404?'Restart ComfyUI to load Subject Detail Pass.':e.message);}
     finally{this.submitting=false;this.render();}
   }
   open(){this.api.addEventListener('progress',this.progressHandler);this.disposed=false;this.render();if(this.job||this.pendingSubmission)this.startPolling();}
@@ -337,14 +460,29 @@ export class SwitchXWorkspace {
     if(this.polling)return;
     if(!this.job){if(this.pendingSubmission)await recoverOwnedSubmission(this);else this.stopPolling();return;}
     this.polling=true;
+    let nextStage,plan;
     try{
       const job=this.job;
       const item=(await this.fetch('/history/'+job.id))[job.id];
       if(!item)return;
       const out=item.outputs?.finish;
       const native=item.outputs?.save?.images?.[0];
-      if(out?.master?.[0]&&out?.videos?.[0]){
-        this.result={master:out.master[0],preview:out.videos[0]};this.view='result';this.message('Shot ready.');
+      const stage=job.config?.subjectDetailStage;
+      const continueRun=!this.disposed&&!job.cancelPending&&!job.cancelRequested;
+      const crop=item.outputs?.review?.review?.[0];
+      if(stage==='track'&&crop&&crop.plate===this.result?.wide?.master?.filename){
+        if(continueRun&&job.config.studioDelivery?.output==='hdr')nextStage='detail';
+        this.result={...this.result,cropReview:crop};this.view='wide';
+        this.message(nextStage?'Subject crop ready.':'Review the crop across the shot, then render the detail pass.');
+      }else if(out?.master?.[0]&&out?.videos?.[0]){
+        const result={master:out.master[0],preview:out.videos[0]};
+        if(stage==='wide'){
+          this.result={...result,wide:result,performance:job.config.source,dialogue:job.config.selectedAudio};this.view='wide';
+          if(continueRun&&job.config.subjectDetail)nextStage='track';
+          this.message('Wide pass ready.');
+        }else if(stage==='detail'){
+          this.result={...this.result,...result};this.view='result';this.message('Subject detail pass ready.');
+        }else{this.result=result;this.view='result';this.message('Shot ready.');}
       }else if(native?.filename){
         this.result={master:{filename:native.filename,subfolder:native.subfolder||'',type:'output'},
           preview:native.preview||native};this.view='result';this.message('Shot ready.');
@@ -352,8 +490,10 @@ export class SwitchXWorkspace {
         const err=item.status?.messages?.findLast(m=>m[0]==='execution_error');
         this.message(err?.[1]?.exception_message||'The render stopped before export.');
       }
+      plan=job.config;
       this.job=null;this.$('progress-title').textContent='';this.$('progress-detail').textContent='';
       this.stopPolling();this.save();this.render();
     }catch(e){this.message(e.message);}finally{this.polling=false;}
+    if(nextStage)await this.runSubjectDetail(nextStage,plan);
   }
 }

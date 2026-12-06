@@ -39,7 +39,13 @@ export function workflowProgress(owner){
     }
     view=flow('plate-'+action,remove?'Remove':action==='paint'?'Add':'Replace',labels,active,w?.result);
   }else if(mode==='switch_x'){
-    w=owner.switchX;view=flow(mode,'Zura SwitchX',['Source','Settings','Generate','Result'],!w?.config?.source?0:running(w)?2:w?.result?3:1,w?.result);
+    w=owner.switchX;const environment=w?.environment;
+    if(environment&&w.config.subjectDetail){
+      const stage=(w.job||w.pendingSubmission)?.config?.subjectDetailStage;
+      const wide=w.result?.wide?.master,refined=wide&&w.result.master?.filename!==wide.filename;
+      const active=!w.config.source?0:stage==='track'||stage==='detail'?3:running(w)?2:refined?4:wide?3:1;
+      view=flow(mode,'Environment Swap',['Source','Settings','Wide pass','Refine','Result'],active,w.result);
+    }else view=flow(mode,environment?'Environment Swap':'Zura SwitchX',['Source','Settings','Generate','Result'],!w?.config?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='watermark'){
     w=owner.watermark;view=flow(mode,'Watermark removal',['Source','Settings','Remove','Result'],!w?.state?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='ripple'){
