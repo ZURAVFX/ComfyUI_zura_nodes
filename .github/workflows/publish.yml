@@ -102,6 +102,12 @@ jobs:
           python -m unittest discover -s tests -p 'test_studio_viewport_direct.py'
           python tests/test_switch_x.py
           python tests/test_switch_x_structure.py
+          node tests/test_switch_x_colab.mjs
+          python -m unittest discover -s tests -p 'test_switchx_colab_http.py'
+          python -m unittest discover -s tests -p 'test_switchx_colab_recipe_contract.py'
+          python -m unittest discover -s tests -p 'test_switchx_colab_transport.py'
+          python -m unittest discover -s tests -p 'test_switchx_colab_worker.py'
+          python tools/test_switchx_colab_live.py
           node tests/test_studio_model_download.mjs
           node tests/test_model_install_ui.mjs
           node tests/test_model_access_ui.mjs
