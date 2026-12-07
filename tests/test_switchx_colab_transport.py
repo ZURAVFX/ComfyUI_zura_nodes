@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -71,6 +72,11 @@ class TransportTests(unittest.TestCase):
         (self.job / "input.zip").write_bytes(b"upload")
         self.cli = self.job / "colab.py"
         self.cli.write_text(CLI)
+        # The emulator runs under the test host's Python, outside WSL. Select the
+        # native-path transport branch without modifying the interpreter's sys.platform.
+        platform = patch.object(transport, "sys", SimpleNamespace(platform="linux"))
+        platform.start()
+        self.addCleanup(platform.stop)
         patcher = patch.object(transport, "_cli", return_value=[sys.executable, str(self.cli)])
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -132,15 +138,25 @@ class TransportTests(unittest.TestCase):
         self.assertTrue(any("part 2 of" in text for text in self.progress))
 
     def test_workspace_never_needs_to_be_mounted_in_wsl(self):
-        actual = transport._local_path
         translated = []
-        def wsl_path(path):
+        def staging_path(path):
             self.assertFalse(path.is_relative_to(self.job))
             translated.append(path)
-            return actual(path)
-        with patch.object(transport, "_local_path", side_effect=wsl_path):
+            return str(path.resolve())
+
+        with patch.object(transport.sys, "platform", "win32"), \
+             patch.object(transport, "_wsl", return_value=["wsl.exe", "--exec"]), \
+             patch.object(transport, "_local_path", side_effect=staging_path), \
+             patch.object(transport.subprocess, "run") as probe:
             self.assertTrue(self.render().is_file())
+
         self.assertEqual(len(translated), 1)
+        stage = translated[0].resolve()
+        argv = probe.call_args.args[0]
+        self.assertEqual(argv[:4], ["wsl.exe", "--exec", "sh", "-c"])
+        self.assertEqual(Path(argv[-2]), stage / "worker.py")
+        self.assertEqual(Path(argv[-1]), stage)
+        probe.assert_called_once()
 
     def test_cancel_between_allocation_and_upload_releases(self):
         cancelled = lambda: "Uploading SwitchX inputs." in self.progress
