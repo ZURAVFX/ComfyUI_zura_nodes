@@ -119,7 +119,7 @@ class ZuraHDRSaveProRes4444:
         progress=ProgressBar(count)
         write_prores4444(images,destination,width=width,height=height,count=count,fps=fps,
                          source_space=source_space,audio=audio,channels=channels,progress=progress.update_absolute)
-        ref={'filename':destination.name,'subfolder':subfolder,'type':'output','colour':{'encoding':source_space,'sceneLinear':source_space in ('acescg','linear_rec709')}}
+        ref={'filename':destination.name,'subfolder':subfolder.replace('\\','/'),'type':'output','colour':{'encoding':source_space,'sceneLinear':source_space in ('acescg','linear_rec709')}}
         return {'ui':{'images':[ref],'animated':[True]},'result':(InputImpl.VideoFromFile(str(destination)),)}
 
 
@@ -154,14 +154,13 @@ def make_sdr_preview(master, *, full_size=False):
     master=Path(master);preview=master.with_name(master.stem+('_full_preview.mp4' if full_size else '_preview.mp4'))
     if not preview.exists():
         scale="pad=ceil(iw/2)*2:ceil(ih/2)*2" if full_size else "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-        command=[shutil.which('ffmpeg'),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
-                 '-vf',scale,
-                 '-c:v','libx264','-crf','17' if full_size else '20','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(preview)]
-        try:
+        with tempfile.TemporaryDirectory(prefix='.zura-preview-', dir=preview.parent) as temporary:
+            candidate = Path(temporary) / preview.name
+            command=[shutil.which('ffmpeg'),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
+                     '-vf',scale,
+                     '-c:v','libx264','-crf','17' if full_size else '20','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(candidate)]
             result=subprocess.run(command,capture_output=True,timeout=300)
             if result.returncode:
                 raise ValueError('Could not create the browser video preview. The ProRes master is retained.')
-        except (ValueError,subprocess.TimeoutExpired):
-            preview.unlink(missing_ok=True)
-            raise
+            candidate.replace(preview)
     return preview

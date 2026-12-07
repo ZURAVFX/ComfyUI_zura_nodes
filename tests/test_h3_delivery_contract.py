@@ -119,6 +119,69 @@ class H3DeliveryContracts(fixtures.unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(p['results'], [])
                     self.assertIn('73 frames; 72 were expected', p['error'])
 
+    def test_windows_native_export_recovers_once_from_successful_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / 'genj/final/take.mov'
+            output.parent.mkdir(parents=True)
+            output.touch()
+            asset = {'type': 'output', 'subfolder': r'genj\final', 'filename': 'take.mov',
+                     'preview': {'type': 'output', 'subfolder': r'genj\final', 'filename': 'take_preview.mp4'}}
+            history = {'render': {'status': {'status_str': 'success'}, 'outputs': {'h3_export': {'images': [asset]}}}}
+            c = s.Studio.__new__(s.Studio)
+            c.store = s.Store(root / 'projects')
+            c.server_address = 'test'
+            c.server = types.SimpleNamespace(prompt_queue=enhanced.FakeQueue(history=history))
+            p = {'id': 'b' * 32, 'config': {'engine': 'h3'}, 'phase': 'error', 'results': [],
+                 'error': "Could not read this job's output: The H3 base render has unexpected output provenance.",
+                 'actions': [{'id': 'render', 'stage': 'h3', 'state': 'failed', 'server_address': 'test',
+                              'h3_viewport_native_export': True, 'expected_frames': 24,
+                              'base_output_raster': {'width': 32, 'height': 32}}]}
+            raster = {'width': 32, 'height': 32, 'frames': 24, 'fps': 24, 'audio_tracks': 1}
+            with patch('folder_paths.get_output_directory', return_value=str(root), create=True), \
+                    patch.object(delivery, 'inspect_video', return_value=raster) as inspect:
+                for unsafe in ('../take.mov', r'..\take.mov', r'C:take.mov'):
+                    with self.assertRaisesRegex(ValueError, 'unexpected output provenance'):
+                        delivery.checked_output_path({**asset, 'filename': unsafe})
+                c.collect(p)
+                c.collect(p)
+                inspect.assert_called_once_with(output, expected_frames=24, expected_width=32, expected_height=32,
+                                                expected_fps=24, expected_audio_tracks=1)
+            self.assertEqual(p['phase'], 'done')
+            self.assertEqual(len(p['results']), 1)
+            self.assertEqual(p['results'][0]['url'], '/view?filename=take_preview.mp4&subfolder=genj%2Ffinal&type=output')
+
+    def test_restart_recovers_only_the_native_export_owned_by_this_action(self):
+        from ComfyUI_zura_nodes.artist_studio import hdr_prores
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            c = s.Studio.__new__(s.Studio)
+            c.store = s.Store(root / 'projects')
+            c.server_address = 'test'
+            c.server = types.SimpleNamespace(prompt_queue=enhanced.FakeQueue(history={}))
+            p = {'id': 'b' * 32, 'config': {'engine': 'h3'}, 'phase': 'working', 'results': []}
+            action_id = str(uuid.uuid4())
+            prefix = s.viewport_export_prefix(p['id'], action_id)
+            action = {'id': action_id, 'stage': 'h3', 'state': 'interrupted', 'server_address': 'test',
+                      'viewport_export_prefix': prefix, 'h3_viewport_native_export': True,
+                      'expected_frames': 24, 'base_output_raster': {'width': 32, 'height': 32}}
+            p['actions'] = [action]
+            master = root / (prefix + '_00001_.mov')
+            master.parent.mkdir(parents=True)
+            master.touch()
+            raster = {'width': 32, 'height': 32, 'frames': 24, 'fps': 24, 'audio_tracks': 1}
+            with patch('folder_paths.get_output_directory', return_value=str(root), create=True), \
+                    patch.object(hdr_prores, 'inspect_prores4444'), \
+                    patch.object(delivery, 'inspect_video', return_value=raster):
+                c.collect(p)
+                self.assertEqual(p['results'], [])
+                master.with_name(master.stem + '_preview.mp4').touch()
+                c.collect(p)
+                c.collect(p)
+            self.assertEqual(p['phase'], 'done')
+            self.assertEqual([result['action_id'] for result in p['results']], [action_id])
+
 
 if __name__ == '__main__':
     fixtures.unittest.main()

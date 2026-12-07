@@ -484,7 +484,10 @@ ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union
 ui.syncForm();ui.render();
 const guideSelect=ui.$('h3_viewport_guide');
 assert.equal(ui.$('viewport-guide-setting').hidden,false);
-for(const [value,note] of [['depth',/grayscale depth video/],['clay',/grey-shaded viewport/],['reference',/more freedom/]]){
+ui.selectWorkflow();
+ui.syncForm();ui.render();
+assert.equal(guideSelect.value,'clay','Starting a new viewport workflow prefers installed camera guidance');
+for(const [value,note] of [['depth',/grayscale depth video/],['clay',/shaded or clay viewport/],['reference',/can change the framing/]]){
   guideSelect.value=value;
   guideSelect.dispatchEvent(new window.Event('change',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
@@ -496,3 +499,20 @@ ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union
 assert.equal(ui.$('primary').disabled,true);
 assert.match(ui.$('primary').textContent,/Union 2.0 setup needed/);
 console.log('H3 viewport guidance persists per shot and checks Union availability.');
+
+const previousRequest=ui.request;
+ui.project={id:'viewport-reconnect',phase:'working',actions:[],results:[]};
+let reads=0;
+ui.request=async path=>{
+  if(path==='/projects/viewport-reconnect'){
+    if(++reads===1)throw Error('temporary disconnection');
+    return {...ui.project,phase:'done'};
+  }
+  return previousRequest(path);
+};
+await ui.poll();
+assert.match(ui.$('message').textContent,/Reconnecting to ComfyUI/);
+await ui.poll();
+assert.equal(ui.project.phase,'done');
+assert.doesNotMatch(ui.$('message').textContent,/Reconnecting to ComfyUI/);
+console.log('Viewport completion reconnects and clears stale connection messages.');

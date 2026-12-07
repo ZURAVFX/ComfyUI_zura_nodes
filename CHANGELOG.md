@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.90 - 7 December 2026
+
+- Add **Follow viewport camera** for H3 viewport videos. It follows a shaded or clay viewport export for framing and motion when the Union 2.0 patch is ready. Existing shots retain their selected guide.
+- Keep the H3 look-reference picker available after uploads and start a direct native render on the first Generate click.
+- Recover completed Windows ProRes results, keep new takes recoverable after ComfyUI restarts, and reconnect Studio polling after temporary connection loss.
+
 ## 1.3.89 - 6 December 2026
 
 - Add **Environment Swap** to Studio Video. Render a wide MiniMax H3 plate with an independent megapixel control and automatic framing stabilisation for locked shots.

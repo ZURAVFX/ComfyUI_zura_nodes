@@ -110,14 +110,17 @@ def h3_delivery_frames(selected_frames, *, viewport=False):
 def checked_output_path(asset, *, expected_subfolder=None):
     import folder_paths
 
+    subfolder = asset.get("subfolder") if isinstance(asset, dict) else None
+    subfolder = subfolder.replace("\\", "/") if isinstance(subfolder, str) else None
+    filename = asset.get("filename") if isinstance(asset, dict) else None
     if (not isinstance(asset, dict) or asset.get("type") != "output"
-            or asset.get("subfolder") not in ("genj/studio_intermediate", "genj/final")
-            or (expected_subfolder is not None and asset.get("subfolder") != expected_subfolder)
-            or not isinstance(asset.get("filename"), str)
-            or Path(asset["filename"]).name != asset["filename"]):
+            or subfolder not in ("genj/studio_intermediate", "genj/final")
+            or (expected_subfolder is not None and subfolder != expected_subfolder)
+            or not isinstance(filename, str) or filename in ("", ".", "..")
+            or any(char in filename for char in ("/", "\\", ":"))):
         raise ValueError("The H3 base render has unexpected output provenance.")
     root = Path(folder_paths.get_output_directory()).resolve()
-    path = (root / asset["subfolder"] / asset["filename"]).resolve()
+    path = (root / subfolder / filename).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         raise ValueError("The H3 base render is missing from this ComfyUI output folder.")
     return path
