@@ -12,15 +12,23 @@ function ui(phase='review'){
   Object.assign(value,{config:{workflow_mode:'viewport',engine:'h3',h3_viewport_direct:true,length_mode:'custom',duration:2,start:0},lookMode:'build',references:[{id:'ref'}],source:{id:'source',duration:15},resetEpoch:0,busy:false,project:{id:'project',phase,review:'review',prepared_key:'approved',approval:phase==='review'?null:'approved'},$:()=>({value:'original'}),readConfig(){return this.config;},perform:fn=>fn(0),syncForm(){},render(){}});
   response=value.project;return value;
 }
-for(const phase of ['review','approved']){
+for(const phase of ['new','review','approved']){
   const value=ui(phase),actions=[];value.run=async stage=>actions.push(stage);
+  if(phase==='new')Object.assign(value.project,{review:null,prepared_key:null,approval:null});
   await value.primaryRecipe();
-  assert.deepEqual(actions,phase==='review'?['approve','h3']:['h3']);
+  assert.deepEqual(actions,['h3'],`Generate queues H3 directly for a ${phase} viewport shot`);
+  assert.equal(value.appearanceReferenceLimit(),9);
   assert.equal(value.projectBody().look_mode,'build');assert.equal(value.projectBody().config.h3_viewport_direct,true);
+}
+{
+  const value=ui('new'),actions=[];
+  value.config.h3_viewport_direct=false;value.run=async stage=>actions.push(stage);
+  await value.primaryRecipe();
+  assert.deepEqual(actions,['create_look'],'The explicit starting-frame route still builds its image');
 }
 const value=ui();value.config.h3_viewport_direct=false;value.selectWorkflow();
 assert.equal(value.directViewport(),true,'Entering viewport recommends the proven direct route');
 value.config.workflow_mode='relight';assert.equal(value.directViewport(),false);
 value.config.workflow_mode='viewport';value.lookMode='ready';assert.equal(value.directViewport(),false,'An explicit finished frame retains its own path');
 value.lookMode='build';value.config.h3_viewport_direct=false;assert.equal(value.directViewport(),false,'Restored explicit build choices remain build choices');
-console.log('Direct viewport approves reviewed motion and renders H3 without generating or approving a dummy opening.');
+console.log('Direct H3 viewport queues the render on the first Generate click and supports nine references.');

@@ -338,7 +338,7 @@ def h3_viewport_still(project):
 
 
 def h3_viewport_direct(project):
-    """Use reviewed source motion and appearance images without inventing an opening."""
+    """Use source motion and appearance images without creating a review or an opening."""
     c = project.get("config") or {}
     return h3_viewport_still(project) or (c.get("workflow_mode") == "viewport" and c.get("engine") == "h3"
             and bool(c.get("h3_viewport_direct")) and project.get("look_mode") != "ready")
@@ -545,6 +545,7 @@ def validate_selection(project, stage=None):
         raise ValueError("Wan Animate 2 currently supports 0.21 to 3.375 seconds. Choose a shorter clip.")
     if wan_speech and frames > 720:
         raise ValueError("Wan replacement speech currently supports up to 30 seconds. Choose a shorter custom clip.")
+    return frames
 
 
 def prep_key(project):
@@ -1458,7 +1459,7 @@ def editable_graph(project, stage="auto"):
     """Export a snapshot without queuing, spending credits or changing approvals."""
     p = copy.deepcopy(project)
     p["config"] = clean_config(p["config"])
-    if h3_viewport_still(p) and stage in ("auto", "animate", "h3"):
+    if h3_viewport_direct(p) and stage in ("auto", "animate", "h3"):
         return build_graph(p, "h3"), "h3"
     if ltx_viewport_camera(p["config"]):
         return build_graph(p, "restyle"), "restyle"
@@ -2047,8 +2048,12 @@ class Studio:
             raise ValueError("The H3 base render did not return one private intermediate file.")
         asset = assets[0]
         path = checked_output_path(asset, expected_subfolder="genj/studio_intermediate")
-        manifest = verify_review(p["review"])[1]
-        mode = audio_mode(p, manifest["clip"])
+        if h3_viewport_direct(p):
+            footage = p.get("viewport_footage") or {}
+            clip = {"has_audio": p["source"].get("has_audio") or footage.get("has_audio")}
+        else:
+            clip = verify_review(p["review"])[1]["clip"]
+        mode = audio_mode(p, clip)
         tracks = 0 if mode == "silent" else 1
         raster = action.get("base_output_raster", {})
         actual = inspect_video(path, expected_frames=action.get("expected_frames"),
@@ -2588,8 +2593,9 @@ class Studio:
             raise ValueError("Reload Zura Studio before continuing.")
         if any(a.get("request_key") == request_key for a in p.get("actions", [])):
             return p
+        validated_frames = None
         if stage in ("prepare", "design", "h3", "wan", "wan2", "wan21_relight", "wan_speech"):
-            validate_selection(p, stage=stage)
+            validated_frames = validate_selection(p, stage=stage)
         if stage == "h3" and p["config"].get("delivery_mode") == "enhanced1080":
             from .enhancement import readiness as enhancement_readiness, SETUP_COMMAND, UPSCALE_MODEL
             available = enhancement_readiness()
@@ -2729,12 +2735,14 @@ class Studio:
                               expected_frames=graph["h3_trim"]["inputs"]["num_frames"],
                               h3_viewport_native_export=True)
             elif stage == "h3":
-                from . import verify_review
                 generation_raster, base_output_raster = h3_render_rasters(
                     p, action["generation_resolution"])
                 action["generation_raster"] = generation_raster
                 action["base_output_raster"] = base_output_raster
-                selected_frames = verify_review(p["review"])[1]["clip"]["frames"]
+                selected_frames = validated_frames
+                if not h3_viewport_direct(p):
+                    from . import verify_review
+                    selected_frames = verify_review(p["review"])[1]["clip"]["frames"]
                 action["expected_frames"] = h3_delivery_frames(selected_frames, viewport=p["config"].get("workflow_mode") == "viewport" or bool(p.get("viewport_render")))
                 action["h3_viewport_native_export"] = graph.get("h3_export", {}).get("class_type") == "ZuraSaveProRes4444"
                 if action["delivery_mode"] == "enhanced1080":

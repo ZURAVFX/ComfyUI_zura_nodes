@@ -2,7 +2,7 @@
   "hostSchema": 1,
   "uiVersion": "1.3.89",
   "backendVersion": "1.3.89",
-  "sourceSha256": "0f4f1ca2c82224c6deffd2fa40a3a20a3a44afd54ac57838f583b11b2e4b05fa",
+  "sourceSha256": "16537cff6b7b7aa52097073f798d0221caa55ac4e7bc27b9dcef13669e85f05f",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",

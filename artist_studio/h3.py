@@ -468,7 +468,7 @@ H3_VIEWPORT_ROLES = {
 
 def build_h3_viewport_graph(project):
     """Build a local reference-to-video graph for a complete viewport scene."""
-    from .studio import assert_approved, check_asset, h3_generation_resolution
+    from .studio import assert_approved, check_asset, h3_generation_resolution, h3_viewport_direct
 
     if not project.get("viewport_render"):
         raise ValueError("Choose Viewport render mode before starting this H3 route.")
@@ -483,7 +483,7 @@ def build_h3_viewport_graph(project):
     still = source.get("asset_kind") == "image"
     guide = c.get("h3_viewport_guide", "reference")
     use_union = not still and guide in ("clay", "depth")
-    if not still:
+    if not h3_viewport_direct(project):
         assert_approved(project)
     source_path = check_asset(source)
     import av

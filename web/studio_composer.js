@@ -7,6 +7,7 @@ import {clipLength} from './studio_length.js';
 import {MainLTXDelivery} from './studio_main_ltx_delivery.js';
 const svg=body=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const composerIcons={
+  add:svg('<path d="M12 5v14M5 12h14"/>'),
   video:svg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>'),
   image:svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1"/><path d="m3 16 6-6 6 6 3-3 3 3"/>'),
   model:svg('<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>'),
@@ -70,6 +71,10 @@ export class VideoComposer {
     task.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','Home','End','Escape'].includes(e.key)||e.target.matches('input')&&!['ArrowDown','ArrowUp','Escape'].includes(e.key))return;if(e.key==='Escape'){task.open=false;task.querySelector('summary').focus({preventScroll:true});e.preventDefault();return;}e.preventDefault();task.open=true;const items=[...task.querySelectorAll('[data-workflow]')].filter(b=>!b.disabled&&!b.hidden),index=items.indexOf(this.root.ownerDocument.activeElement);const next=e.key==='Home'?0:e.key==='End'?items.length-1:index<0?(e.key==='ArrowUp'?items.length-1:0):(index+(e.key==='ArrowUp'?-1:1)+items.length)%items.length;items[next]?.focus({preventScroll:true});});
     const attachments=document.createElement('div');attachments.className='zc-composer-attachments';
     attachments.innerHTML=`<button type="button" id="zc-attach-source" class="zc-attachment">${composerIcons.video}<span>Source video</span></button><button type="button" id="zc-attach-footage" class="zc-attachment" aria-label="Add original footage">${composerIcons.video}<span>Original footage</span></button><button type="button" id="zc-attach-refs" class="zc-attachment">${composerIcons.image}<span>References</span></button><button type="button" id="zc-attach-frame" class="zc-attachment">${composerIcons.image}<span>Finished frame</span></button>`;
+    const addReference=document.createElement('button');addReference.type='button';addReference.className='zc-attachment';addReference.hidden=true;
+    addReference.innerHTML=`${composerIcons.add}<span>Add reference</span>`;
+    addReference.onclick=()=>studio.$('character').click();
+    attachments.querySelector('#zc-attach-refs').after(addReference);this.addReference=addReference;
     for(const [id,type,label] of [['source','source','source video'],['footage','viewport-footage','original footage'],['refs','character','references'],['frame','ready','finished frame']]){
       const input=attachments.querySelector('#zc-attach-'+id);
       const {remove}=removableAttachment(input,'Remove '+label,()=>{this.attachmentPreview.close();studio.removeInput(type);});
@@ -377,9 +382,16 @@ export class VideoComposer {
     this.attachment('refs',s.references?.[0],s.references?.length?`${s.references.length} reference${s.references.length===1?'':'s'}`:'References');
     this.root.querySelector('#zc-remove-refs').setAttribute('aria-label',s.references?.length>1?'Remove all references':'Remove reference');this.root.querySelector('#zc-remove-refs').title=s.references?.length>1?'Remove all references':'Remove reference';
     this.attachment('frame',s.readyAsset,s.readyAsset?'Finished frame':'Use finished frame');
-    this.root.querySelector('#zc-attach-refs').parentElement.hidden=s.pairedViewport()||s.lookMode==='ready';
+    const hideReferences=s.pairedViewport()||s.lookMode==='ready';
+    this.root.querySelector('#zc-attach-refs').parentElement.hidden=hideReferences;
     this.root.querySelector('#zc-attach-frame').parentElement.hidden=s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
     for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working&&!button.classList.contains('has-media');
+    this.addReference.hidden=hideReferences||!s.viewportH3()||!s.references.length;
+    if(!this.addReference.hidden){
+      const limit=s.appearanceReferenceLimit(),full=s.references.length>=limit;
+      this.addReference.disabled=working||full;
+      this.addReference.title=full?`Maximum of ${limit} references`:'';
+    }
     footageButton.disabled=!footage&&(working||!canUseFootage);
     this.length.querySelector('summary').setAttribute('aria-label','Clip length: '+this.root.querySelector('#zc-tool-length').textContent);
     this.ltxOutput?.sync(stage);

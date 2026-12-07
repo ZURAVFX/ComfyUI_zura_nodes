@@ -1,7 +1,9 @@
 """Direct H3 viewport mode must never bind a stale generated opening."""
 import asyncio
+import sys
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import test_h3_frame_anchors as fixtures
 
@@ -24,7 +26,7 @@ class DirectViewportTests(unittest.TestCase):
         self.assertEqual(normalized['look_mode'], 'build')
         self.assertEqual(len(normalized['viewport_references']), 9)
         self.assertFalse(any(r.get('viewport_role') == 'starting_frame' for r in normalized['viewport_references']))
-        with patch.object(studio, 'assert_approved'), patch.object(studio, 'check_asset'), \
+        with patch.object(studio, 'assert_approved', side_effect=AssertionError('Direct viewport needs no review')), patch.object(studio, 'check_asset'), \
                 patch('av.open', return_value=fixtures.H3FinishedFrameAnchorTests.media_container(15)):
             graph = h3.build_h3_graph(normalized, use_cache=False)
         self.assertIn('h3_viewport_source', graph)
@@ -39,6 +41,40 @@ class DirectViewportTests(unittest.TestCase):
         p.update(look_mode='ready', starting_asset={'file': 'artist.png', 'sha': 'artist'})
         self.assertFalse(studio.h3_viewport_direct(p))
         self.assertEqual(studio._viewport_project(p)['viewport_references'][0]['file'], 'artist.png')
+
+    def test_new_shot_graph_view_offers_the_render_without_a_review(self):
+        p = self.project()
+        p.update(phase='new', review=None, approval=None)
+        with patch.object(studio, 'build_graph', return_value={'sample': {}}) as build:
+            graph, stage = studio.editable_graph(p)
+        self.assertEqual((graph, stage), ({'sample': {}}, 'h3'))
+        self.assertEqual(build.call_args.args[1], 'h3')
+
+    def test_first_action_queues_h3_and_uses_the_validated_source_frame_count(self):
+        p = self.project()
+        p.update(phase='new', actions=[])
+        for key in ('review', 'approval', 'prepared_key', 'opening_input', 'opening_key', 'opening_approval'):
+            p.pop(key, None)
+        controller = studio.Studio.__new__(studio.Studio)
+        controller.collect = lambda _: None
+        controller.store = Mock()
+        controller.server_address = 'test'
+        controller.start_watcher = Mock()
+        queue = Mock()
+        controller.server = types.SimpleNamespace(number=0, prompt_queue=queue,
+            trigger_on_prompt=lambda data: data,
+            node_replace_manager=types.SimpleNamespace(apply_replacements=lambda graph: None))
+        execution = types.SimpleNamespace(validate_prompt=AsyncMock(return_value=(True, None, ['h3_export'], {})))
+        graph = {'h3_export': {'class_type': 'GenjRestoreSoundtrack', 'inputs': {}}}
+        raster = {'width': 640, 'height': 360}
+        with patch.dict(sys.modules, {'execution': execution}), patch.object(studio, 'build_graph', return_value=graph), \
+                patch.object(studio, 'validate_selection', return_value=19), \
+                patch.object(studio, 'h3_render_rasters', return_value=(raster, raster)):
+            asyncio.run(controller.action(p, 'h3', {'request_key': 'b' * 36}))
+        self.assertEqual(p['phase'], 'working')
+        self.assertEqual([(a['stage'], a['expected_frames']) for a in p['actions']], [('h3', 19)])
+        self.assertNotIn('review', p)
+        queue.put.assert_called_once()
 
     def test_flag_is_scoped_and_old_config_keeps_explicit_build(self):
         self.assertFalse(studio.clean_config({'engine': 'h3', 'workflow_mode': 'viewport'})['h3_viewport_direct'])
