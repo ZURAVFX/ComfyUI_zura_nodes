@@ -18,7 +18,7 @@ Choose **Video → Zura SwitchX** in Zura Studio. Use it for a new location, a l
 
 ## Render a SwitchX shot on Google Colab
 
-Open standalone Zura Studio on the workstation running ComfyUI. Select **Video → Zura SwitchX**. **Render on Colab** sends the current Native Ref2VA or Mask-guided Ref2VA graph and the media it references to your Google account. The GPU request uses your Colab compute units. **Generate shot** runs the local workflow.
+Open standalone Zura Studio on the workstation running ComfyUI. Select **Video → Zura SwitchX**. **Render on Colab** sends the current Native Ref2VA or Mask-guided Ref2VA graph and the media it references to your Google account. The GPU request uses your Colab compute units. **Generate shot** runs the local workflow. Colab support is in preview. Local transfer and rendering checks have passed, and an authenticated Colab GPU run is still pending.
 
 ### Connect your account
 

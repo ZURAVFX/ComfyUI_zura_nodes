@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.3.91 - 7 December 2026
+
+- Add **Render on Colab** as a preview in standalone Zura SwitchX for Native Ref2VA and Mask-guided Ref2VA SDR shots. Local **Generate shot** remains available alongside it.
+- Retain the Viewport camera, reference upload, direct render and recovery improvements from v1.3.90.
+
 ## 1.3.90 - 7 December 2026
 
 - Add **Follow viewport camera** for H3 viewport videos. It follows a shaded or clay viewport export for framing and motion when the Union 2.0 patch is ready. Existing shots retain their selected guide.

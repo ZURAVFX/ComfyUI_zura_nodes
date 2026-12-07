@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 from threading import RLock
+from time import time
 import uuid
 from zipfile import ZIP_STORED, ZipFile
 
@@ -33,6 +34,8 @@ MEDIA = {".mov", ".mp4", ".m4v", ".mkv", ".webm", ".mxf", ".avi", ".wav", ".mp3"
          ".flac", ".ogg", ".m4a", ".aac", ".png", ".webp", ".tif", ".tiff", ".jpeg", ".jpg", ".bmp"}
 RESULT_MEDIA = {".mov", ".mp4", ".mkv", ".webm"}
 TERMINAL = {"complete", "failed", "cancelled"}
+EARLY_CANCEL_RETENTION = 24 * 60 * 60
+EARLY_CANCEL_LIMIT = 1024
 _LOCK = RLock()
 
 
@@ -175,10 +178,25 @@ class Jobs:
         self.root, self.inputs, self.outputs = root, inputs.resolve(), outputs
         self.root.mkdir(parents=True, exist_ok=True)
         self.live = {}
+        self.early_cancel_file = self.root / "early_cancellations.json"
+
+    def _early_cancellations(self):
+        try:
+            records = json.loads(self.early_cancel_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        now = time()
+        return {identity: until for identity, until in records.items() if until > now}
+
+    @staticmethod
+    def _cancelled_record(identity):
+        return {"id": identity, "state": "cancelled", "message": "Render cancelled before submission."}
 
     def _record(self, identity):
         path = self.root / job_id(identity) / "state.json"
         if not path.is_file():
+            if identity in self._early_cancellations():
+                return self._cancelled_record(identity)
             raise KeyError(identity)
         return json.loads(path.read_text(encoding="utf-8"))
 
@@ -194,6 +212,8 @@ class Jobs:
         digest = hashlib.sha256(json.dumps(prompt, sort_keys=True, allow_nan=False).encode()).hexdigest()
         with _LOCK:
             folder = self.root / identity
+            if identity in self._early_cancellations():
+                return self._cancelled_record(identity)
             if folder.exists():
                 record = self._record(identity)
                 if record.get("digest") != digest:
@@ -272,8 +292,19 @@ class Jobs:
                 self.update(identity, message=f"Check the interrupted Colab session: {exc}")
 
     def cancel(self, identity):
+        identity = job_id(identity)
         with _LOCK:
-            record = self._record(identity)
+            try:
+                record = self._record(identity)
+            except KeyError:
+                # A disconnected Submit may still arrive. Reserve its ID before
+                # acknowledging Cancel, without starting a render or contacting Colab.
+                records = self._early_cancellations()
+                if len(records) >= EARLY_CANCEL_LIMIT:
+                    raise RuntimeError("Could not reserve another cancellation. Try again later.")
+                records[identity] = time() + EARLY_CANCEL_RETENTION
+                write_atomic(self.early_cancel_file, records)
+                return self._cancelled_record(identity)
             if record["state"] not in TERMINAL and identity in self.live:
                 self.live[identity].set()
                 return self.update(identity, cancel_requested=True, message="Cancelling the Colab render.")
@@ -339,3 +370,5 @@ def register(routes):
             return web.json_response(jobs().cancel(request.match_info["identity"]))
         except (KeyError, ValueError):
             raise web.HTTPNotFound()
+        except RuntimeError as exc:
+            return web.json_response({"error": str(exc)}, status=409)

@@ -110,8 +110,37 @@ class JobsHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.state())["state"], "cancelled")
         self.assertEqual(list((self.root/"output").iterdir()), [])
 
+    async def test_cancel_before_submit_blocks_late_requests_and_replays_after_restart(self):
+        url = self.submit + "/" + self.id
+        cancelled = await self.client.post(url + "/cancel")
+        self.assertEqual(cancelled.status, 200)
+        self.assertEqual((await cancelled.json())["state"], "cancelled")
+        self.assertEqual((await (await self.client.get(url)).json())["state"], "cancelled")
+        for _ in range(2):
+            self.assertEqual((await self.client.post(self.submit, json=self.data)).status, 202)
+        self.assertEqual((await self.state())["state"], "cancelled")
+        records = self.user / "default/zura_studio/colab_jobs"
+        restarted = jobs.Jobs(records, self.root / "input", self.root / "output")
+        self.assertEqual(restarted.submit(self.id, self.data["prompt"])["state"], "cancelled")
+        self.assertEqual(self.calls, 0)
+        self.assertEqual(restarted.live, {})
+
+    async def test_early_cancel_storage_is_bounded_and_preserves_live_reservations(self):
+        url = self.submit + "/" + self.id
+        other = self.submit + "/" + str(uuid.uuid4())
+        with patch.object(jobs, "EARLY_CANCEL_LIMIT", 1), patch.object(jobs, "time", return_value=100) as clock:
+            self.assertEqual((await self.client.post(url + "/cancel")).status, 200)
+            self.assertEqual((await self.client.post(url + "/cancel")).status, 200)
+            self.assertEqual((await self.client.post(other + "/cancel")).status, 409)
+            self.assertEqual((await (await self.client.get(url)).json())["state"], "cancelled")
+            clock.return_value += jobs.EARLY_CANCEL_RETENTION + 1
+            self.assertEqual((await self.client.post(other + "/cancel")).status, 200)
+        self.assertEqual(self.calls, 0)
+
     async def test_reject_bad_media_and_foreign_browser_origin(self):
         self.assertEqual((await self.client.get(self.base + "/status",
+                         headers={"Origin":"http://example.invalid"})).status, 403)
+        self.assertEqual((await self.client.post(self.submit + "/" + self.id + "/cancel",
                          headers={"Origin":"http://example.invalid"})).status, 403)
         self.data["prompt"]["source"]["inputs"]["file"] = "../secrets"
         self.assertEqual((await self.client.post(self.submit, json=self.data)).status, 400)

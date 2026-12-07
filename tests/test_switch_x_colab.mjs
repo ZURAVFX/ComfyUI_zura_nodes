@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {SwitchXWorkspace} from '../web/studio_switch_x.js';
+import {cancelColab} from '../web/studio_switch_x_colab.js';
 
 const root='/zura/colab/switchx';
 const graph={save:{class_type:'SaveVideo',inputs:{video:['video',0]}}};
@@ -68,6 +69,46 @@ test('disconnected submission retries the identical UUID and payload after a mis
   await ws.poll();
   assert.equal(ws.job,null);
   assert.equal(ws.lastMessage,'Runtime disconnected');
+});
+
+test('a missing record after Cancel retries cancellation across reload without resubmitting',async()=>{
+  const missing=()=>{throw Object.assign(new Error('Not found'),{status:404});};
+  const ws=workspace(path=>{
+    if(path.endsWith('/status'))return {ready:true};
+    if(path===root+'/jobs')throw new TypeError('Network interrupted');
+    return missing();
+  });
+  await ws.run(true);
+  const id=ws.job.id;
+  await cancelColab(ws);
+  assert.equal(ws.job.cancelRequested,true);
+  assert.equal(ws.job.prompt,undefined);
+  assert.match(ws.lastMessage,/Waiting to confirm Colab cancellation/);
+  assert.deepEqual(ws.calls.map(call=>call.path),[root+'/status',root+'/jobs',root+'/jobs/'+id+'/cancel']);
+  const resumed=workspace(path=>path.endsWith('/cancel') ? {state:'cancelled'} : missing());
+  resumed.job=JSON.parse(JSON.stringify(ws.job));
+  await resumed.poll();
+  assert.deepEqual(resumed.calls.map(call=>call.path),[root+'/jobs/'+id,root+'/jobs/'+id+'/cancel']);
+  assert.equal(resumed.job,null);
+  assert.match(resumed.lastMessage,/cancelled/);
+});
+
+test('a late Submit acknowledgement cannot replace a completed cancellation',async()=>{
+  let reply, started;
+  const sending=new Promise(resolve=>{started=resolve;});
+  const ws=workspace((path,body)=>{
+    if(path.endsWith('/status'))return {ready:true};
+    if(path.endsWith('/cancel'))return {state:'cancelled'};
+    return new Promise(resolve=>{reply=()=>resolve({id:body.request_id});started();});
+  });
+  const submitting=ws.run(true);
+  await sending;
+  await cancelColab(ws);
+  reply();
+  await submitting;
+  assert.equal(ws.job,null);
+  assert.equal(ws.timer,false);
+  assert.match(ws.lastMessage,/cancelled/);
 });
 
 test('AE, HDR and Environment Swap cannot accidentally submit an SDR render',async()=>{
