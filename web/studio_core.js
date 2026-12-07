@@ -348,6 +348,11 @@ export class ArtistStudio {
     return this.viewportFootage?.has_audio?"footage":this.source?.has_audio?"viewport":"generate";
   }
   directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
+  directH3Viewport() {return this.viewportH3() && this.directViewport();}
+  appearanceReferenceLimit() {
+    return this.headSwap() || this.openjutsu() ? 1 : this.config.workflow_mode === "camera" ? 5 : this.directViewport() ? 9 :
+      this.openingModelStatus()?.max_references ?? (({flux3:9,klein9b:3,qwen2511:2,qwen21:9,ph3:7,chatgpt:7,gemini:7})[this.config.opening_model||"klein9b"]||3);
+  }
   useGeneratedLook() {
     if(this.project?.phase==="working")return false;
     const recreate=this.lookMode!=="build" || this.project?.look_mode==="ready";
@@ -886,8 +891,7 @@ export class ArtistStudio {
     await this.perform(async(epoch)=>{
       if(type==="opening" && this.config.preserve_people)throw new Error("Regenerate the starting frame to keep the original people protected.");
       if(type==="opening" && !this.project)throw new Error("Prepare and review the shot before choosing a starting image.");
-      const referenceLimit=this.headSwap()||this.openjutsu()?1:this.config.workflow_mode==="camera"?5:this.directViewport()?9:
-        this.openingModelStatus()?.max_references??({flux3:9,klein9b:3,qwen2511:2,qwen21:9,ph3:7,chatgpt:7,gemini:7}[this.config.opening_model||"klein9b"]||3);
+      const referenceLimit=type==="character"?this.appearanceReferenceLimit():0;
       if(type==="character" && this.references.length+files.length>referenceLimit)throw new Error(`Use up to ${referenceLimit} reference images. Remove one before adding more.`);
       for(const file of files){
       const stillSource=type==="source" && this.config.workflow_mode==="viewport" &&
@@ -1087,7 +1091,7 @@ export class ArtistStudio {
         const id=this.project.id,updated=await this.request(`/projects/${id}/config`,this.configBody(this.config));if(epoch!==this.resetEpoch||this.project?.id!==id)return;this.project=updated;
       }
       const p=this.project;
-      if(this.viewportH3() && this.viewportStillAsset())return this.run("h3");
+      if(this.directH3Viewport())return this.run("h3");
       if(this.pairedViewport())return this.run("restyle");
       if(this.hdrSourceLook || p.look_mode==="source_hdr"){
         if(!p.review || p.phase==="new")return this.run("prepare");
@@ -1107,12 +1111,11 @@ export class ArtistStudio {
       if(this.headSwap())return this.run("h3");
       if(this.config.workflow_mode==="camera")return this.run(p.opening_input?"animate":"create_look");
       if(p.opening_input&&p.opening_needs_preparation)return this.run("animate");
-      if(!p.review || p.phase==="new" || p.prepared_key!==p.approval && p.phase!=="review")return this.run(this.directViewport()?"prepare":"create_look");
-      if(p.phase==="review" && !this.directViewport() && this.config.engine!=="seedance")return this.run("create_look");
+      if(!p.review || p.phase==="new" || p.prepared_key!==p.approval && p.phase!=="review")return this.run("create_look");
+      if(p.phase==="review" && this.config.engine!=="seedance")return this.run("create_look");
       if(p.phase==="review"){
         await this.run("approve");
         if(epoch!==this.resetEpoch)return;
-        if(this.directViewport())return this.run("h3");
         if(this.lookMode==="ready" && this.config.engine!=="seedance"){
           const updated=await this.request(`/projects/${p.id}/opening`,{asset_id:this.readyAsset.id});
           if(epoch===this.resetEpoch && this.project?.id===p.id)this.project=updated;
@@ -1122,7 +1125,6 @@ export class ArtistStudio {
         return;
       }
       if(this.config.engine!=="seedance"){
-        if(this.directViewport())return this.run("h3");
         if(this.lookMode==="ready" && !p.opening_input){
           const updated=await this.request(`/projects/${p.id}/opening`,{asset_id:this.readyAsset.id});if(epoch!==this.resetEpoch||this.project?.id!==p.id)return;this.project=updated;return;
         }
@@ -1132,6 +1134,7 @@ export class ArtistStudio {
     });
   }
   defaultReviewPreview(project,wholeScene) {
+    if(this.directH3Viewport())return;
     if(project?.opening_input && ["opening","working","error"].includes(project.phase)){
       const openingKey=project.id+":"+(project.opening_key||project.opening_url||project.opening_input);
       if(this.openingPreviewKey!==openingKey){this.openingPreviewKey=openingKey;this.preview="look";this.trimSeeking=false;this.promptStage=null;}
@@ -1191,7 +1194,7 @@ export class ArtistStudio {
       description.textContent=this.openjutsu()?"OpenJutsu is the recommended full-character method for a single performer and one reference sheet. Keeps source audio and performance. Keep the original background, or build and approve a new complete scene first. Native masked H3, 8 steps; start with the 480 tier on 16 GB. Maximum five seconds. Legacy H3 retains the separately approved dubbing controls.":text;help.dataset.verified=helpKey;
     }
     const voice=this.$("voice-mode");if(voice?.closest("details"))voice.closest("details").hidden=true;
-    const stages=head||this.viewportStillAsset()?["auto","h3"]:["auto",...(!camera?["prepare"]:[]),"design","animate",...(relight&&this.config.relight_engine==="wan21"?["wan21_relight"]:this.config.engine==="h3"?["h3",...(!viewport&&!camera?["h3_enhance"]:[])]:this.config.engine==="local"?["restyle"]:["wan_speech"])];
+    const stages=head||this.directH3Viewport()?["auto","h3"]:["auto",...(!camera?["prepare"]:[]),"design","animate",...(relight&&this.config.relight_engine==="wan21"?["wan21_relight"]:this.config.engine==="h3"?["h3",...(!viewport&&!camera?["h3_enhance"]:[])]:this.config.engine==="local"?["restyle"]:["wan_speech"])];
     for(const option of this.$("graph-stage").options){
       option.hidden=!stages.includes(option.value);
       option.disabled=option.hidden || option.value==="wan_speech" && !(this.config.audio_id && this.config.lip_sync)
@@ -1729,8 +1732,8 @@ export class ArtistStudio {
     const poseReady=this.config.viewport_pose_video?poseStatus?.manual_ready:poseStatus?.ready;
     poseSwitch.disabled=working||this.busy||poseStatus?.manual_ready===false&&!this.config.viewport_character_pose;
     const btn=this.$("primary"),hasAssets=!!(this.source || still) && this.hasLook();
-    let label=this.directViewport()?"Prepare motion guidance":this.lookMode==="ready"?"Review finished frame":"Create starting frame",note=!this.source?"Add a source video to begin.":"Add reference images or a finished frame on the left.";
-    if(hasAssets)note=this.directViewport()?"Review the source motion before generating the video.":"We’ll prepare the source and create the starting frame. Review it before generating video.";
+    let label=this.lookMode==="ready"?"Review finished frame":"Create starting frame",note=!this.source?"Add a source video to begin.":"Add reference images or a finished frame on the left.";
+    if(hasAssets)note="We’ll prepare the source and create the starting frame. Review it before generating video.";
     if(p?.phase==="review"){label=this.lookMode==="ready"?"Review finished frame":"Create starting frame";note="Source preparation is ready. Next, create and review your starting frame.";}
     else if(p?.approval && phase!=="new"){
       if(this.config.engine!=="seedance"){
@@ -1757,15 +1760,12 @@ export class ArtistStudio {
       else if(p?.approval && p.opening_input){label=phase==="done"?"Generate another take":"Relight this shot";note="Keep the source scene and movement, guided by this lighting frame.";}
       else if(p?.approval){label="Create lighting frame";note="Review the lighting before rendering the video.";}
     }
-    if(this.directViewport() && hasAssets && !working){
-      if(p?.phase==="review"){label="Use source motion & generate";note="Check the camera and movement. H3 will use your references directly.";}
-      else if(p?.approval){label=phase==="done"?"Generate another take":"Generate video";note="Use the reviewed blockout and your look references, without a generated starting frame.";}
-      if(this.viewportFootage)note="The viewport guides the camera and framing. Original footage guides likeness and performance.";
-      if(still){label=phase==="done"?"Generate another take":"Generate video";note="Describe the camera move and action, then generate from your images.";}
-      if(this.openjutsu()){
-        label=p?.phase==="review"?"Use selection & generate":p?.approval?(phase==="done"?"Generate another take":"Generate video"):"Review person";
-        note="Check the selected person. OpenJutsu uses your character reference directly and keeps the background.";
-      }
+    const directH3=this.directH3Viewport();
+    if(directH3 && !working){
+      label=phase==="done"?"Generate another take":"Generate video";
+      note=!this.source&&!still?"Add a viewport image or video.":!hasAssets?"Add reference images or original footage.":
+        still?"Describe the camera move and action, then generate from your images.":
+        this.viewportFootage?"The viewport guides the camera and framing. Original footage guides likeness and performance.":"H3 uses the viewport motion and your appearance references.";
     }
     if(this.pairedViewport() && hasAssets && !working){
       label=phase==="done"?"Generate another take":"Generate video";
@@ -1850,7 +1850,7 @@ export class ArtistStudio {
     if(working && latestAction?.id!==this.liveSampleAction){this.liveSampleAction=latestAction?.id;this.liveSampleData=null;}
     this.renderLiveH3Preview(working);
     this.defaultReviewPreview(p,wholeScene);
-    this.$("preview-tabs").hidden=!(p?.review || workflow==="camera"&&p?.opening_input) || phase==="done" || phase==="draft";
+    this.$("preview-tabs").hidden=directH3 || !(p?.review || workflow==="camera"&&p?.opening_input) || phase==="done" || phase==="draft";
     this.$("preview-tabs").querySelector('[data-view="look"]').textContent=workflow==="camera"?"Camera still":"Starting frame";
     for(const view of ["mask","guide"])this.$("preview-tabs").querySelector(`[data-view="${view}"]`).hidden=workflow==="camera";
     this.$("preview-tabs").querySelector('[data-view="look"]').hidden=!p?.opening_input;
@@ -1858,12 +1858,12 @@ export class ArtistStudio {
     let video=this.sourcePlayback(),opening=null,title=this.source?"Your source video":"Create a new look",description=this.source?"Video loaded. Choose what changes and add your starting look.":"Start with footage or a viewport render.";
     if(still){opening=still.url||still.thumbnail_url;title="Viewport image";description="Use the image as the layout and describe the camera move.";}
     if(this.source?.preview_file && !video){opening=this.source.thumbnail_url || null;description=this.source.preview_status==="error"?"Playback preview could not be prepared. The original video is still available for generation.":"Preparing a playback preview. Your original video is ready to use.";}
-    if(p?.review){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
+    if(p?.review&&!directH3){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
     if(p?.review && preservePeople){title="Review the surroundings";description="The orange area will change. People should stay outside the mask throughout the clip.";}
     if(p?.review && relight){title="Review the source";description="Keep this composition and performance. Next, create a lighting frame to review.";}
     if(p?.review && !wholeScene && p.tracking_coverage?.cut_reselection_requires_review)description+=" Check that the correct person or object stays selected after each camera cut.";
     if(p?.review && !wholeScene && p.tracking_coverage?.near_empty_frames)description+=" The selection is missing in part of the clip. Check whether the subject has left the picture or the mask needs correcting.";
-    if(p?.opening_url && this.preview==="look" && (!["done","draft"].includes(phase) || this.composerStage()!=="video")){opening=p.opening_url;video=null;title=working?"Your approved starting frame":this.lookMode==="ready"?"Review your finished frame":"Review your starting frame";description=relight?"Check the lighting. Subjects, objects and composition should match the source.":"Check the appearance and framing before animation.";if(relight)title=working?"Your approved lighting frame":"Review your lighting frame";}
+    if(!directH3 && p?.opening_url && this.preview==="look" && (!["done","draft"].includes(phase) || this.composerStage()!=="video")){opening=p.opening_url;video=null;title=working?"Your approved starting frame":this.lookMode==="ready"?"Review your finished frame":"Review your starting frame";description=relight?"Check the lighting. Subjects, objects and composition should match the source.":"Check the appearance and framing before animation.";if(relight)title=working?"Your approved lighting frame":"Review your lighting frame";}
     if(relight && !p?.opening_input && this.lookMode==="ready" && this.readyAsset?.url){
       opening=this.readyAsset.url;video=null;title="Review your lighting frame";
       description="Check the lighting and framing before generating the video.";
@@ -1883,7 +1883,7 @@ export class ArtistStudio {
     if(this.navigationStep===0 && this.source){
       video=this.sourcePlayback();opening=video?null:(still?.url||this.source.thumbnail_url);
       title=still?"Viewport image":"Your source video";description="Choose your source and references. Your generated takes stay saved.";
-    }else if((this.navigationStep===1 || this.navigationStep===2) && p?.opening_url){
+    }else if(!directH3 && (this.navigationStep===1 || this.navigationStep===2) && p?.opening_url){
       video=null;opening=p.opening_url;
       title=relight?"Review your lighting frame":workflow==="camera"?"Review your camera still":"Review your starting frame";
       description=this.navigationStep===1?"Review this image, or regenerate it from the original source.":"Adjust the video settings before generating another take.";

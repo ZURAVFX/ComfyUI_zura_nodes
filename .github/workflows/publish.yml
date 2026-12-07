@@ -98,6 +98,8 @@ jobs:
           node tests/test_studio_model_readiness.mjs
           node tests/test_studio_node_setup.mjs
           node tests/test_switch_x_native.mjs
+          node tests/test_studio_viewport_direct.mjs
+          python -m unittest discover -s tests -p 'test_studio_viewport_direct.py'
           python tests/test_switch_x.py
           python tests/test_switch_x_structure.py
           node tests/test_studio_model_download.mjs
