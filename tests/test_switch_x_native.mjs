@@ -29,6 +29,19 @@ test('mute does not synthesize a voice',()=>{
   assert.equal(g.vocal_guide,undefined);
 });
 
+test('Generate shot queues one local job even when Colab is available',async()=>{
+  const calls=[];
+  const workspace=Object.assign(Object.create(SwitchXWorkspace.prototype),{
+    config:{...cfg,method:'native'},owner:{},api:{clientId:'test'},
+    $:()=>({}),message(){},save(){return true;},render(){},startPolling(){},
+    async buildWideGraph(){return nativeSwitchGraph(cfg,src);},
+    async fetch(path,body){calls.push({path,body});return {prompt_id:'local-render'};},
+  });
+  await Promise.all([workspace.run(),workspace.run()]);
+  assert.deepEqual(calls.map(call=>call.path),['/prompt']);
+  assert.equal(workspace.job.id,'local-render');
+});
+
 test('Environment Swap requests independent plate and detail rasters',()=>{
   const workspace=Object.create(SwitchXWorkspace.prototype);
   workspace.config={method:'environment',source:cfg.source,refs:cfg.refs,mainMegapixels:2.1,detailMegapixels:.75};

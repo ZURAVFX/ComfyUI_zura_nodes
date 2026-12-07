@@ -156,7 +156,8 @@ def native_context_graph(config, path, refs, instruction, width, height, side,
                          total, source_frames, seed, steps, audio_file):
     faster = config.get("fasterSegments", False)
     refine_source_face = bool(config.get("refineSourceFace"))
-    if refine_source_face:
+    # The Colab worker provisions its own YuNet model before executing this graph.
+    if refine_source_face and config.get("renderTarget") != "colab":
         face_model_path()
     budget = context_budget(24, float(config.get("segmentSeconds", 2)), reduce_padding=faster)
     opening_look = bool(refs and config.get("openingLook"))
