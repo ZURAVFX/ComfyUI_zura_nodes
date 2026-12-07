@@ -80,7 +80,7 @@ These adapter repositories can require access approval. Sign in to Hugging Face,
 
 Accept the H3 community licence and any terms shown before downloading. The H3 turbo LoRA has separate community licensing.
 
-**Motion transfer, Object swap and Relight** also require [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for `DepthAnythingV2Preprocessor`. Its first use can download `depth_anything_v2_vitl.pth` into that pack's checkpoint cache; allow internet access and time for this download. The direct H3 **Viewport to final** route uses the source video instead of this depth pass and does not require the H3 FunControl model. It does use ComfyUI-KJNodes for its frame-range node. The Studio checklist distinguishes these routes.
+**Motion transfer, Object swap and Relight** also require [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for `DepthAnythingV2Preprocessor`. Its first use can download `depth_anything_v2_vitl.pth` into that pack's checkpoint cache; allow internet access and time for this download. H3 **Viewport to final** uses ComfyUI-KJNodes for its frame-range node. **Follow viewport camera** and **Use Blender depth pass** also need the H3 FunControl Union 2.0 model in `models/model_patches/`. **Flexible camera** needs the base H3 viewport models. Studio's model checklist shows the files for the selected guide.
 
 **Wan 2.2 Animate** files:
 

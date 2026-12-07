@@ -96,20 +96,20 @@ Mask. **Start over** clears uploads, settings and stale frontend state and
 returns to Source. It cancels only the current Studio shot when necessary;
 saved shots and their output files stay in your local library.
 
-In **Viewport to final** with MiniMax H3, **Use references directly** is the
-recommended starting point. Review the source motion, then generate using
-the blockout video and up to nine look references without an image-generation
-stage. This is the artist-approved blockout route. **Build starting frame**
-lets you generate, review and regenerate a scene image first; check its camera
-carefully before animating. **Use finished frame** accepts your own composed
-image. Saved shots keep their previous choice.
+In **Viewport to final** with MiniMax H3, **Use references directly** queues the
+render with the viewport video and up to nine look references. **Build starting
+frame** lets you review a generated scene image first. **Use finished frame**
+accepts your own composed image. Saved shots keep their previous choice.
 
-Each viewport route uses its model's own guidance: LTX reads the raw blockout
-with its Layout-to-Render adapter and H3 receives the source as a reference video.
-Wan's human pose route did not retain whole-scene blockout motion and is no
-longer offered for viewport renders. Zura does not add a blanket Canny or depth
-pass. In the tested LTX scene, adding depth softened the image and shifted
-details, so the raw layout remains the default.
+Under **Camera guidance**, choose **Follow viewport camera** to use a shaded
+or clay viewport export for framing, perspective and motion. Add original
+footage or look images for materials, lighting and character appearance. This
+option uses the H3 Union 2.0 patch and defaults on for new viewport workflows
+when the patch is installed. **Flexible camera** uses the video as a reference.
+If you already have a Blender depth pass, export it from the same camera with
+a fixed depth range across the shot and select **Use Blender depth pass**.
+Compare the result with the viewport at the start, through the move and at the
+end. Check rigid edges, lettering and occlusions before delivery.
 
 In **Upscale video**, choose **MiniMax H3 · Regenerate IC** when its local
 components are installed. It refines SDR clips at 24 fps and preserves the
