@@ -2041,12 +2041,14 @@ export class ArtistStudio {
     const awaiting=this.project?.actions?.at(-1)?.state==="interrupted";
     if(!this.container.isConnected || this.busy || this.polling || !this.project || this.project.phase!=="working" && !awaiting)return;
     const epoch=this.resetEpoch,projectId=this.project.id;this.polling=true;
+    const reconnecting="Reconnecting to ComfyUI. Studio will check your saved job automatically.";
     try{
       const prior=this.project.phase,project=await this.request("/projects/"+projectId);if(epoch!==this.resetEpoch||this.project?.id!==projectId)return;this.project=project;
+      if(this.$("message").textContent===reconnecting)this.message("");
       if(prior!==project.phase&&project.phase==="done")this.creative?.videoComposer?.attachmentPreview.close();
       this.render();
       if(prior!==this.project.phase)await this.loadLibrary();
-    }catch(e){if(epoch===this.resetEpoch)this.message("Connection interrupted. Your job is saved. Reopen this view when ComfyUI reconnects.",true);}
+    }catch{if(epoch===this.resetEpoch&&this.project?.id===projectId&&this.project.phase!=="done")this.message(reconnecting);}
     finally{if(epoch===this.resetEpoch)this.polling=false;}
   }
   close(){this.graphReturn?.remove();this.graphReturn=null;this.container.style.removeProperty('display');this.api?.removeEventListener?.("minimax_h3_preview",this.h3PreviewListener);this.aeBridge?.dispose();this.restartNavigation?.dispose();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.previewZoom?.stopDraw();this.hdrTool?.deactivate?.();this.creative?.close();this.comparison?.hide();this.trimTimeline?.close();this.$("canvas").classList.remove("is-expanded");if(document.fullscreenElement===this.$("canvas"))document.exitFullscreen?.().catch(()=>{});this.container.querySelectorAll("video,audio").forEach(media=>media.pause());this.container.remove();document.documentElement.classList.remove("genj-open");clearInterval(this.timer);this.onClosed?.();}

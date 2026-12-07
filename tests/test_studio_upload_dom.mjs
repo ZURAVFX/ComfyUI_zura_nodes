@@ -499,3 +499,20 @@ ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union
 assert.equal(ui.$('primary').disabled,true);
 assert.match(ui.$('primary').textContent,/Union 2.0 setup needed/);
 console.log('H3 viewport guidance persists per shot and checks Union availability.');
+
+const previousRequest=ui.request;
+ui.project={id:'viewport-reconnect',phase:'working',actions:[],results:[]};
+let reads=0;
+ui.request=async path=>{
+  if(path==='/projects/viewport-reconnect'){
+    if(++reads===1)throw Error('temporary disconnection');
+    return {...ui.project,phase:'done'};
+  }
+  return previousRequest(path);
+};
+await ui.poll();
+assert.match(ui.$('message').textContent,/Reconnecting to ComfyUI/);
+await ui.poll();
+assert.equal(ui.project.phase,'done');
+assert.doesNotMatch(ui.$('message').textContent,/Reconnecting to ComfyUI/);
+console.log('Viewport completion reconnects and clears stale connection messages.');
