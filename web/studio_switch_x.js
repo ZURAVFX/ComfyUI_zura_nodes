@@ -1,3 +1,4 @@
+import {checkColab,submitColab,pollColab,cancelColab} from './studio_switch_x_colab.js';
 import {nativeSwitchGraph} from './switch_x_recipe.js';
 import {workspaceStorage} from './studio_storage.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
@@ -93,8 +94,9 @@ export class SwitchXWorkspace {
           <label data-edit-margin>Replacement margin (px)<input data-replacementmargin type="number" min="0" max="128" step="1"></label><label data-mask-only>Source detail<input data-structurestrength type="range" min="0" max="1" step=".01"></label>
           <label data-mask-only><input type="checkbox" data-depthguide> Source depth guidance</label>
           <label data-mask-only><input type="checkbox" data-lossless> Lossless RGB master</label></div></details></fieldset>
+        <details class="zs-switch-advanced" data-colab-setup><summary>Colab connection</summary><p>On Windows, open <code>Setup_SwitchX_Colab_Windows.cmd</code> in the Zura Nodes folder. On Linux or macOS, install the Google Colab CLI and run <code>python artist_studio/colab_transport.py setup</code> there.</p><button type="button" data-colab-check>Check connection</button></details>
         <footer><div class="zs-switch-feedback" role="status" aria-live="polite"><strong data-progress-title></strong> <span data-progress-detail></span><span data-message></span><progress data-bar hidden></progress></div>
-          <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-subject-run hidden>Find subject crop</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
+          <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-subject-run hidden>Find subject crop</button><button type="button" data-colab-run title="Send the shot and its references to your Google Colab GPU">Render on Colab</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
       </div></div>`;
     owner.root.append(this.page);
     for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds','subjectDetail','stabiliseFraming']){
@@ -132,8 +134,18 @@ export class SwitchXWorkspace {
     this.$('clear').onclick=()=>{this.config.refs=[];this.config.pinnedFrames={};this.save();this.render();};
     this.$('clear-guides').onclick=()=>{this.config.faceGuide='';this.config.poseGuide='';this.save();this.render();};
     this.$('run').onclick=()=>void this.run();
+    this.$('colab-run').onclick=()=>void this.run(true);
+    this.$('colab-check').onclick=async()=>{
+      if(this.busy())return;
+      this.message('Checking the Google Colab connection…');
+      try{
+        const status=await checkColab(this);
+        this.message(Number.isFinite(status.compute_units)?`Colab connected · ${status.compute_units} compute units available.`:'Colab is ready.');
+      }
+      catch(error){this.message(error.message);}
+    };
     this.$('subject-run').onclick=()=>void this.runSubjectDetail(this.result?.cropReview?'detail':'track');
-    this.$('cancel').onclick=()=>void cancelOwnedJob(this).catch(e=>this.message(e.message));
+    this.$('cancel').onclick=()=>void (this.job?.backend==='colab'?cancelColab(this):cancelOwnedJob(this)).catch(e=>this.message(e.message));
     this.view=this.result?'result':'source';
     for(const kind of ['source','matte','wide','result']){
       this.$('view-'+kind).onclick=()=>{
@@ -330,10 +342,26 @@ export class SwitchXWorkspace {
     const hdr=delivery?.output==='hdr',busy=this.busy()||delivery?.isBusyFor?.('switch_x');
     this.page.querySelector('fieldset').disabled=!!busy;
     this.$('run').disabled=!!busy;
+    const cloud=this.$('colab-run'),restriction=this.colabRestriction(delivery);
+    cloud.hidden=this.environment;
+    cloud.disabled=!!busy;
+    cloud.title=restriction||'Send the shot and its references to your Google Colab GPU';
+    this.$('colab-setup').hidden=this.environment;
+    this.$('colab-check').disabled=!!busy;
     this.$('subject-run').disabled=!!busy;
     this.$('run').textContent=!this.environment?'Generate shot':hdr?(this.config.subjectDetail?'Render refined HDR':'Render HDR'):'Generate wide pass';
     this.$('subject-run').textContent=hdr?'Refine wide to HDR':this.result?.cropReview?'Render detail pass':'Find subject crop';
     this.syncMaster(delivery);
+  }
+  showColabSetup(show){
+    const panel=this.$('colab-setup');
+    panel.hidden=this.environment;panel.open=show;
+  }
+  colabRestriction(delivery){
+    if(this.environment)return 'Use Render on Colab in Zura SwitchX.';
+    if(this.owner.studio?.aeSession||this.owner.studio?.aeFrameBase)return 'Open standalone Zura Studio to send a SwitchX shot to Colab.';
+    if(delivery?.output==='hdr')return 'Select SDR output to render this shot on Colab.';
+    return '';
   }
   sourceRequest(){
     const {source,scale,side,segmented,fasterSegments}=this.config;
@@ -402,13 +430,13 @@ export class SwitchXWorkspace {
     }
     return this.buildWideGraph();
   }
-  async buildWideGraph(){
+  async buildWideGraph({colab=false}={}){
     const source=await this.readSource(this.sourceRequest());
     if(this.config.method==='native'&&!this.config.segmented)return nativeSwitchGraph(this.config,source);
     const selectedAudio=this.config.audioMode==='upload'?this.config.audioFile:
       this.config.audioMode==='mute'?'':source.hasAudio?this.config.source:'';
     if(this.config.audioMode==='upload'&&!selectedAudio)throw Error('Choose the dialogue recording.');
-    const {graph}=await this.fetch('/zura/studio/switch-x/graph',{...this.config,selectedAudio});
+    const {graph}=await this.fetch('/zura/studio/switch-x/graph',{...this.config,selectedAudio,...(colab?{renderTarget:'colab'}:{})});
     const native=this.config.method!=='masked';
     const finish=this.config.segmented&&!native?'ZuraSwitchXDeliverSegments':'ZuraSwitchXDeliver';
     if(graph.finish?.class_type!==finish||native&&!graph.windowed_model||
@@ -417,18 +445,24 @@ export class SwitchXWorkspace {
       throw Error('Restart ComfyUI to load the current SwitchX backend.');
     return graph;
   }
-  async run(){
+  async run(colab=false){
     if(this.busy())return;
+    if(colab){
+      const restriction=this.colabRestriction(this.owner.outputSettings?.delivery);
+      if(restriction){this.message(restriction);return;}
+    }
     if(!this.config.source||this.config.method==='masked'&&!this.config.matte||(!this.config.prompt.trim()&&!this.config.refs.length)){this.message('Add the footage and scene direction. Mask-guided Ref2VA also needs a keep matte.');return;}
     if((this.config.segmented||this.environment)&&!this.$('segmentSeconds').reportValidity())return;
     this.submitting=true;this.render();this.message('Checking the shot and audio…');
     try{
-      const graph=await this.buildWideGraph();
+      if(colab)await checkColab(this);
+      const graph=await this.buildWideGraph({colab});
+      if(colab){await submitColab(this,graph);return;}
       const delivery=this.owner.outputSettings?.delivery;
       const config=delivery?delivery.configure(this,this.config,'switch_x'):{...this.config};
       await submitOwnedGraph(this,graph,{...config,selectedAudio:this.environment?graph.finish.inputs.audio_file:undefined,
         subjectDetailStage:this.environment?'wide':undefined},'auto',{zura_switch_x:true});
-    }catch(e){this.message(e.status===404?'Restart ComfyUI to load the Zura SwitchX backend.':e.message);}
+    }catch(e){this.message(!colab&&e.status===404?'Restart ComfyUI to load the Zura SwitchX backend.':e.message);}
     finally{this.submitting=false;this.render();}
   }
   subjectRequest(stage,config=this.config){
@@ -457,6 +491,7 @@ export class SwitchXWorkspace {
   startPolling(){if(!this.timer)this.timer=setInterval(()=>void this.poll(),2000);}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
   async poll(){
+    if(this.job?.backend==='colab')return pollColab(this);
     if(this.polling)return;
     if(!this.job){if(this.pendingSubmission)await recoverOwnedSubmission(this);else this.stopPolling();return;}
     this.polling=true;

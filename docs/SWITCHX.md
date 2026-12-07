@@ -16,6 +16,27 @@ Choose **Video → Zura SwitchX** in Zura Studio. Use it for a new location, a l
 6. Choose **Source audio**, **Choose audio** or **Silent**, then **Generate shot**. A selected recording conditions the H3 performance and supplies the soundtrack. Review the spoken section for lip sync.
 7. Compare the result with the source at the same playhead position. **Save master** downloads the full render. **Graph view** opens the editable ComfyUI graph.
 
+## Render a SwitchX shot on Google Colab
+
+Open standalone Zura Studio on the workstation running ComfyUI. Select **Video → Zura SwitchX**. **Render on Colab** sends the current Native Ref2VA or Mask-guided Ref2VA graph and the media it references to your Google account. The GPU request uses your Colab compute units. **Generate shot** runs the local workflow.
+
+### Connect your account
+
+- On **Windows**, start your default WSL Linux distribution. If it already has the Google Colab CLI, the helper uses that installation. To install the CLI through the helper, have `uv` available inside WSL. Double-click `Setup_SwitchX_Colab_Windows.cmd` in the Zura Nodes folder and follow Google's sign-in instructions in the terminal.
+- On **Linux or macOS**, run `uv tool install --python 3.12 google-colab-cli`, then run `python artist_studio/colab_transport.py setup` from the Zura Nodes folder.
+- Use the Google account with your AI Pro plan. In SwitchX, expand **Colab connection** and select **Check connection**. This checks account access without allocating a GPU.
+
+### Run the first shot
+
+1. Add a short SDR clip, a reference image and a prompt. For a masked edit, add the matching matte. Start with a two-second clip and the eight-step Turbo setting.
+2. Select **Render on Colab**. The workstation packages the shot. Colab requests an A100 when available, installs the required ComfyUI nodes and fetches the selected model files. The eight-step native graph selects about 42 GB of model files. Replacing a masked region adds roughly 4.5 GB of ControlNet weights. Model setup uses part of the allocated runtime.
+3. Keep ComfyUI running while the job uploads, renders and downloads. You can close the workspace and reopen it in the same browser to see the job again. **Cancel run** requests cancellation and runtime release.
+4. Review the returned preview in SwitchX and select **Save master**. The master is also stored under `ComfyUI/output/switchx_colab/<job-id>/`. The workstation requests release of that job's runtime after the download.
+
+This first integration supports standalone SwitchX SDR renders. Use the existing local render action for AE sessions, HDR output and Environment Swap. A normal Native Ref2VA clip supports up to 15 seconds. Segmented and mask-guided shots support up to 20 seconds. Available accelerator capacity, VRAM and the account balance can affect whether a particular render completes. A local source and a running ComfyUI instance are required throughout.
+
+Google's CLI installation and platform details are in the [Colab CLI guide](https://github.com/googlecolab/google-colab-cli).
+
 ## Environment Swap
 
 Choose **Video → Environment Swap**, add the performance clip, and put the approved environment still first among the reference images. **Main plate** sets the generated master size in megapixels. Studio uses the first reference's proportions, or the video's proportions when working from a prompt alone.

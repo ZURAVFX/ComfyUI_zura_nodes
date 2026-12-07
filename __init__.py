@@ -319,3 +319,5 @@ NODE_CLASS_MAPPINGS.update(SUBJECT_DETAIL_NODES)
 if getattr(PromptServer, "instance", None) is not None:
     from .artist_studio.switch_x_routes import register as register_switch_x
     register_switch_x(PromptServer.instance.routes)
+    from .artist_studio.switchx_colab_jobs import register as register_switchx_colab
+    register_switchx_colab(PromptServer.instance.routes)
