@@ -143,11 +143,11 @@ export class ArtistStudio {
           <label><input type="radio" name="gs-engine" value="seedance"/><span>Seedance <small>Paid</small></span></label>
         </div><p id="gs-engine-hint" class="gs-note"></p>
           <div id="gs-viewport-guide-setting" hidden>
-            <label for="gs-h3_viewport_guide" class="gs-label">Viewport video guide</label>
+            <label for="gs-h3_viewport_guide" class="gs-label">Camera guidance</label>
             <select id="gs-h3_viewport_guide" aria-describedby="gs-viewport-guide-note">
-              <option value="reference">Reference video</option>
-              <option value="clay">Clay render</option>
-              <option value="depth">Depth pass</option>
+              <option value="clay">Follow viewport camera</option>
+              <option value="reference">Flexible camera</option>
+              <option value="depth">Use Blender depth pass</option>
             </select>
             <p class="gs-note" id="gs-viewport-guide-note"></p>
           </div>
@@ -403,6 +403,7 @@ export class ArtistStudio {
     }
     if(this.config.workflow_mode==="viewport"){
       this.config.h3_attention=this.modelStatus?.h3_attention_backends?.kitchen?"kitchen":"native";
+      this.config.h3_viewport_guide=!this.viewportStillAsset() && this.modelStatus?.engine_ready?.h3_viewport_union?"clay":"reference";
       this.config.h3_viewport_direct=true;this.config.edit_area="scene";this.config.subject_mode="auto";
       this.config.preserve_people=false;this.config.audio_id="";this.config.audio_start=0;this.config.viewport_audio="auto";
       this.config.lip_sync=false;this.config.refine_lips=false;this.pendingReference=false;this.useGeneratedLook();
@@ -1720,9 +1721,9 @@ export class ArtistStudio {
     this.$("viewport-guide-setting").hidden=!this.viewportGuideApplies();
     this.$("h3_viewport_guide").disabled=working||this.busy;
     this.$("viewport-guide-note").textContent=({
-      reference:"Uses the uploaded video as a motion reference. H3 has more freedom over the final framing.",
-      clay:"Upload a grey-shaded viewport video. Union 2.0 follows the shapes and movement in the shot.",
-      depth:"Upload a grayscale depth video from the Blender camera. Union 2.0 uses the distances to guide the shot."
+      reference:"The viewport is a motion reference. H3 can change the framing and carry over the blockout appearance.",
+      clay:"Use a shaded or clay viewport export to guide framing, parallax and camera movement. Add footage or images for the finished look.",
+      depth:"Use a grayscale depth video exported from the same Blender camera with a fixed depth range for the full shot."
     })[this.config.h3_viewport_guide ?? "reference"];
     const poseSwitch=this.$("viewport_character_pose");
     const poseStatus=this.modelStatus?.ltx_viewport_pose;
@@ -1813,7 +1814,7 @@ export class ArtistStudio {
     if(recoverLength){label="Choose clip length";this.$("action-note").classList.add("is-warning");}
     else this.$("action-note").classList.remove("is-warning");
     const unionUnavailable=this.usesViewportUnion() && !!this.modelStatus && !this.modelStatus.engine_ready?.h3_viewport_union;
-    if(unionUnavailable&&!working&&!this.busy){label="Union 2.0 setup needed";note="Check Model guide & setup, or choose Reference video under Guide.";}
+    if(unionUnavailable&&!working&&!this.busy){label="Union 2.0 setup needed";note="Check Model guide & setup, or choose Flexible camera under Camera guidance.";}
     const keyframeError=viewport && this.config.engine==="local"&&!this.pairedViewport()?this.viewportKeyframeError():"";
     const poseUnavailable=viewport&&this.config.engine==="local"&&!this.pairedViewport()&&this.config.viewport_character_pose&&poseReady===false;
     if(poseUnavailable&&!working&&!this.busy){label="Set up character pose";note="Upload an OpenPose pass, complete pose setup or switch off the toggle.";}

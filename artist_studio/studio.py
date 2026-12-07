@@ -1621,7 +1621,36 @@ def graph_export_payload(project, stage="auto"):
 
 def media_url(asset):
     asset = asset.get("preview") or asset
-    return "/view?" + urlencode({k: asset[k] for k in ("filename", "subfolder", "type") if k in asset})
+    fields = {k: asset[k] for k in ("filename", "subfolder", "type") if k in asset}
+    if isinstance(fields.get("subfolder"), str):
+        fields["subfolder"] = fields["subfolder"].replace("\\", "/")
+    return "/view?" + urlencode(fields)
+
+
+def viewport_export_prefix(project_id, action_id):
+    return f"genj/final/studio_{project_id[:8]}_h3_viewport_{action_id}"
+
+
+def recover_viewport_export(project, action):
+    """Find a completed native take even if ComfyUI has cleared its history."""
+    prefix = viewport_export_prefix(project["id"], action["id"])
+    if action.get("viewport_export_prefix") != prefix:
+        return None
+    from .enhancement import checked_output_path, inspect_video
+    from .hdr_prores import inspect_prores4444
+
+    name = prefix.rsplit("/", 1)[1] + "_00001_"
+    master = {"filename": name + ".mov", "subfolder": "genj/final", "type": "output"}
+    preview = {**master, "filename": name + "_preview.mp4"}
+    try:
+        master_path = checked_output_path(master, expected_subfolder="genj/final")
+        preview_path = checked_output_path(preview, expected_subfolder="genj/final")
+        inspect_prores4444(master_path)
+        inspect_video(preview_path, expected_frames=action["expected_frames"], expected_fps=24)
+    except (ValueError, OSError, av.error.FFmpegError):
+        return None
+    master.update(preview=preview, colour={"encoding": "srgb_display", "sceneLinear": False})
+    return {"status": {"status_str": "success"}, "outputs": {"h3_export": {"images": [master]}}}
 
 
 def append_result_once(project, item):
@@ -2165,9 +2194,14 @@ class Studio:
                     return p
                 self.schedule_resume(p["id"], action_id)
                 return p
-        if not actions or actions[-1]["state"] not in ("waiting", "submitting", "queued", "running", "interrupted"):
+        if not actions:
             return p
         action = actions[-1]
+        legacy_viewport_failure = (action["state"] == "failed" and action["stage"] == "h3"
+                                   and action.get("h3_viewport_native_export")
+                                   and p.get("error") == "Could not read this job's output: The H3 base render has unexpected output provenance.")
+        if not legacy_viewport_failure and action["state"] not in ("waiting", "submitting", "queued", "running", "interrupted"):
+            return p
         if action.get("server_address", self.server_address) != self.server_address:
             return p  # Shared output folders can be used by another ComfyUI instance.
         if action["stage"] == "h3_enhance":
@@ -2175,7 +2209,13 @@ class Studio:
         if action["stage"] in ("wan_cleanup", "ltx25_cleanup") and action["state"] == "waiting":
             return self.advance_wan_cleanup(p)
         history = self.server.prompt_queue.get_history(action["id"]).get(action["id"])
+        if not history and action.get("viewport_export_prefix"):
+            running, pending = self.server.prompt_queue.get_current_queue_volatile()
+            if not any(item[1] == action["id"] for item in running + pending):
+                history = recover_viewport_export(p, action)
         if not history:
+            if legacy_viewport_failure:
+                return p
             before = (action.get("state"), action.get("absent_since"), p.get("phase"), p.get("error"))
             if action["state"] == "interrupted":
                 running, pending = self.server.prompt_queue.get_current_queue_volatile()
@@ -2271,8 +2311,18 @@ class Studio:
                              and a.get("filename", "").startswith("studio_" + p["id"] + "_openjutsu")
                              and a["filename"].endswith((".mov",".mp4")))
             elif action.get("h3_viewport_native_export"):
-                video = next(a for a in outputs.get("h3_export", {}).get("images", [])
-                             if a.get("type") == "output" and a["filename"].endswith(".mov"))
+                videos = [a for a in outputs.get("h3_export", {}).get("images", [])
+                          if a.get("type") == "output" and a.get("filename", "").endswith(".mov")]
+                if len(videos) != 1:
+                    raise ValueError("The viewport job did not return one completed ProRes master.")
+                video = copy.deepcopy(videos[0])
+                for ref in (video, video.get("preview")):
+                    if ref and isinstance(ref.get("subfolder"), str):
+                        ref["subfolder"] = ref["subfolder"].replace("\\", "/")
+                prefix = action.get("viewport_export_prefix")
+                if prefix and not re.fullmatch(re.escape(prefix.rsplit("/", 1)[1]) + r"_\d{5}_\.mov",
+                                               video["filename"]):
+                    raise ValueError("The ProRes master does not belong to this viewport run.")
             else:
                 video = next(a for value in outputs.values() for a in value.get("gifs", []) if a.get("subfolder") == "genj/final")
             item = {"stage": stage, "url": media_url(video), "asset": video, "created": time.time(),
@@ -2612,6 +2662,10 @@ class Studio:
         # websocket, progress or upload endpoints while preparing a prompt.
         graph = (await asyncio.to_thread(build_graph, p, stage, run_id=prompt_id) if stage == "h3_enhance"
                  else await asyncio.to_thread(build_graph, p, stage))
+        viewport_prefix = None
+        if stage == "h3" and graph.get("h3_export", {}).get("class_type") == "ZuraSaveProRes4444":
+            viewport_prefix = viewport_export_prefix(p["id"], prompt_id)
+            graph["h3_export"]["inputs"]["filename_prefix"] = viewport_prefix
         viewport_camera = stage in ("background", "restyle") and ltx_viewport_camera(p["config"])
         if stage in ("background", "restyle") and not viewport_camera and "genj_cached_text" not in graph:
             cache_key, info = text_cache_info(graph, stage)
@@ -2645,6 +2699,8 @@ class Studio:
                   "quality": p["config"]["quality"]}
         if viewport_camera:
             action.update(viewport_camera=True, label="LTX 2.5 · Viewport camera")
+        if viewport_prefix:
+            action["viewport_export_prefix"] = viewport_prefix
         if stage in ("h3", "h3_references"):
             from .enhancement import h3_delivery_frames
             action["render_size"] = 0

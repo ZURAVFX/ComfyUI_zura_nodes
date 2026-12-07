@@ -484,7 +484,10 @@ ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union
 ui.syncForm();ui.render();
 const guideSelect=ui.$('h3_viewport_guide');
 assert.equal(ui.$('viewport-guide-setting').hidden,false);
-for(const [value,note] of [['depth',/grayscale depth video/],['clay',/grey-shaded viewport/],['reference',/more freedom/]]){
+ui.selectWorkflow();
+ui.syncForm();ui.render();
+assert.equal(guideSelect.value,'clay','Starting a new viewport workflow prefers installed camera guidance');
+for(const [value,note] of [['depth',/grayscale depth video/],['clay',/shaded or clay viewport/],['reference',/can change the framing/]]){
   guideSelect.value=value;
   guideSelect.dispatchEvent(new window.Event('change',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));

@@ -545,7 +545,7 @@ def build_h3_viewport_graph(project):
     if original and use_union:
         role_lines.append(
             "<Video 1> supplies the live-action performance, subject likeness, costume, lighting and visible set details. "
-            "Follow the supplied motion guide for camera, framing and fixed object positions.")
+            "Use its visual appearance throughout the shot. Reframe it to match the viewport camera.")
     elif original and not still:
         role_lines.append(
             "<Video 2> is the original live-action footage. Use its performance, subject likeness, costume, "
@@ -569,8 +569,10 @@ def build_h3_viewport_graph(project):
     if use_union:
         guide_description = "Blender depth pass" if guide == "depth" else "clay viewport render"
         video_direction = (
-            f"The {guide_description} guides the camera path, framing and movement. "
-            "Render realistic materials and lighting. Keep walls, mirrors and other fixed objects in place as the camera moves.")
+            f"Follow the {guide_description} for framing, perspective, parallax, scene geometry and camera movement "
+            "from the first frame. Fixed objects keep their positions as the camera moves. "
+            "Complete the entire frame from the opening through the final frame with the materials, surface detail, "
+            "lighting and visual style specified by the look references and shot direction. ")
     prompt = (
         ("" if still else video_direction)
         + " ".join(role_lines) + " "
