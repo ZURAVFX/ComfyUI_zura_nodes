@@ -96,16 +96,19 @@ Mask. **Start over** clears uploads, settings and stale frontend state and
 returns to Source. It cancels only the current Studio shot when necessary;
 saved shots and their output files stay in your local library.
 
-For new MiniMax H3 **Viewport to final** shots, add the original footage
-and one camera guide. Choose **Blender Z depth / Mist (recommended)** or
-**Clay viewport** under **Camera guidance**. Blender Z depth usually follows
-the camera more closely. The guide controls framing, perspective, parallax
-and timing. The footage supplies scene appearance and performance. The shot
-uses the full guide duration by default and renders directly with H3 FunControl
-Union 2.0. Saved projects keep their existing settings.
+In MiniMax H3 **Viewport to final**, use images, original footage, or both
+as appearance references for a viewport video. You can also use a still as
+the layout when you have no viewport video. Add a finished frame only if
+you want H3 to match a specific frame in the shot.
 
-Hover over the guide menu or open **How to export from Blender** for the
-export instructions. In **View Layer Properties → Passes → Data**, enable Z
+Use **Follow viewport camera** for clay or shaded viewport footage. If
+the viewport file is a grayscale Z or Mist pass, turn on **Use Blender
+depth pass**. Blender Z depth usually follows the camera more closely
+than clay. Both guide types use H3 FunControl Union 2.0. **Flexible camera**
+uses the viewport video as a motion reference.
+
+Hover over **Use Blender depth pass** or open **How to export from Blender**
+for the export instructions. In **View Layer Properties → Passes → Data**, enable Z
 and map the **Depth** compositor output from a fixed near/far range to
 white/black. Alternatively, enable **Mist**, set a fixed **Start** and **Depth**
 with **Linear** falloff in **World → Mist Pass**, and invert the output.

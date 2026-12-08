@@ -103,32 +103,31 @@ class H3ViewportRenderTests(unittest.TestCase):
         self.assertTrue(torch.equal(frames[66], frames[-1]))
         self.assertEqual(studio.clean_config({})["h3_viewport_guide"], "reference")
 
-    def test_footage_recipe_uses_only_original_footage_and_camera_guide(self):
-        for guide, strength in (("depth", 1.10), ("clay", 0.85)):
-            with self.subTest(guide=guide):
+    def test_depth_only_changes_camera_guidance_for_available_appearance_inputs(self):
+        for use_images, use_footage in ((True, False), (False, True), (True, True)):
+            with self.subTest(images=use_images, footage=use_footage):
                 project = self.project()
                 project["config"] = studio.clean_config({
-                    **project["config"], "h3_viewport_recipe": "footage",
-                    "h3_viewport_guide": guide, "length_mode": "original", "start": 1,
+                    **project["config"], "h3_viewport_guide": "depth",
+                    "h3_viewport_recipe": "footage",  # Old saved config must stay editable.
+                    "h3_viewport_direct": True, "length_mode": "original",
                 })
-                project.update(look_mode="ready", starting_asset={"file": "old-pin.png"})
-                with self.assertRaisesRegex(ValueError, "Add original footage"):
-                    h3.build_h3_viewport_graph(project)
-                project["viewport_footage"] = {"file": "performance.mp4", "duration": 176 / 24}
+                if not use_images:
+                    project.update(references=[], viewport_references=[])
+                if use_footage:
+                    project["viewport_footage"] = {"file": "performance.mp4", "duration": 176 / 24}
                 with patch.object(studio, "check_asset"), \
                         patch("av.open", return_value=self.media_container(7.3330078125)):
                     graph = h3.build_h3_graph(project, use_cache=False)
-                self.assertEqual(graph["h3_viewport_control"]["inputs"]["strength"], strength)
-                self.assertTrue(graph["h3_viewport_clip"]["inputs"]["use_original_length"])
-                self.assertAlmostEqual(graph["h3_original_clip"]["inputs"]["duration_seconds"], 176 / 24)
                 inputs = graph["h3_references"]["inputs"]
-                self.assertEqual({key for key in inputs if key.startswith("ref_") and "." in key},
-                                 {"ref_videos.ref_video_0"})
-                self.assertEqual(inputs["ref_videos.ref_video_0"], ["h3_original_frames", 0])
-                self.assertIn("changes in speed", inputs["prompt"])
-                self.assertNotIn("<Picture", inputs["prompt"])
-                self.assertFalse(any(node["class_type"] in ("LoadImage", "MiniMaxH3AddGuide")
-                                     for node in graph.values()))
+                self.assertEqual("ref_images.ref_image_0" in inputs, use_images)
+                self.assertEqual("ref_videos.ref_video_0" in inputs, use_footage)
+                self.assertNotIn("ref_videos.ref_video_1", inputs)
+                self.assertEqual(graph["h3_viewport_control"]["inputs"]["strength"],
+                                 1.10 if not use_images else 0.85)
+                self.assertEqual(any(node["class_type"] == "MiniMaxH3AddGuide" for node in graph.values()), False)
+                if use_footage:
+                    self.assertAlmostEqual(graph["h3_original_clip"]["inputs"]["duration_seconds"], 176 / 24)
 
     def test_step_defaults_and_validation(self):
         self.assertEqual(h3.sampling_steps({}, True), 8)

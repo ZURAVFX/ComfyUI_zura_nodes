@@ -18,7 +18,7 @@ import { uploadNativePerformanceOpening, preferredHDRFile } from "./studio_nativ
 import {isStudioOpenAI} from './studio_openai.js';
 
 const ROOT = "/zura/studio";
-const defaults = {custom_loras:[],opening_loras:[],h3_character_method:"openjutsu",openjutsu_resolution:"480",openjutsu_background:"keep",openjutsu_direct:false,engine:"h3", relight_engine:"h3", background:"keep", scope:"person", prompt:"", image_prompt:"", start:0, duration:2, size:512, performer:-1, margin:20, pitch:false, seed:42, render_size:0, h3_head_swap:false, h3_preset:"take_fast", h3_steps:0, h3_attention:"native", remove_text:false, resolution:1280, delivery_mode:"native", quality:"fast", audio_id:"", audio_start:0, length_mode:"custom", lip_sync:false, refine_lips:false, workflow_mode:"swap", preserve_people:false, preserve_identity:false, edit_area:"mask", mask_method:"auto", mask_prompt:"person", mask_points:[],subject_mode:"people",h3_viewport_guide:"reference",h3_viewport_recipe:"legacy",viewport_keyframes:[],viewport_character_pose:false,viewport_pose_video:"",finished_frame_position:"first",finished_frame_number:1};
+const defaults = {custom_loras:[],opening_loras:[],h3_character_method:"openjutsu",openjutsu_resolution:"480",openjutsu_background:"keep",openjutsu_direct:false,engine:"h3", relight_engine:"h3", background:"keep", scope:"person", prompt:"", image_prompt:"", start:0, duration:2, size:512, performer:-1, margin:20, pitch:false, seed:42, render_size:0, h3_head_swap:false, h3_preset:"take_fast", h3_steps:0, h3_attention:"native", remove_text:false, resolution:1280, delivery_mode:"native", quality:"fast", audio_id:"", audio_start:0, length_mode:"custom", lip_sync:false, refine_lips:false, workflow_mode:"swap", preserve_people:false, preserve_identity:false, edit_area:"mask", mask_method:"auto", mask_prompt:"person", mask_points:[],subject_mode:"people",h3_viewport_guide:"reference",viewport_keyframes:[],viewport_character_pose:false,viewport_pose_video:"",finished_frame_position:"first",finished_frame_number:1};
 // Keep saved experimental projects readable without silently converting their recipe.
 function verifiedSetup(c={}, nativeHDRObjects=false) {
   if(c.engine==="h3" && c.workflow_mode==="swap" && c.h3_character_method==="openjutsu")return c.scope==="person" && c.mask_method==="auto" && c.edit_area===(c.openjutsu_background==="replace"?"scene":"mask") && !["audio_id","lip_sync","refine_lips","preserve_people","remove_text","h3_head_swap"].some(k=>c[k]);
@@ -124,7 +124,7 @@ export class ArtistStudio {
             <label id="gs-frame-number-setting" hidden><span class="gs-label">Frame number</span><input id="gs-finished_frame_number" type="number" min="1" step="1" value="1"/></label>
             <p id="gs-frame-anchor-note" class="gs-note"></p>
           </div>
-          <div class="gs-upload-group" id="gs-appearance-uploads"><label class="gs-label" id="gs-character-label" for="gs-character">Reference images</label>
+          <div class="gs-upload-group"><label class="gs-label" id="gs-character-label" for="gs-character">Reference images</label>
             <div id="gs-reference-gallery" class="gs-reference-gallery" aria-label="Loaded appearance references"></div>
             <label class="gs-upload gs-reference-upload" id="gs-character-drop" for="gs-character"><span class="gs-upload-symbol">${icon("plus")}</span><strong id="gs-reference-upload-label">Drop one or more images</strong><span class="gs-filename"></span></label>
             <input class="gs-file" id="gs-character" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="Appearance reference images"/>
@@ -143,17 +143,17 @@ export class ArtistStudio {
           <label><input type="radio" name="gs-engine" value="seedance"/><span>Seedance <small>Paid</small></span></label>
         </div><p id="gs-engine-hint" class="gs-note"></p>
           <div id="gs-viewport-guide-setting" hidden>
-            <label for="gs-h3_viewport_guide" class="gs-label">Camera guidance</label>
+            <label title="Enable Z in Blender View Layer Properties → Passes → Data. Map a fixed near and far range to white and black. Alternatively, set a fixed World Mist range and invert the Mist output. Export the pass alone using the shot camera and timing."><input id="gs-viewport-depth" type="checkbox" aria-describedby="gs-viewport-guide-note"/> Use Blender depth pass</label>
+            <label id="gs-viewport-motion-label" for="gs-h3_viewport_guide" class="gs-label">Camera guidance</label>
             <select id="gs-h3_viewport_guide" aria-describedby="gs-viewport-guide-note">
-              <option value="depth">Blender Z depth / Mist</option>
-              <option value="clay">Clay viewport</option>
+              <option value="clay">Follow viewport camera</option>
               <option value="reference">Flexible camera</option>
             </select>
             <p class="gs-note" id="gs-viewport-guide-note"></p>
-            <details class="gs-viewport-export-help"><summary id="gs-viewport-export-tip">How to export from Blender</summary>
-              <p><strong>Z depth (recommended).</strong> In View Layer Properties → Passes → Data, enable Z. In the compositor, connect Render Layers → Depth to Map Range. Use one fixed near and far distance for the shot, map near to white and far to black, and clamp the output.</p>
-              <p><strong>Mist.</strong> Enable the Mist pass. Set World → Mist Pass Start and Depth to cover the whole shot, use Linear falloff, and invert the Mist output so near is white and far is black.</p>
-              <p>Export just the grayscale pass as a video. Keep the viewport camera, crop, frame range and timing. For clay, export a solid-shaded render with overlays, grids and gizmos off.</p>
+            <details id="gs-viewport-depth-help"><summary>How to export from Blender</summary>
+              <p><strong>Z depth (recommended).</strong> In View Layer Properties → Passes → Data, enable Z. In the compositor, connect Render Layers → Depth to Map Range. Use a fixed near and far distance for the shot, map near to white and far to black, and clamp.</p>
+              <p><strong>Mist.</strong> Enable the Mist pass. In World → Mist Pass, set Start and Depth to cover the whole shot, choose Linear falloff and invert the Mist output.</p>
+              <p>Export the grayscale pass by itself with the same camera, crop, frame range and timing. For clay, export a solid-shaded video with overlays off.</p>
             </details>
           </div>
           <details class="gs-advanced gs-model-help"><summary>Model guide & setup</summary><div class="gs-advanced-body">
@@ -320,7 +320,6 @@ export class ArtistStudio {
     return {...c,h3_character_method:"control",scope:"head",edit_area:"mask",mask_method:"auto",subject_mode:"people",audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,remove_text:false,pitch:false,preserve_people:false,delivery_mode:"native",resolution:1024,h3_steps:8,h3_attention:"kitchen",quality:"fast"};
   }
   hasLook(){
-    if(this.viewportFootageRecipe())return !!this.viewportFootage;
     if(this.viewportStillAsset())return true;
     if(this.hdrSourceLook && this.modelStatus?.native_hdr_performance===true && this.source?.native_hdr_video && this.config.engine==='local' && this.config.workflow_mode==='motion' && this.config.edit_area==='scene')return true;
     if(this.headSwap())return this.references.length>0;
@@ -340,9 +339,8 @@ export class ArtistStudio {
   }
   openjutsu() {return this.config.engine==="h3" && this.config.workflow_mode==="swap" && this.config.h3_character_method==="openjutsu" && !this.headSwap();}
   pairedViewport() {return this.config.workflow_mode==="viewport" && this.config.engine==="local" && !!this.viewportFootage;}
-  viewportFootageRecipe(config=this.config) {return config?.workflow_mode==="viewport" && config.engine==="h3" && config.h3_viewport_recipe==="footage";}
   viewportStillAsset() {
-    if(this.config?.workflow_mode!=="viewport" || this.viewportFootageRecipe())return null;
+    if(this.config?.workflow_mode!=="viewport")return null;
     return this.source?.asset_kind==="image"?this.source:!this.source?(this.references?.[0]||this.readyAsset):null;
   }
   viewportGuideApplies() {return this.viewportH3() && !this.viewportStillAsset();}
@@ -354,7 +352,7 @@ export class ArtistStudio {
     if(mode && mode!=="auto")return "generate";
     return this.viewportFootage?.has_audio?"footage":this.source?.has_audio?"viewport":"generate";
   }
-  directViewport() {return this.viewportFootageRecipe() || this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
+  directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
   directH3Viewport() {return this.viewportH3() && this.directViewport();}
   appearanceReferenceLimit() {
     return this.headSwap() || this.openjutsu() ? 1 : this.config.workflow_mode === "camera" ? 5 : this.directViewport() ? 9 :
@@ -415,9 +413,7 @@ export class ArtistStudio {
     }
     if(this.config.workflow_mode==="viewport"){
       this.config.h3_attention=this.modelStatus?.h3_attention_backends?.kitchen?"kitchen":"native";
-      const still=this.source?.asset_kind==="image";
-      Object.assign(this.config,{h3_viewport_recipe:still?"legacy":"footage",h3_viewport_guide:still?"reference":"depth"});
-      if(!still)Object.assign(this.config,{length_mode:"original",start:0,h3_steps:8});
+      this.config.h3_viewport_guide=!this.viewportStillAsset() && this.modelStatus?.engine_ready?.h3_viewport_union?"clay":"reference";
       this.config.h3_viewport_direct=true;this.config.edit_area="scene";this.config.subject_mode="auto";
       this.config.preserve_people=false;this.config.audio_id="";this.config.audio_start=0;this.config.viewport_audio="auto";
       this.config.lip_sync=false;this.config.refine_lips=false;this.pendingReference=false;this.useGeneratedLook();
@@ -434,10 +430,10 @@ export class ArtistStudio {
       (this.$("camera_prompt").value.trim()!==(saved.camera_prompt||"").trim() ||
        this.$("camera_preset").value!==(saved.camera_preset||"Left three-quarter"));
   }
-  configBody(config){assertAEFrameConfig(this,config);return {config:{...aeFrameConfig(this,config),exr_storage:this.creative?.outputSettings?.exrStorage(config.ltx_output)||"half"},reference_roles:this.viewportFootageRecipe(config)?undefined:this.referenceRoles()};}
+  configBody(config){assertAEFrameConfig(this,config);return {config:{...aeFrameConfig(this,config),exr_storage:this.creative?.outputSettings?.exrStorage(config.ltx_output)||"half"},reference_roles:this.referenceRoles()};}
   requestOpeningLoraConfig(id,config){return this.request(`/projects/${id}/config`,this.configBody(config));}
-  projectBody(){assertAEFrameConfig(this,this.config);const footage=this.viewportFootageRecipe(),generatedOnly=this.config.preserve_people||footage,sourceHDR=this.hdrSourceLook&&!!this.source?.native_hdr_video&&!footage;return {source:(this.source||this.viewportStillAsset()).id,character:sourceHDR||footage?undefined:this.character?.id,look_mode:sourceHDR?"source_hdr":generatedOnly?"build":this.lookMode,
-    references:sourceHDR||footage?[]:this.references.map(a=>a.id),reference_roles:sourceHDR||footage?[]:this.referenceRoles(),starting_image:sourceHDR||generatedOnly?undefined:this.readyAsset?.id,config:{...aeFrameConfig(this,this.config),exr_storage:this.creative?.outputSettings?.exrStorage(this.config.ltx_output)||"half"}};}
+  projectBody(){assertAEFrameConfig(this,this.config);const generatedOnly=this.config.preserve_people,sourceHDR=this.hdrSourceLook&&!!this.source?.native_hdr_video;return {source:(this.source||this.viewportStillAsset()).id,character:sourceHDR?undefined:this.character?.id,look_mode:sourceHDR?"source_hdr":generatedOnly?"build":this.lookMode,
+    references:sourceHDR?[]:this.references.map(a=>a.id),reference_roles:sourceHDR?[]:this.references.map(a=>a.role||"auto"),starting_image:sourceHDR||generatedOnly?undefined:this.readyAsset?.id,config:{...aeFrameConfig(this,this.config),exr_storage:this.creative?.outputSettings?.exrStorage(this.config.ltx_output)||"half"}};}
   invalidateLook(){this.character=this.references[0] || this.readyAsset;this.project=null;this.storage.removeItem("genj-studio-project");}
   removeInput(type){
     if(this.busy || this.project?.phase==="working")return;
@@ -466,6 +462,7 @@ export class ArtistStudio {
   resultMasterURL(result){const file=result?.master||result?.asset||result?.file;return file?.type==='output'&&file.filename?this.api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:'output'})):result?.url;}
   readConfig() {
     const c={...this.config};
+    delete c.h3_viewport_recipe;
     c.camera_preset=this.$("camera_preset")?.value ?? c.camera_preset ?? "Left three-quarter";
     c.camera_prompt=this.$("camera_prompt")?.value ?? c.camera_prompt ?? "";
     for (const key of ["scope","prompt","length_mode","mask_method","mask_prompt","subject_mode","finished_frame_position"]) c[key]=this.$(key).value;
@@ -480,8 +477,9 @@ export class ArtistStudio {
     const reference=this.$("audio-mode").value==="reference" && !!this.audio;
     c.audio_id=reference?this.audio.id:"";
     const viewportH3=c.workflow_mode==="viewport" && selectedEngine==="h3";
-    c.h3_viewport_guide=viewportH3 && !this.viewportStillAsset()?this.$("h3_viewport_guide").value:"reference";
-    if(viewportH3 && c.h3_viewport_recipe==="footage" && c.h3_viewport_guide==="reference")c.h3_viewport_guide="depth";
+    c.h3_viewport_guide=viewportH3 && !this.viewportStillAsset()
+      ?this.$("viewport-depth").checked?"depth":this.$("h3_viewport_guide").value
+      :"reference";
     c.viewport_audio=viewportH3?this.viewportAudioMode(this.$("audio-mode").value):"auto";
     if(c.workflow_mode==="viewport" && !viewportH3)c.audio_id="";
     if(viewportH3 && this.viewportStillAsset())Object.assign(c,{start:0,length_mode:"custom"});
@@ -907,7 +905,6 @@ export class ArtistStudio {
       for(const file of files){
       const stillSource=type==="source" && this.config.workflow_mode==="viewport" &&
         (file.type?.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name));
-      if(stillSource && this.viewportFootageRecipe())throw new Error("Upload a Blender Z depth pass or clay viewport as a video.");
       const form=new FormData();form.append("file",file);
       const started=Date.now(),controller=new AbortController();
       const progress=()=>{if(epoch===this.resetEpoch)this.message(`Loading ${file.name} · ${(file.size/1024**2).toFixed(1)} MB · ${Math.floor((Date.now()-started)/1000)}s. Copying locally and reading preview…`);else controller.abort();};
@@ -1186,10 +1183,10 @@ export class ArtistStudio {
     const modelSegment=this.container.querySelector('.gs-settings fieldset .gs-segment');
     if(modelSegment)modelSegment.style.gridTemplateColumns=camera?"1fr":"repeat(2,minmax(0,1fr))";
     this.$("engine-legend").textContent=relight?"Relight model":"Generate with";
-    const helpKey=(relight?"relight:"+(this.config.relight_engine||"h3")+":":camera?"camera:":head?"head:":viewport?"viewport:":"character:")+this.config.engine+":"+(this.config.h3_character_method||"control")+":"+(this.config.h3_viewport_recipe||"legacy");
+    const helpKey=(relight?"relight:"+(this.config.relight_engine||"h3")+":":camera?"camera:":head?"head:":viewport?"viewport:":"character:")+this.config.engine+":"+(this.config.h3_character_method||"control");
     if(help && help.dataset.verified!==helpKey){
       const text=relight?(this.config.relight_engine==="wan21"?"Wan 2.1 keeps the original acting and soundtrack while applying your reviewed lighting frame. It uses four sampling steps per section and sizes sections to the working resolution and GPU memory. Longer clips need more sections; inspect the joins on your shot.":"MiniMax H3 relights the full shot from your reviewed lighting frame. Describe the light, optionally add lighting references, then review the first frame before animating. Original audio is kept. Up to five seconds."):camera?"Preview mode based on your two-pass H3 workflow. Create and review a new camera still, then animate the original performance from that angle. Camera directions are approximate; check the middle and end for drift. Up to five seconds; requires original audio. Review the output for camera drift.":this.config.engine==="wan2"?"Transfer the original body, hands and facial performance. Keep background uses an expanded block mask to protect source latents; Replace background generates the whole scene. The masked preview is approved on one shot; inspect moving edges on your own footage. 10 distilled steps, up to 3.375 seconds at 480p-class output.":head?"Swap the head and face from your first portrait reference. Tracks a face crop, follows the original facial landmarks and audio, then blends it back into the source. Tested at two seconds, eight steps with Comfy Kitchen. Review identity and the blend on each shot.":viewport?(this.config.engine==="h3"
-        ?this.viewportFootageRecipe()?"Render a photorealistic scene from two videos. The Blender depth or clay guide sets the camera and timing. The original footage supplies the look and performance.":"Turn a grey viewport into a finished scene. H3 reads the camera move and animation from your video, with up to nine appearance references. Use the full source or choose your exact duration. Original audio is kept when present."
+        ?"Turn a grey viewport into a finished scene. H3 reads the camera move and animation from your video, with up to nine appearance references. Use the full source or choose your exact duration. Original audio is kept when present."
         :"LTX 2.5 Layout-to-Render uses the viewport for layout and a finished scene image for appearance. Preview route: check camera movement and body shapes before a longer render. Original audio is kept when present; new speech is not enabled here.")
         :this.config.engine==="h3"?"Guided character replacement with native audio-driven facial performance. Uses your reviewed selection and depth as guidance; surroundings may change. Original audio, new dialogue and silent footage use the approved pipeline. Short examples qualified at five seconds; Enhanced 1080p samples at 720p then enhances."
         :this.config.engine==="local"?"Recreate a character using source body motion and a finished starting look. LTX regenerates the whole frame: surroundings may change and there is no precise edit mask. Supports original performance, replacement dialogue and silent footage. Start with up to five seconds."
@@ -1218,7 +1215,7 @@ export class ArtistStudio {
     this.$("head-replacement-setting").hidden=viewport || camera || relight || this.config.engine!=="h3";
     this.$("head-replacement").value=head?"head":"character";
     this.$("head-replacement-note").textContent=head?"Original face performance · up to 2 seconds · source audio required":"Replace the full character using the approved guided workflow.";
-    this.container.querySelector(".gs-look-choice").hidden=head || relight || this.viewportFootageRecipe();
+    this.container.querySelector(".gs-look-choice").hidden=head || relight;
     this.$("performer").closest(".gs-two").hidden=head;
     if(head){
       for(const id of ["selection-options","ready-group","image-editor","starting-image","audio-settings","sampling-setting","h3-steps-setting","h3-attention-setting","quality-setting","h3-setting"])this.$(id).hidden=true;
@@ -1319,7 +1316,9 @@ export class ArtistStudio {
       this.$("resolution").append(option);
     }
     for(const key of ["scope","prompt","start","duration","performer","margin","seed","quality","audio_start","length_mode","mask_method","mask_prompt","subject_mode","finished_frame_position","finished_frame_number"])this.$(key).value=this.config[key] ?? defaults[key];
-    this.$("h3_viewport_guide").value=this.config.h3_viewport_guide ?? defaults.h3_viewport_guide;
+    const depth=this.config.h3_viewport_guide==="depth";
+    this.$("viewport-depth").checked=depth;
+    if(!depth)this.$("h3_viewport_guide").value=this.config.h3_viewport_guide ?? defaults.h3_viewport_guide;
     this.$("resolution").value=resolution;
     const selectedEngine=this.config.workflow_mode==="relight"?(this.config.relight_engine||"h3"):this.config.engine;
     this.container.querySelector(`input[name="gs-engine"][value="${selectedEngine}"]`).checked=true;
@@ -1535,9 +1534,7 @@ export class ArtistStudio {
     this.$("selection-note").textContent=preservePeople?"Keep the people and their performance; change the surroundings.":relight?"Keep the scene, subjects and movement. Change the lighting across the whole shot.":viewport?"Finish the full viewport scene. No mask is used.":workflow==="camera"?"Create a new camera still, review it, then animate the original performance.":workflow==="motion"?"Recreate the full scene from its movement. People and surroundings may change.":"Replace the selected area and preserve the rest. Review the selection before continuing.";
     if(!viewport && !relight && this.config.engine==="h3")this.$("selection-note").textContent="Selection and depth guide the character change. Surroundings may change; choose Wan for precise masked replacement.";
     if(!viewport && this.config.engine==="local")this.$("selection-note").textContent="Recreate the character and performance across the whole frame. Surroundings may change; no edit mask is used.";
-    const footageRecipe=this.viewportFootageRecipe();
-    this.$("ready-group").hidden=footageRecipe||this.lookMode!=="ready";
-    this.$("appearance-uploads").hidden=footageRecipe;
+    this.$("ready-group").hidden=this.lookMode!=="ready";
     const readyChoice=this.container.querySelector('input[name="gs-look"][value="ready"]');
     const directChoice=this.container.querySelector('input[name="gs-look"][value="direct"]');
     directChoice.closest("label").hidden=!(viewport && this.config.engine==="h3" || this.openjutsu() && this.config.openjutsu_background!=="replace");
@@ -1549,8 +1546,7 @@ export class ArtistStudio {
     readyChoice.closest("label").hidden=preservePeople;
     this.$("look-note").textContent=relight&&this.lookMode!=="ready"?"Describe the lighting below. Optional images guide the light and colour.":this.lookMode==="ready"?"Use an already-composed frame. No image generation.":viewport&&this.config.engine==="h3"?"Build and approve a starting frame. H3 also receives the blockout video and your look references.":viewport?"Build one scene plate from up to three references. Match the viewport composition; LTX uses this plate for appearance.":"Combine up to three references into one starting frame.";
     this.$("character-label").textContent=relight?"Lighting references · optional":this.lookMode==="ready"?"Appearance references · optional":"Reference images";
-    if(footageRecipe)this.$("look-note").textContent="Use the camera guide and original footage to render the whole scene.";
-    else if(this.directViewport())this.$("look-note").textContent=this.pairedViewport()?"LTX uses the viewport render for the camera move and the original footage for the look.":"Recommended for blockouts. H3 uses your source camera and motion with up to nine look references. No starting frame is generated.";
+    if(this.directViewport())this.$("look-note").textContent=this.pairedViewport()?"LTX uses the viewport render for the camera move and the original footage for the look.":"Recommended for blockouts. H3 uses your source camera and motion with up to nine look references. No starting frame is generated.";
     if(this.openjutsu())this.$("look-note").textContent=this.directViewport()?"Recommended: use one character image or reference sheet directly. Review the selected person, then generate.":this.config.openjutsu_background==="replace"?"Create or upload a complete scene with the new character and background. Approve it before animation.":"Optionally create or upload a starting frame. The original background remains protected during video generation.";
     this.$("build-look-label").textContent=relight?"Create lighting reference":viewport&&this.config.engine==="h3"?"Build starting frame":"Build from references";
     this.$("prompt-label").textContent=relight?"Lighting prompt":"Video prompt";
@@ -1723,28 +1719,27 @@ export class ArtistStudio {
       thumbnail.src=this.source.url;thumbnail.muted=true;
       thumbnail.onloadedmetadata=()=>{if(thumbnail.duration>0)thumbnail.currentTime=Math.min(0.1,thumbnail.duration/2);};thumbnail.load();
     }else if(!this.source && thumbnail.getAttribute("src")){thumbnail.pause();thumbnail.removeAttribute("src");thumbnail.load();}
-    this.$("source").accept="video/mp4,video/quicktime,video/webm,.mkv"+(viewport&&!footageRecipe?",image/png,image/jpeg,image/webp":"");
-    this.$("source-drop").querySelector("strong").textContent=footageRecipe?"Drop a Z depth or clay video":viewport?"Drop a viewport image or video":"Drop your video here";
-    this.$("source-detail").textContent=this.source?`${this.source.width} × ${this.source.height}${still?"":` · ${Number(this.source.duration).toFixed(2)}s`} · Click to replace`:viewport&&!footageRecipe?"Image or video":"MP4, MOV, WebM or MKV";
+    this.$("source").accept="video/mp4,video/quicktime,video/webm,.mkv"+(viewport?",image/png,image/jpeg,image/webp":"");
+    this.$("source-drop").querySelector("strong").textContent=viewport?"Drop a viewport image or video":"Drop your video here";
+    this.$("source-detail").textContent=this.source?`${this.source.width} × ${this.source.height}${still?"":` · ${Number(this.source.duration).toFixed(2)}s`} · Click to replace`:viewport?"Image or video":"MP4, MOV, WebM or MKV";
     this.container.querySelectorAll("select,textarea,input:not([type=file])").forEach(el=>{if(el.id.startsWith('gs-')||el.name?.startsWith('gs-'))el.disabled=(el.id==="gs-graph-stage"?false:working) || this.busy;});
     this.container.querySelectorAll('input[name="gs-engine"]').forEach(choice=>{
       choice.disabled=working || this.busy || !this.engineAllowed(choice.value);
       choice.closest("label").title=relight&&choice.value==="h3"?"Legacy H3 relight":relight&&choice.value==="wan21"?"Wan 2.1 uses a chained 4-step recipe for longer relight clips.":"";
     });
     if(preservePeople){this.$("lip_sync").checked=false;this.$("refine_lips").checked=false;this.$("lip_sync").disabled=true;this.$("refine_lips").disabled=true;}
-    this.container.querySelectorAll('input[name="gs-look"]').forEach(choice=>choice.disabled=working || this.busy || footageRecipe || preservePeople && choice.value==="ready");
+    this.container.querySelectorAll('input[name="gs-look"]').forEach(choice=>choice.disabled=working || this.busy || preservePeople && choice.value==="ready");
     if(this.config.length_mode==="original"){this.$("start").value=0;this.$("start").disabled=true;}
     this.renderViewportControls(working);
     this.$("viewport-guide-setting").hidden=!this.viewportGuideApplies();
-    const guideSelect=this.$("h3_viewport_guide");
-    guideSelect.disabled=working||this.busy;
-    const flexible=guideSelect.querySelector('option[value="reference"]');
-    flexible.hidden=flexible.disabled=footageRecipe;
-    this.$("viewport-export-tip").title="Enable Z in View Layer Properties → Passes → Data. Map a fixed near/far range to white/black in the compositor. Alternatively, use a fixed World Mist range and invert the pass. Export the pass alone with the same camera and timing.";
-    this.$("viewport-guide-note").textContent=footageRecipe?"Choose a camera guide. Blender Z depth usually follows the camera more closely than a clay viewport.":({
+    const depthGuide=this.config.h3_viewport_guide==="depth";
+    this.$("h3_viewport_guide").disabled=working||this.busy;
+    this.$("h3_viewport_guide").hidden=this.$("viewport-motion-label").hidden=depthGuide;
+    this.$("viewport-depth-help").hidden=!depthGuide;
+    this.$("viewport-guide-note").textContent=({
       reference:"The viewport is a motion reference. H3 can change the framing and carry over the blockout appearance.",
       clay:"Use a shaded or clay viewport export to guide framing, parallax and camera movement. Add footage or images for the finished look.",
-      depth:"Use a grayscale depth video exported from the same Blender camera with a fixed depth range for the full shot."
+      depth:"Use a Z depth or Mist video as the viewport guide. Blender Z depth usually follows the camera more closely than clay. Add images, original footage, or both for appearance."
     })[this.config.h3_viewport_guide ?? "reference"];
     const poseSwitch=this.$("viewport_character_pose");
     const poseStatus=this.modelStatus?.ltx_viewport_pose;
@@ -1782,8 +1777,7 @@ export class ArtistStudio {
     const directH3=this.directH3Viewport();
     if(directH3 && !working){
       label=phase==="done"?"Generate another take":"Generate video";
-      note=footageRecipe?(!this.source?"Add a Blender Z depth pass or clay viewport video.":!this.viewportFootage?"Add the original footage for appearance and performance.":"The guide sets camera motion and timing. Original footage supplies the look and performance."):
-        !this.source&&!still?"Add a viewport image or video.":!hasAssets?"Add reference images or original footage.":
+      note=!this.source&&!still?"Add a viewport image or video.":!hasAssets?"Add reference images or original footage.":
         still?"Describe the camera move and action, then generate from your images.":
         this.viewportFootage?"The viewport guides the camera and framing. Original footage guides likeness and performance.":"H3 uses the viewport motion and your appearance references.";
     }
@@ -1833,7 +1827,7 @@ export class ArtistStudio {
     if(recoverLength){label="Choose clip length";this.$("action-note").classList.add("is-warning");}
     else this.$("action-note").classList.remove("is-warning");
     const unionUnavailable=this.usesViewportUnion() && !!this.modelStatus && !this.modelStatus.engine_ready?.h3_viewport_union;
-    if(unionUnavailable&&!working&&!this.busy){label="Union 2.0 setup needed";note=footageRecipe?"Install the H3 Union 2.0 model and nodes in Model guide & setup.":"Check Model guide & setup, or choose Flexible camera under Camera guidance.";}
+    if(unionUnavailable&&!working&&!this.busy){label="Union 2.0 setup needed";note=depthGuide?"Check Model guide & setup, or turn off Blender depth and choose Flexible camera.":"Check Model guide & setup, or choose Flexible camera under Camera guidance.";}
     const keyframeError=viewport && this.config.engine==="local"&&!this.pairedViewport()?this.viewportKeyframeError():"";
     const poseUnavailable=viewport&&this.config.engine==="local"&&!this.pairedViewport()&&this.config.viewport_character_pose&&poseReady===false;
     if(poseUnavailable&&!working&&!this.busy){label="Set up character pose";note="Upload an OpenPose pass, complete pose setup or switch off the toggle.";}
@@ -1876,8 +1870,6 @@ export class ArtistStudio {
     this.$("preview-tabs").querySelector('[data-view="look"]').hidden=!p?.opening_input;
     this.$("preview-tabs").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.view===this.preview));
     let video=this.sourcePlayback(),opening=null,title=this.source?"Your source video":"Create a new look",description=this.source?"Video loaded. Choose what changes and add your starting look.":"Start with footage or a viewport render.";
-    if(footageRecipe){title=this.source?"Your camera guide":"Set up the viewport render";description="Add the original footage and a Blender Z depth pass or clay viewport video.";}
-    this.$("empty").querySelector("p").textContent=footageRecipe?"Add a camera guide and original footage.":"Add a video and a starting look in the controls.";
     if(still){opening=still.url||still.thumbnail_url;title="Viewport image";description="Use the image as the layout and describe the camera move.";}
     if(this.source?.preview_file && !video){opening=this.source.thumbnail_url || null;description=this.source.preview_status==="error"?"Playback preview could not be prepared. The original video is still available for generation.":"Preparing a playback preview. Your original video is ready to use.";}
     if(p?.review&&!directH3){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
@@ -1904,7 +1896,7 @@ export class ArtistStudio {
     if(this.trimSeeking && this.source){video=this.sourcePlayback();opening=video?null:this.source.thumbnail_url;title="Trim your source";description=video?"Drag the edges to choose the range. Click the strip to find a frame.":"Preparing a playback preview.";}
     if(this.navigationStep===0 && this.source){
       video=this.sourcePlayback();opening=video?null:(still?.url||this.source.thumbnail_url);
-      title=footageRecipe?"Your camera guide":still?"Viewport image":"Your source video";description=footageRecipe?"Check the framing and timing of your camera guide.":"Choose your source and references. Your generated takes stay saved.";
+      title=still?"Viewport image":"Your source video";description="Choose your source and references. Your generated takes stay saved.";
     }else if(!directH3 && (this.navigationStep===1 || this.navigationStep===2) && p?.opening_url){
       video=null;opening=p.opening_url;
       title=relight?"Review your lighting frame":workflow==="camera"?"Review your camera still":"Review your starting frame";
