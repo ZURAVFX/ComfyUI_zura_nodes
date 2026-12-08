@@ -90,10 +90,15 @@ assert.ok(studio.container.querySelector('.gs-settings').closest('.zc-video-sett
 assert.ok(ui.$('generate').classList.contains('zu-btn-primary'));
 assert.ok(ui.$('width').classList.contains('zu-input'));
 assert.ok(ui.$('prompt').classList.contains('zu-textarea'));
-assert.deepEqual([...ui.root.querySelectorAll('.zc-choices [data-space] strong')].map(label=>label.textContent),['Image','Video']);
+assert.deepEqual([...ui.root.querySelectorAll('.zc-choices [data-space] strong')].map(label=>label.textContent),['Image','Video','Audio']);
 assert.ok(!ui.root.querySelector('.zc-choices button').classList.contains('zu-btn'),'Home choices keep their full-width list-row layout instead of DaisyUI compact-button sizing');
 assert.equal(ui.root.querySelectorAll('.zc-card-art').length,0,'Home uses direct Image and Video choices without placeholder cards');
+ui.root.querySelector('.zc-nav [data-space=audio]').click();
+assert.equal(ui.mode,'audio');
+assert.equal(ui.audio.page.hidden,false);
+assert.equal(ui.audio.$('overlap').getAttribute('value'),'8');
 ui.show('video');studio.render();
+assert.equal(ui.audio.page.hidden,true);
 assert.ok(studio.container.querySelector('#zc-video-task').closest('.gs-top .zc-mode-host'),'Workflow choice stays in workspace navigation');
 assert.equal(studio.container.querySelector('.gs-workflow-choice').hidden,true,'The cramped legacy mode grid has no second visible copy');
 for(const id of ['zc-attach-source','zc-attach-refs','zc-video-model','gs-resolution','gs-duration','gs-audio-mode'])assert.ok(studio.container.querySelector('#'+id).closest('.gs-composer'),id+' belongs to the compact composer');

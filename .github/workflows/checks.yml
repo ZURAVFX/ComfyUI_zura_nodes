@@ -96,6 +96,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_studio_viewport_direct.py'
           python -m unittest discover -s tests -p 'test_h3_viewport_render.py'
           node tests/test_studio_create.mjs
+          node tests/test_studio_audio_stems.mjs
           python tests/test_switch_x.py
           python tests/test_switch_x_structure.py
           node tests/test_switch_x_colab.mjs

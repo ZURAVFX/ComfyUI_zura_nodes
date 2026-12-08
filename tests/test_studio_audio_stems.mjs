@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {buildStemGraph,parseStemOutput,DEFAULT_STEM_OVERLAP} from '../web/studio_audio_stems.js';
+const graph=buildStemGraph('zura_stem_inputs/source.wav');
+assert.equal(DEFAULT_STEM_OVERLAP,8);
+assert.equal(graph.split.inputs.overlap,8);
+assert.deepEqual(graph.save.inputs.instrumental,['split',1]);
+assert.throws(()=>buildStemGraph('source.wav',0));
+const files=['vocals.wav','instrumental.wav'].map(filename=>({filename,type:'output',subfolder:'ZURA STUDIO/audio/stems/test'}));
+assert.deepEqual(parseStemOutput({outputs:{save:{audio:files}}}),files);
+assert.equal(parseStemOutput({outputs:{save:{audio:files.slice(0,1)}}}), null);

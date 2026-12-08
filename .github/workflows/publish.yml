@@ -92,6 +92,7 @@ jobs:
           node tests/test_studio_exr_precision.mjs
       - name: Run regression checks
         run: |
+          node tests/test_studio_audio_stems.mjs
           python -m unittest discover -s tests -p 'test_model*.py'
           python -m unittest discover -s tests -p 'test_mode_model_setup.py'
           node tests/test_mode_model_setup.mjs
@@ -340,7 +341,7 @@ jobs:
           # Native interfaces and tiny synthetic CPU fixtures only. Each leaf
           # gets its own interpreter so its Comfy stubs cannot leak to others.
           patterns = ('test_audio_split_editor.py', 'test_h3_camera.py',
-                      'test_bounded_video_audio.py', 'test_wan_bounded_guard.py',
+                      'test_bounded_video_audio.py', 'test_audio_stems.py', 'test_wan_bounded_guard.py',
                       'test_wan_parts_graph.py', 'test_wan_preparation_parts.py',
                       'test_wan_preparation_windows.py', 'test_wan_preparation_merge.py',
                       'test_wan_streaming.py', 'test_wan_graph.py', 'test_wan_graph_integration.py',

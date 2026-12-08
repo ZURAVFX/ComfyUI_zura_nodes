@@ -497,3 +497,12 @@
 #genj-studio .zc-image-settings .zc-field-label:has(+.zc-shapes[hidden]){display:none}
 #genj-studio .zc-image-settings .zc-model-setup{padding:16px 0;border-top:1px solid var(--gs-line);overflow-wrap:anywhere}
 #genj-studio .zc-image-settings .zc-model-setup p{font-size:13px;line-height:1.5;margin:8px 0}
+
+/* ComfyUI-only Audio workspace. */
+.zstem-page:not([hidden]){display:block;flex:1;min-height:0;overflow:auto}
+.zstem-content{width:min(100%,760px);box-sizing:border-box;margin:0 auto;padding:clamp(20px,5vw,60px);line-height:1.5}
+.zstem-form,.zstem-results:not([hidden]){display:flex;flex-wrap:wrap;align-items:end;gap:16px;margin:20px 0}
+.zstem-form label,.zstem-results section{display:grid;gap:6px}
+.zstem-form input[type=number]{max-width:90px}
+.zstem-form input[type=file],.zstem-results audio{max-width:100%}
+.zstem-page [data-stem=progress]:not([hidden]){display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:16px 0}

@@ -7,6 +7,7 @@ import {deliveryVideoColour} from './studio_delivery_formats.js';
 const definitions=[['swap','Character replacement','Video'],['ripple','Ripple editing','Video'],['viewport','Viewport to final','Video'],['camera','Change camera angle','Video'],['relight','Relight','Video'],['paintout','Paintout / clean plate','Video'],['watermark','Watermark removal','Video'],['alpha','Extract alpha','Video'],['passes','Extract passes','Video'],['outpaint','Frame extension','Video'],['hdr','Convert to HDR','Video'],['paint_vfx','Paint VFX','Painted'],['director','Director','Authored'],['frames','First & last frame','Endpoint'],['references','Reference to video','Reference'],['image','Image','Image']];
 const mainModes=new Set(['swap','viewport']);
 export async function navigateStudioMode(creative,id){
+  if(id==='audio')return creative.studio.host?.kind==='comfy'&&!creative.studio.aeSession?creative.show('audio'):undefined;
   if(id==='plate')return creative.plate.select();
   if(id==='paintout'&&creative.plate)return creative.plate.select(creative.plate.action||'remove');
   if(id==='inpaint'||id==='objects')id='ripple';

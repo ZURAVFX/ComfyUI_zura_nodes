@@ -1,0 +1,144 @@
+import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
+
+const key='zura-stem-separation-v1';
+const roles=['vocals','instrumental'];
+export const DEFAULT_STEM_OVERLAP=8;
+export function buildStemGraph(audio,overlap=DEFAULT_STEM_OVERLAP){
+  if(typeof audio!=='string'||!audio||!Number.isInteger(overlap)||overlap<1||overlap>16)throw Error('Choose audio and an overlap from 1 to 16.');
+  return {
+    source:{class_type:'LoadAudio',inputs:{audio},_meta:{title:'Load source audio'}},
+    split:{class_type:'ZuraSplitAudioStems',inputs:{audio:['source',0],overlap},_meta:{title:'Separate vocals and instrumental'}},
+    save:{class_type:'ZuraSaveAudioStems',inputs:{vocals:['split',0],instrumental:['split',1]},_meta:{title:'Save both WAV stems'}},
+  };
+}
+export function parseStemOutput(entry){
+  const files=entry?.outputs?.save?.audio;
+  if(!Array.isArray(files)||files.length!==2)return null;
+  return files.every((file,i)=>file?.type==='output'&&file.filename===roles[i]+'.wav')?files:null;
+}
+
+export class StemWorkspace{
+  constructor(owner){
+    this.owner=owner;this.api=owner.api;this.storage=owner.storage;
+    try{const saved=JSON.parse(this.storage.getItem(key)||'{}');this.job=saved.job;this.pendingSubmission=saved.pendingSubmission;this.result=saved.result;}catch{}
+    if(this.job?.cancelPending)this.job.cancelRetryAvailable=true;
+    this.page=owner.root.ownerDocument.createElement('section');this.page.className='zstem-page';
+    this.page.innerHTML=`<div class="zstem-content"><h2>Separate stems</h2>
+      <p>Split a mix into vocals and instrumental. Gabox FV4 runs locally in ComfyUI.</p>
+      <p class="gs-note">This model separates two stems. It does not split drums and bass into additional tracks.</p>
+      <form class="zstem-form">
+        <label>Source audio<input data-stem="file" type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.aif,.aiff" required></label>
+        <label>Overlap<input data-stem="overlap" type="number" min="1" max="16" step="1" value="8" required></label>
+        <button class="gs-primary" data-stem="run" type="submit" disabled>Separate stems</button>
+      </form>
+      <p data-stem="setup" role="status">Checking model setup…</p>
+      <details><summary>Model setup</summary>
+        <p>Install the optional runtime from the Zura Nodes stem-separation guide. Check the model’s terms before downloading.</p>
+        <p><a target="_blank" rel="noopener noreferrer" href="https://huggingface.co/GaboxR67/MelBandRoformers/blob/d80e1b4/melbandroformers/vocals/voc_fv4.ckpt">Original Gabox FV4 checkpoint</a> · Put <code>voc_fv4.ckpt</code> in <code>ComfyUI/models/audio_separation</code>.</p>
+        <p>Install <code>bs-roformer==0.4.1</code> using ComfyUI’s Python, then restart ComfyUI.</p>
+        <button data-stem="check" type="button">Check setup</button>
+      </details>
+      <div data-stem="progress" hidden><strong data-stem="progress-title"></strong> <span data-stem="progress-detail"></span>
+        <progress data-stem="bar" aria-label="Audio separation progress"></progress>
+        <button data-stem="cancel" type="button">Cancel</button></div>
+      <p data-stem="message" role="status" aria-live="polite"></p>
+      <div data-stem="result" class="zstem-results" hidden>${roles.map(role=>`<section><h3>${role[0].toUpperCase()+role.slice(1)}</h3><audio controls preload="none" aria-label="Preview ${role}"></audio><a>Download WAV</a></section>`).join('')}</div>
+    </div>`;
+    owner.root.append(this.page);
+    this.page.querySelector('form').onsubmit=e=>{e.preventDefault();void this.generate();};
+    this.$('file').onchange=()=>this.render();
+    this.$('check').onclick=()=>void this.check();
+    this.$('cancel').onclick=()=>void this.cancel();
+  }
+  $(name){return this.page.querySelector('[data-stem="'+name+'"]');}
+  save(){try{this.storage.setItem(key,JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result}));return true;}catch{return false;}}
+  message(value){this.$('message').textContent=value;}
+  async fetch(path,body){
+    const response=await this.api.fetchApi(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok){const error=await response.json().catch(()=>({}));throw Object.assign(Error(error.error?.message||error.error||'ComfyUI could not complete this request.'),{status:response.status});}
+    return response.json();
+  }
+  open(){void this.check();if(this.job||this.pendingSubmission)this.startPolling();this.render();}
+  busy(){return Boolean(this.job||this.pendingSubmission||this.submitting);}
+  async check(){
+    try{const state=await this.fetch('/zura/audio/stems/readiness');
+      this.ready=Boolean(state.checkpoint&&state.dependencies);
+      this.$('setup').textContent=this.ready?'Gabox FV4 is ready.':!state.checkpoint?'Model not installed. Open Model setup to get the checkpoint.':'Optional Python runtime not installed. Open Model setup.';
+    }catch{this.ready=false;this.$('setup').textContent='Could not check setup. Confirm the Zura Nodes backend is running.';}
+    this.render();
+  }
+  async generate(){
+    if(this.busy()||!this.ready)return;
+    const file=this.$('file').files[0],overlap=Number(this.$('overlap').value);
+    if(!file||file.size>100*1024*1024||!Number.isInteger(overlap)||overlap<1||overlap>16){this.message('Choose an audio file up to 100 MB and overlap from 1 to 16.');return;}
+    this.submitting=true;this.message('');this.$('progress-title').textContent='Uploading audio to ComfyUI…';this.render();
+    try{
+      const form=new FormData();form.append('image',file);form.append('subfolder','zura_stem_inputs');form.append('type','input');
+      const response=await this.api.fetchApi('/upload/image',{method:'POST',body:form});
+      if(!response.ok)throw Error('ComfyUI could not accept the audio file.');
+      const asset=await response.json();
+      if(asset.type!=='input'||asset.subfolder!=='zura_stem_inputs'||typeof asset.name!=='string'||!asset.name||/[\\/]/.test(asset.name))throw Error('ComfyUI did not return the uploaded audio.');
+      const route=asset.subfolder+'/'+asset.name;
+      await submitOwnedGraph(this,buildStemGraph(route,overlap),{source:route,overlap},'none',{zura_audio:true},{prepareDelivery:false});
+    }catch(error){this.message(error.message||'Could not start separation.');}
+    finally{this.submitting=false;this.render();}
+  }
+  startPolling(){if(!this.timer){this.timer=setInterval(()=>void this.poll(),1400);void this.poll();}}
+  stopPolling(){clearInterval(this.timer);this.timer=null;}
+  async cancel(){
+    if(this.pendingSubmission&&!this.job){this.pendingSubmission.cancelRequested=true;this.save();return;}
+    await cancelOwnedJob(this);
+  }
+  async poll(){
+    if(this.polling)return;
+    if(this.pendingSubmission&&!this.job){
+      const pending=this.pendingSubmission;
+      await recoverOwnedSubmission(this,{onMissing:attempt=>{
+        if(Date.now()-attempt.started<20000)return;
+        this.pendingSubmission=null;this.stopPolling();this.save();
+        this.message('ComfyUI did not record the request. Try again.');this.render();
+      }});
+      if(pending.cancelRequested&&this.job)await cancelOwnedJob(this);
+      return;
+    }
+    const job=this.job;if(!job)return;
+    this.polling=true;
+    try{
+      const entry=(await this.fetch('/history/'+encodeURIComponent(job.id)))?.[job.id];
+      if(this.job!==job)return;
+      if(entry?.status?.completed||entry?.status?.status_str==='error'){
+        const files=entry.status.status_str==='success'&&!job.cancelPending?parseStemOutput(entry):null;
+        if(files)this.result=files;
+        this.job=null;this.stopPolling();this.save();
+        const error=entry.status.messages?.find(row=>row[0]==='execution_error')?.[1]?.exception_message;
+        this.message(files?'Saved both WAV stems to the ComfyUI output folder.':job.cancelPending?'Separation cancelled.':error||'The run finished without both stems.');
+        this.render();return;
+      }
+      const queue=await this.fetch('/queue');if(this.job!==job)return;
+      const running=queue.queue_running?.some(row=>row[1]===job.id),queued=queue.queue_pending?.some(row=>row[1]===job.id);
+      if(running||queued){delete job.missingSince;this.$('progress-title').textContent=job.cancelPending?'Cancelling…':running?'Separating audio…':'Queued';}
+      if(!running&&!queued){
+        job.missingSince??=Date.now();
+        if(Date.now()-job.missingSince>=6000){this.job=null;this.stopPolling();this.save();this.message(job.cancelPending?'Separation cancelled.':'The job left the queue. Check ComfyUI history.');this.render();}
+      }
+    }catch{this.message('Connection interrupted. Checking the existing run again.');}
+    finally{this.polling=false;}
+  }
+  render(){
+    const busy=this.busy();
+    this.$('run').disabled=busy||!this.ready||!this.$('file').files?.length;
+    this.$('file').disabled=this.$('overlap').disabled=busy;
+    this.$('progress').hidden=!busy;this.$('cancel').hidden=!this.job&&!this.pendingSubmission;
+    this.$('cancel').disabled=Boolean(this.job?.cancelPending&&!this.job?.cancelRetryAvailable);
+    this.$('result').hidden=!this.result;
+    if(this.result){
+      this.$('result').querySelectorAll('section').forEach((section,i)=>{
+        const file=this.result[i];
+        const url=this.api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder,type:'output'}));
+        const audio=section.querySelector('audio'),link=section.querySelector('a');
+        if(audio.getAttribute('src')!==url)audio.src=url;
+        link.href=url;link.download=file.filename;
+      });
+    }
+  }
+}

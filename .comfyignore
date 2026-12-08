@@ -20,6 +20,7 @@ tests/
 .github/
 RELEASING.md
 models/
+voc_fv4.ckpt
 model_cache/
 input/
 output/
