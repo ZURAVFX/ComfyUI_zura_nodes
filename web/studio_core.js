@@ -145,7 +145,7 @@ export class ArtistStudio {
           <div id="gs-viewport-guide-setting" hidden>
             <label for="gs-h3_viewport_guide" class="gs-label">Camera guidance</label>
             <select id="gs-h3_viewport_guide" aria-describedby="gs-viewport-guide-note">
-              <option value="depth">Blender Z depth / Mist (recommended)</option>
+              <option value="depth">Blender Z depth / Mist</option>
               <option value="clay">Clay viewport</option>
               <option value="reference">Flexible camera</option>
             </select>
@@ -1876,6 +1876,8 @@ export class ArtistStudio {
     this.$("preview-tabs").querySelector('[data-view="look"]').hidden=!p?.opening_input;
     this.$("preview-tabs").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.view===this.preview));
     let video=this.sourcePlayback(),opening=null,title=this.source?"Your source video":"Create a new look",description=this.source?"Video loaded. Choose what changes and add your starting look.":"Start with footage or a viewport render.";
+    if(footageRecipe){title=this.source?"Your camera guide":"Set up the viewport render";description="Add the original footage and a Blender Z depth pass or clay viewport video.";}
+    this.$("empty").querySelector("p").textContent=footageRecipe?"Add a camera guide and original footage.":"Add a video and a starting look in the controls.";
     if(still){opening=still.url||still.thumbnail_url;title="Viewport image";description="Use the image as the layout and describe the camera move.";}
     if(this.source?.preview_file && !video){opening=this.source.thumbnail_url || null;description=this.source.preview_status==="error"?"Playback preview could not be prepared. The original video is still available for generation.":"Preparing a playback preview. Your original video is ready to use.";}
     if(p?.review&&!directH3){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
@@ -1902,7 +1904,7 @@ export class ArtistStudio {
     if(this.trimSeeking && this.source){video=this.sourcePlayback();opening=video?null:this.source.thumbnail_url;title="Trim your source";description=video?"Drag the edges to choose the range. Click the strip to find a frame.":"Preparing a playback preview.";}
     if(this.navigationStep===0 && this.source){
       video=this.sourcePlayback();opening=video?null:(still?.url||this.source.thumbnail_url);
-      title=still?"Viewport image":"Your source video";description="Choose your source and references. Your generated takes stay saved.";
+      title=footageRecipe?"Your camera guide":still?"Viewport image":"Your source video";description=footageRecipe?"Check the framing and timing of your camera guide.":"Choose your source and references. Your generated takes stay saved.";
     }else if(!directH3 && (this.navigationStep===1 || this.navigationStep===2) && p?.opening_url){
       video=null;opening=p.opening_url;
       title=relight?"Review your lighting frame":workflow==="camera"?"Review your camera still":"Review your starting frame";

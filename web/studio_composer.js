@@ -371,7 +371,7 @@ export class VideoComposer {
     this.viewportGuide.hidden=!s.viewportGuideApplies();
     this.viewportGuide.querySelector('#zc-tool-viewport-guide').textContent="Guide · "+guideLabel;
     this.viewportGuide.querySelector('summary').title=footageRecipe?s.$('viewport-export-tip').title:"";
-    const sourceLabel=guide==="clay"||guide==="depth"?source?guideLabel:"Add "+guideLabel.toLowerCase()
+    const sourceLabel=guide==="clay"||guide==="depth"?source?guideLabel:"Add "+(footageRecipe?guideLabel:guideLabel.toLowerCase())
       :source?.asset_kind==='image'?'Viewport image':source?'Viewport video':'Add image or video';
     this.attachment('source',source,viewport?sourceLabel:source?'Source video':'Add video');
     const footage=s.viewportFootage;
