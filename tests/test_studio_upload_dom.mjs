@@ -486,13 +486,21 @@ const guideSelect=ui.$('h3_viewport_guide');
 assert.equal(ui.$('viewport-guide-setting').hidden,false);
 ui.selectWorkflow();
 ui.syncForm();ui.render();
-assert.equal(guideSelect.value,'clay','Starting a new viewport workflow prefers installed camera guidance');
-for(const [value,note] of [['depth',/grayscale depth video/],['clay',/shaded or clay viewport/],['reference',/can change the framing/]]){
+assert.equal(guideSelect.value,'depth','Starting a new viewport workflow recommends Blender depth');
+assert.equal(guideSelect.querySelector('option[value="reference"]').disabled,true);
+assert.match(ui.$('viewport-export-tip').title,/fixed World Mist range/);
+assert.match(ui.$('viewport-guide-note').textContent,/Blender Z depth usually follows the camera/);
+assert.equal(ui.$('primary').disabled,true,'Existing still references cannot replace original footage');
+ui.viewportFootage={id:'footage',duration:3};
+ui.render();
+assert.equal(ui.$('primary').disabled,false);
+assert.equal(ui.$('appearance-uploads').hidden,true);
+for(const value of ['clay','depth']){
   guideSelect.value=value;
   guideSelect.dispatchEvent(new window.Event('change',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(ui.projectBody().config.h3_viewport_guide,value);
-  assert.match(ui.$('viewport-guide-note').textContent,note);
+  assert.equal(ui.projectBody().references.length,0);
 }
 guideSelect.value='depth';ui.config=ui.readConfig();
 ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union:false}};ui.render();

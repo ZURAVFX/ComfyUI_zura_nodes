@@ -28,6 +28,14 @@ for(const phase of ['new','review','approved']){
 }
 const value=ui();value.config.h3_viewport_direct=false;value.selectWorkflow();
 assert.equal(value.directViewport(),true,'Entering viewport recommends the proven direct route');
+assert.equal(value.config.h3_viewport_recipe,'footage');
+assert.equal(value.config.length_mode,'original');
+assert.equal(value.hasLook(),false,'Still references cannot stand in for the required footage');
+value.viewportFootage={id:'footage'};
+assert.equal(value.hasLook(),true);
+assert.equal(value.projectBody().references.length,0);
+assert.equal(value.projectBody().starting_image,undefined);
+value.config.h3_viewport_recipe='legacy';
 value.config.workflow_mode='relight';assert.equal(value.directViewport(),false);
 value.config.workflow_mode='viewport';value.lookMode='ready';assert.equal(value.directViewport(),false,'An explicit finished frame retains its own path');
 value.lookMode='build';value.config.h3_viewport_direct=false;assert.equal(value.directViewport(),false,'Restored explicit build choices remain build choices');

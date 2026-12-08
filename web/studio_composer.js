@@ -366,9 +366,11 @@ export class VideoComposer {
     const viewport=s.config.workflow_mode==='viewport';
     const canUseFootage=s.modelStatus?.ltx_viewport_camera||s.modelStatus?.h3_viewport_footage;
     const guide=s.viewportGuideApplies()?s.config.h3_viewport_guide:"reference";
-    const guideLabel=({clay:"Clay render",depth:"Depth pass"})[guide]||"Reference video";
+    const footageRecipe=s.viewportFootageRecipe?.();
+    const guideLabel=(footageRecipe?{clay:"Clay viewport",depth:"Blender Z depth"}:{clay:"Clay render",depth:"Depth pass"})[guide]||"Reference video";
     this.viewportGuide.hidden=!s.viewportGuideApplies();
     this.viewportGuide.querySelector('#zc-tool-viewport-guide').textContent="Guide · "+guideLabel;
+    this.viewportGuide.querySelector('summary').title=footageRecipe?s.$('viewport-export-tip').title:"";
     const sourceLabel=guide==="clay"||guide==="depth"?source?guideLabel:"Add "+guideLabel.toLowerCase()
       :source?.asset_kind==='image'?'Viewport image':source?'Viewport video':'Add image or video';
     this.attachment('source',source,viewport?sourceLabel:source?'Source video':'Add video');
@@ -377,14 +379,14 @@ export class VideoComposer {
     const footageButton=this.root.querySelector('#zc-attach-footage');
     footageButton.parentElement.hidden=!viewport;
     footageButton.title=canUseFootage
-      ?footage?.name||'Optional appearance reference. The viewport guides camera and motion.'
+      ?footage?.name||(footageRecipe?'Required for appearance and performance.':'Optional appearance reference. The viewport guides camera and motion.')
       :'Restart ComfyUI to enable original footage references.';
     this.attachment('refs',s.references?.[0],s.references?.length?`${s.references.length} reference${s.references.length===1?'':'s'}`:'References');
     this.root.querySelector('#zc-remove-refs').setAttribute('aria-label',s.references?.length>1?'Remove all references':'Remove reference');this.root.querySelector('#zc-remove-refs').title=s.references?.length>1?'Remove all references':'Remove reference';
     this.attachment('frame',s.readyAsset,s.readyAsset?'Finished frame':'Use finished frame');
-    const hideReferences=s.pairedViewport()||s.lookMode==='ready';
+    const hideReferences=footageRecipe||s.pairedViewport()||s.lookMode==='ready';
     this.root.querySelector('#zc-attach-refs').parentElement.hidden=hideReferences;
-    this.root.querySelector('#zc-attach-frame').parentElement.hidden=s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
+    this.root.querySelector('#zc-attach-frame').parentElement.hidden=footageRecipe||s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
     for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working&&!button.classList.contains('has-media');
     this.addReference.hidden=hideReferences||!s.viewportH3()||!s.references.length;
     if(!this.addReference.hidden){

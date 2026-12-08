@@ -103,6 +103,33 @@ class H3ViewportRenderTests(unittest.TestCase):
         self.assertTrue(torch.equal(frames[66], frames[-1]))
         self.assertEqual(studio.clean_config({})["h3_viewport_guide"], "reference")
 
+    def test_footage_recipe_uses_only_original_footage_and_camera_guide(self):
+        for guide, strength in (("depth", 1.10), ("clay", 0.85)):
+            with self.subTest(guide=guide):
+                project = self.project()
+                project["config"] = studio.clean_config({
+                    **project["config"], "h3_viewport_recipe": "footage",
+                    "h3_viewport_guide": guide, "length_mode": "original", "start": 1,
+                })
+                project.update(look_mode="ready", starting_asset={"file": "old-pin.png"})
+                with self.assertRaisesRegex(ValueError, "Add original footage"):
+                    h3.build_h3_viewport_graph(project)
+                project["viewport_footage"] = {"file": "performance.mp4", "duration": 176 / 24}
+                with patch.object(studio, "check_asset"), \
+                        patch("av.open", return_value=self.media_container(176 / 24)):
+                    graph = h3.build_h3_graph(project, use_cache=False)
+                self.assertEqual(graph["h3_viewport_control"]["inputs"]["strength"], strength)
+                self.assertTrue(graph["h3_viewport_clip"]["inputs"]["use_original_length"])
+                self.assertAlmostEqual(graph["h3_original_clip"]["inputs"]["duration_seconds"], 176 / 24)
+                inputs = graph["h3_references"]["inputs"]
+                self.assertEqual({key for key in inputs if key.startswith("ref_") and "." in key},
+                                 {"ref_videos.ref_video_0"})
+                self.assertEqual(inputs["ref_videos.ref_video_0"], ["h3_original_frames", 0])
+                self.assertIn("changes in speed", inputs["prompt"])
+                self.assertNotIn("<Picture", inputs["prompt"])
+                self.assertFalse(any(node["class_type"] in ("LoadImage", "MiniMaxH3AddGuide")
+                                     for node in graph.values()))
+
     def test_step_defaults_and_validation(self):
         self.assertEqual(h3.sampling_steps({}, True), 8)
         self.assertEqual(h3.sampling_steps({}, False), 40)
