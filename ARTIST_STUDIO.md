@@ -96,20 +96,21 @@ Mask. **Start over** clears uploads, settings and stale frontend state and
 returns to Source. It cancels only the current Studio shot when necessary;
 saved shots and their output files stay in your local library.
 
-In **Viewport to final** with MiniMax H3, **Use references directly** queues the
-render with the viewport video and up to nine look references. **Build starting
-frame** lets you review a generated scene image first. **Use finished frame**
-accepts your own composed image. Saved shots keep their previous choice.
+For new MiniMax H3 **Viewport to final** shots, add the original footage
+and one camera guide. Choose **Blender Z depth / Mist (recommended)** or
+**Clay viewport** under **Camera guidance**. Blender Z depth usually follows
+the camera more closely. The guide controls framing, perspective, parallax
+and timing. The footage supplies scene appearance and performance. The shot
+uses the full guide duration by default and renders directly with H3 FunControl
+Union 2.0. Saved projects keep their existing settings.
 
-Under **Camera guidance**, choose **Follow viewport camera** to use a shaded
-or clay viewport export for framing, perspective and motion. Add original
-footage or look images for materials, lighting and character appearance. This
-option uses the H3 Union 2.0 patch and defaults on for new viewport workflows
-when the patch is installed. **Flexible camera** uses the video as a reference.
-If you already have a Blender depth pass, export it from the same camera with
-a fixed depth range across the shot and select **Use Blender depth pass**.
-Compare the result with the viewport at the start, through the move and at the
-end. Check rigid edges, lettering and occlusions before delivery.
+Hover over the guide menu or open **How to export from Blender** for the
+export instructions. In **View Layer Properties → Passes → Data**, enable Z
+and map the **Depth** compositor output from a fixed near/far range to
+white/black. Alternatively, enable **Mist**, set a fixed **Start** and **Depth**
+with **Linear** falloff in **World → Mist Pass**, and invert the output.
+Export the grayscale pass by itself, or export a solid-shaded clay video
+with overlays off. Keep the camera, crop, frame range and timing of the shot.
 
 In **Upscale video**, choose **MiniMax H3 · Regenerate IC** when its local
 components are installed. It refines SDR clips at 24 fps and preserves the

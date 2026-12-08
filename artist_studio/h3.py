@@ -483,6 +483,13 @@ def build_h3_viewport_graph(project):
     still = source.get("asset_kind") == "image"
     guide = c.get("h3_viewport_guide", "reference")
     use_union = not still and guide in ("clay", "depth")
+    footage_recipe = c.get("h3_viewport_recipe") == "footage"
+    original = project.get("viewport_footage")
+    if footage_recipe:
+        if not use_union:
+            raise ValueError("Add a Blender Z depth pass or a clay viewport video as the camera guide.")
+        if not original:
+            raise ValueError("Add original footage to supply the appearance and performance.")
     if not h3_viewport_direct(project):
         assert_approved(project)
     source_path = check_asset(source)
@@ -503,17 +510,19 @@ def build_h3_viewport_graph(project):
     selected_frames = max(1, math.ceil(selected_seconds * 24 - 1e-6))
     if not 1 <= selected_frames <= 3592:
         raise ValueError("H3 viewport takes support up to 3592 frames at 24 fps.")
-    original = project.get("viewport_footage")
     if original:
         check_asset(original)
-        original_seconds = min(max(selected_seconds, 5 / 24), float(original.get("duration") or 0), 15.0)
+        # The guide is rounded up to whole output frames. Use that same
+        # interval for the footage so container timebases cannot drop its tail.
+        appearance_seconds = selected_frames / 24 if footage_recipe else selected_seconds
+        original_seconds = min(max(appearance_seconds, 5 / 24), float(original.get("duration") or 0), 15.0)
         if original_seconds < 5 / 24:
             raise ValueError("Original footage needs at least five frames at 24 fps.")
-    references = list(project.get("viewport_references") or [])
+    references = [] if footage_recipe else list(project.get("viewport_references") or [])
     if still:
         references = [{**source, "viewport_role": "layout"}] + [
             ref for ref in references if ref["file"] != source["file"]]
-    finished_frame_index = _finished_frame_index(project, selected_frames)
+    finished_frame_index = None if footage_recipe else _finished_frame_index(project, selected_frames)
     finished_reference_index = None
     if finished_frame_index is not None:
         starting_asset = project["starting_asset"]
@@ -582,6 +591,17 @@ def build_h3_viewport_graph(project):
         "Preserve the visible design details and marks supplied by the references without inventing extra details. "
         + str(c.get("prompt", "")).strip()
     ).strip()
+    if footage_recipe:
+        guide_description = "Blender depth pass" if guide == "depth" else "clay viewport render"
+        prompt = (
+            "<Video 1> supplies the live-action appearance, performers, clothing, materials and lighting. "
+            "Reconstruct the same physical location continuously throughout one photorealistic shot. "
+            f"The separate {guide_description} sets the camera viewpoint, scale, perspective, parallax and timing. "
+            "Match the camera guide on every frame, including its changes in speed. Keep rigid objects, "
+            "surfaces, shadows and lettering consistent from the first frame through the final frame. "
+            "Use the original footage for appearance and performance throughout the shot. "
+            + str(c.get("prompt", "")).strip()
+        ).strip()
     if finished_frame_index is not None:
         prompt += (f" <Picture {finished_reference_index + 1}> is also the artist's finished frame for output "
                    f"frame {finished_frame_index + 1} of {selected_frames}. Match it at that exact point in time; "
@@ -656,7 +676,8 @@ def build_h3_viewport_graph(project):
         patch = node("h3_viewport_union", "ModelPatchLoader", name=H3_MODELS["h3_control"][1])
         model = node("h3_viewport_control", "MiniMaxH3FunControlNetApply", model=model,
                      model_patch=patch, vae=vae, control_video=["h3_viewport_data", 0],
-                     strength=0.85, start_percent=0.0, end_percent=1.0)
+                     strength=1.10 if footage_recipe and guide == "depth" else 0.85,
+                     start_percent=0.0, end_percent=1.0)
     positive = node("h3_references", "MiniMaxH3ReferenceToVideo", clip=clip, vae=vae,
                     audio_vae=audio_vae, prompt=prompt, width=width, height=height,
                     length=length, ref_image_size="match", **image_refs,

@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.3.92 - 8 December 2026
+
+- New H3 Viewport to final shots use original footage for appearance and Blender Z depth, Mist or clay video for camera control. They default to the full guide duration and render without still references or pinned frames.
+- Added Blender export instructions beside the camera guide picker. Saved viewport shots retain their prior settings.
+
 ## 1.3.91 - 7 December 2026
 
 - Add **Render on Colab** as a preview in standalone Zura SwitchX for Native Ref2VA and Mask-guided Ref2VA SDR shots. Local **Generate shot** remains available alongside it.
