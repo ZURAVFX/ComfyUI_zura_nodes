@@ -116,7 +116,7 @@ class H3ViewportRenderTests(unittest.TestCase):
                     h3.build_h3_viewport_graph(project)
                 project["viewport_footage"] = {"file": "performance.mp4", "duration": 176 / 24}
                 with patch.object(studio, "check_asset"), \
-                        patch("av.open", return_value=self.media_container(176 / 24)):
+                        patch("av.open", return_value=self.media_container(7.3330078125)):
                     graph = h3.build_h3_graph(project, use_cache=False)
                 self.assertEqual(graph["h3_viewport_control"]["inputs"]["strength"], strength)
                 self.assertTrue(graph["h3_viewport_clip"]["inputs"]["use_original_length"])

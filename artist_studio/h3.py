@@ -512,7 +512,10 @@ def build_h3_viewport_graph(project):
         raise ValueError("H3 viewport takes support up to 3592 frames at 24 fps.")
     if original:
         check_asset(original)
-        original_seconds = min(max(selected_seconds, 5 / 24), float(original.get("duration") or 0), 15.0)
+        # The guide is rounded up to whole output frames. Use that same
+        # interval for the footage so container timebases cannot drop its tail.
+        appearance_seconds = selected_frames / 24 if footage_recipe else selected_seconds
+        original_seconds = min(max(appearance_seconds, 5 / 24), float(original.get("duration") or 0), 15.0)
         if original_seconds < 5 / 24:
             raise ValueError("Original footage needs at least five frames at 24 fps.")
     references = [] if footage_recipe else list(project.get("viewport_references") or [])
