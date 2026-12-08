@@ -10,7 +10,7 @@ For first-frame object edits, choose **Video > Object replacement · Ripple**. S
 - **Extract alpha:** automatic LTX video matting with transparent ProRes 4444 and 16-bit matte exports. See the [alpha guide](docs/LTX_ALPHA.md).
 - **Paintout:** tracked masks, painted clean frames, targeted removal and full-scene clean plates.
 - **Image:** starting frames and image editing with source/reference controls.
-- **Audio:** local speech, voice cloning, voice design and dialogue edits.
+- **Audio:** local speech, voice cloning, voice design, dialogue edits and [local stem separation](docs/AUDIO_STEMS.md).
 
 Model weights are separate downloads. Available routes and tested limits vary by model; see the [approved workflows](docs/APPROVED_WORKFLOWS.md) and [validation history](ARTIST_STUDIO_VALIDATION.md).
 

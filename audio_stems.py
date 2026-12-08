@@ -1,0 +1,182 @@
+"""Native ComfyUI node for optional local Gabox FV4 vocal separation."""
+from functools import lru_cache
+from hashlib import file_digest
+from pathlib import Path
+import re
+from uuid import uuid4
+
+SAMPLE_RATE = 44100
+CHUNK = 352800
+DEFAULT_OVERLAP = 8
+MAX_SECONDS = 600
+CHECKPOINT = "voc_fv4.ckpt"
+DIGEST = "1a9657de5fd3ed87ad4fd1a9d2069743ecb33424836973ad0f3288e2a64e90bc"
+MODEL_SOURCE = "https://huggingface.co/GaboxR67/MelBandRoformers/blob/d80e1b4/melbandroformers/vocals/voc_fv4.ckpt"
+MODEL_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1,
+    time_transformer_depth=1, freq_transformer_depth=1, linear_transformer_depth=0, num_bands=60,
+    dim_head=64, heads=8, attn_dropout=0, ff_dropout=0, flash_attn=False,
+    dim_freqs_in=1025, sample_rate=SAMPLE_RATE, stft_n_fft=2048,
+    stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
+    mask_estimator_depth=2, multi_stft_resolution_loss_weight=1.0,
+    multi_stft_resolutions_window_sizes=(4096,2048,1024,512,256),
+    multi_stft_hop_size=147, multi_stft_normalized=False)
+
+
+def checkpoint_path():
+    import folder_paths
+    return Path(folder_paths.models_dir) / "audio_separation" / CHECKPOINT
+
+
+@lru_cache(maxsize=2)
+def _valid_checkpoint(path, size, modified):
+    with Path(path).open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest() == DIGEST
+
+
+def read_model(path):
+    import torch
+    try:
+        from bs_roformer import MelBandRoformer
+    except ImportError as exc:
+        raise RuntimeError("Install the optional Zura stem-separation dependencies in ComfyUI's Python.") from exc
+    if not path.is_file():
+        raise ValueError("Place the original voc_fv4.ckpt in ComfyUI/models/audio_separation.")
+    stat = path.stat()
+    if not _valid_checkpoint(str(path), stat.st_size, stat.st_mtime_ns):
+        raise ValueError("The FV4 model checksum does not match Gabox's original checkpoint.")
+    # Accept tensor state only. Never fall back to unrestricted pickle.
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    state = state.get("state_dict", state)
+    model = MelBandRoformer(**MODEL_CONFIG)
+    # The training implementation omits the empty linear-transformer slot;
+    # the pinned runtime reserves it. Shift only these fixed block positions.
+    def slot(match):
+        return f"{match[1]}{int(match[2]) + 1}."
+    state = {re.sub(r"^(layers\.[0-5]\.)([01])\.", slot, key): value for key, value in state.items()}
+    model.load_state_dict(state, strict=True)
+    return model.eval()
+
+
+def overlap_extract(stereo, predict, overlap=DEFAULT_OVERLAP, chunk=CHUNK, progress=None):
+    import torch
+    if (type(overlap) is not int or not 1 <= overlap <= 16 or chunk < 2 or
+            stereo.ndim != 2 or stereo.shape[0] != 2 or not stereo.shape[-1]):
+        raise ValueError("Expected a stereo waveform and overlap from 1 to 16.")
+    samples = stereo.shape[-1]
+    hop = max(1, chunk // overlap)
+    positions = range(0, max(1, samples - chunk + hop), hop)
+    accum = torch.zeros_like(stereo)
+    weights = torch.zeros(samples, dtype=stereo.dtype, device=stereo.device)
+    taper = torch.hann_window(chunk, periodic=False, dtype=stereo.dtype, device=stereo.device).clamp_min(1e-3) if overlap > 1 else torch.ones(chunk, dtype=stereo.dtype, device=stereo.device)
+    for index, start in enumerate(positions):
+        take = min(chunk, samples - start)
+        block = torch.nn.functional.pad(stereo[:, start:start+take], (0, chunk-take))
+        estimate = predict(block)
+        if estimate.shape != block.shape:
+            raise RuntimeError("FV4 returned an unexpected stem shape.")
+        window = taper[:take]
+        accum[:, start:start+take].add_(estimate[:, :take] * window)
+        weights[start:start+take].add_(window)
+        if progress:
+            progress(index + 1, len(positions))
+    return accum / weights
+
+
+def separate(audio, model, device, overlap=DEFAULT_OVERLAP, interrupt=None, progress=None):
+    import torch
+    from torchaudio.functional import resample
+    x = audio["waveform"]
+    rate = int(audio["sample_rate"])
+    if x.ndim != 3 or x.shape[0] != 1 or x.shape[1] not in (1, 2) or rate < 8000 or rate > 192000:
+        raise ValueError("Choose a single mono or stereo track (8–192 kHz).")
+    if not 0 < x.shape[-1] <= rate * MAX_SECONDS:
+        raise ValueError("Choose a track between 1 sample and 10 minutes.")
+    mix = x[0].detach().to(device="cpu", dtype=torch.float32)
+    if not torch.isfinite(mix).all():
+        raise ValueError("The source contains invalid audio samples.")
+    converted = resample(mix, rate, SAMPLE_RATE) if rate != SAMPLE_RATE else mix
+    stereo = converted.expand(2, -1) if mix.shape[0] == 1 else converted
+    model = model.to(device)
+
+    def predict(block):
+        if interrupt:
+            interrupt()
+        result = model(block.unsqueeze(0).to(device))
+        return result.reshape(2, block.shape[-1]).float().cpu()
+
+    with torch.inference_mode():
+        vocals = overlap_extract(stereo, predict, overlap, progress=progress)
+        if mix.shape[0] == 1:
+            vocals = vocals.mean(dim=0, keepdim=True)
+        if rate != SAMPLE_RATE:
+            vocals = resample(vocals, SAMPLE_RATE, rate)
+        n = mix.shape[-1]
+        vocals = torch.nn.functional.pad(vocals[..., :n], (0, max(0, n-vocals.shape[-1])))
+        if not torch.isfinite(vocals).all():
+            raise RuntimeError("FV4 produced invalid samples instead of a usable stem.")
+        return tuple({"waveform": track.unsqueeze(0), "sample_rate": rate} for track in (vocals, mix - vocals))
+
+
+class ZuraSplitAudioStems:
+    CATEGORY = "Zura/Audio"
+    RETURN_TYPES = ("AUDIO", "AUDIO")
+    RETURN_NAMES = ("vocals", "instrumental")
+    FUNCTION = "split"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"audio": ("AUDIO",), "overlap": ("INT", {"default": DEFAULT_OVERLAP, "min": 1, "max": 16})}}
+
+    @classmethod
+    def IS_CHANGED(cls, audio, overlap):
+        path = checkpoint_path()
+        return path.stat().st_mtime_ns if path.is_file() else -1
+
+    def split(self, audio, overlap):
+        import comfy.model_management as models
+        from comfy.utils import ProgressBar
+        model = read_model(checkpoint_path())
+        bar = ProgressBar(1)
+        return separate(audio, model, models.get_torch_device(), overlap,
+                        models.throw_exception_if_processing_interrupted,
+                        lambda done, total: bar.update_absolute(done, total))
+
+
+class ZuraSaveAudioStems:
+    CATEGORY = "Zura/Audio"
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+    FUNCTION = "save"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"vocals": ("AUDIO",), "instrumental": ("AUDIO",)}}
+
+    def save(self, vocals, instrumental):
+        import folder_paths
+        import soundfile
+        subfolder = f"ZURA STUDIO/audio/stems/{uuid4().hex}"
+        folder = Path(folder_paths.get_output_directory()) / subfolder
+        folder.mkdir(parents=True, exist_ok=False)
+        tracks = []
+        for name, audio in (("vocals", vocals), ("instrumental", instrumental)):
+            filename = f"{name}.wav"
+            soundfile.write(folder / filename, audio["waveform"][0].detach().cpu().T.numpy(),
+                            audio["sample_rate"], subtype="FLOAT")
+            tracks.append(dict(filename=filename, subfolder=subfolder, type="output"))
+        return {"ui": {"audio": tracks}}
+
+
+NODE_CLASS_MAPPINGS = {"ZuraSplitAudioStems": ZuraSplitAudioStems, "ZuraSaveAudioStems": ZuraSaveAudioStems}
+NODE_DISPLAY_NAME_MAPPINGS = {"ZuraSplitAudioStems": "Zura · Separate Stems (Gabox FV4)", "ZuraSaveAudioStems": "Zura · Save Stem WAVs"}
+
+
+def register_routes(server):
+    from aiohttp import web
+    from importlib.util import find_spec
+
+    @server.routes.get("/zura/audio/stems/readiness")
+    async def readiness(request):
+        return web.json_response({"checkpoint": checkpoint_path().is_file(),
+                                  "dependencies": all(find_spec(p) is not None for p in ("bs_roformer", "beartype", "einops", "librosa", "rotary_embedding_torch", "soundfile", "torchaudio")),
+                                  "source": MODEL_SOURCE})

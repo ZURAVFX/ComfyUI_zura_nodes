@@ -186,6 +186,13 @@ if getattr(PromptServer, "instance", None) is not None:
     register_dialogue_routes(PromptServer.instance)
     register_audio_dialogue_routes(PromptServer.instance)
 
+from .audio_stems import NODE_CLASS_MAPPINGS as STEM_NODES, NODE_DISPLAY_NAME_MAPPINGS as STEM_NAMES
+from .audio_stems import register_routes as register_stem_routes
+NODE_CLASS_MAPPINGS.update(STEM_NODES)
+NODE_DISPLAY_NAME_MAPPINGS.update(STEM_NAMES)
+if getattr(PromptServer, "instance", None) is not None:
+    register_stem_routes(PromptServer.instance)
+
 # Paintout nodes retain their standalone IDs so saved workflows remain compatible.
 from .paintout import NODE_CLASS_MAPPINGS as PAINTOUT_NODES, NODE_DISPLAY_NAME_MAPPINGS as PAINTOUT_NAMES
 NODE_CLASS_MAPPINGS.update(PAINTOUT_NODES)
