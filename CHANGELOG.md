@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.3.94 - 8 December 2026
+
+- Restore flexible appearance inputs in H3 Viewport to final. Use images, original footage, or both, with an optional Blender depth toggle for the viewport guide. Existing saved shots keep their media and settings.
+
 ## 1.3.93 - 8 December 2026
 
 - Add **Audio → Separate stems** to Zura Studio. The local Gabox FV4 workflow uses overlap 8 by default and outputs separate vocal and instrumental WAVs.

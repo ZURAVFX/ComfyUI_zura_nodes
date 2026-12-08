@@ -35,7 +35,7 @@ Use **Use existing models or change folder** to reuse another model collection o
 3. Review the image. Choose **Edit image** and **Regenerate image** to revise it, or **Use image & continue** to approve it. Approval opens the next stage without starting a video render.
 4. Add optional video direction under **Direct your video**. Choose video resolution, sampling and audio, then select **Generate video**. Use **Cancel run** to stop.
 
-A finished frame skips image generation. H3 **Head & face** uses the portrait directly; new H3 viewport shots use original footage and a separate depth or clay guide. These routes show their own controls.
+A finished frame skips image generation. H3 **Head & face** uses the portrait directly; H3 viewport shots can use image references, original footage, or both. These routes show their own controls.
 
 Wan Animate 2 is the separate **Character + background** engine choice. It regenerates the complete frame, without a spatial mask. See [its setup and limitations](docs/WAN_ANIMATE2.md); this local integration is not an artist-approved quality result yet.
 
@@ -80,7 +80,7 @@ These adapter repositories can require access approval. Sign in to Hugging Face,
 
 Accept the H3 community licence and any terms shown before downloading. The H3 turbo LoRA has separate community licensing.
 
-**Motion transfer, Object swap and Relight** also require [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for `DepthAnythingV2Preprocessor`. Its first use can download `depth_anything_v2_vitl.pth` into that pack's checkpoint cache; allow internet access and time for this download. H3 **Viewport to final** uses ComfyUI-KJNodes for its frame-range node. New H3 viewport shots use **Blender Z depth / Mist (recommended)** or **Clay viewport**. Both need the H3 FunControl Union 2.0 model in `models/model_patches/`. Saved **Flexible camera** shots use the base H3 viewport models. Studio's model checklist shows the files for the selected guide.
+**Motion transfer, Object swap and Relight** also require [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for `DepthAnythingV2Preprocessor`. Its first use can download `depth_anything_v2_vitl.pth` into that pack's checkpoint cache; allow internet access and time for this download. H3 **Viewport to final** uses ComfyUI-KJNodes for its frame-range node. **Follow viewport camera** for clay guides and the optional **Use Blender depth pass** toggle both need the H3 FunControl Union 2.0 model in `models/model_patches/`. **Flexible camera** uses the base H3 viewport models. Studio's model checklist shows the files for the selected guide.
 
 **Wan 2.2 Animate** files:
 

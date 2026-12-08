@@ -58,7 +58,6 @@ DEFAULTS = {"engine": "local", "background": "keep", "scope": "person", "prompt"
             "viewport_keyframes": [], "viewport_character_pose": False, "viewport_pose_video": "",
             "finished_frame_position": "first", "finished_frame_number": 1, "h3_viewport_direct": False, "h3_head_swap": False,
             "viewport_footage_id": "", "viewport_audio": "auto", "h3_viewport_guide": "reference",
-            "h3_viewport_recipe": "legacy",
             "camera_preset": "Left three-quarter", "camera_prompt": "", "camera_width": 768, "camera_height": 448,
             "subject_mode": "auto", "preserve_people": False, "preserve_identity": False,
             "relight_engine": "wan21",
@@ -219,13 +218,6 @@ def clean_config(value):
     if not c["viewport_render"] or c["engine"] != "h3":
         c["viewport_audio"] = "auto"
         c["h3_viewport_guide"] = "reference"
-        c["h3_viewport_recipe"] = "legacy"
-    if c["h3_viewport_recipe"] not in ("legacy", "footage"):
-        raise ValueError("Choose a valid H3 viewport recipe.")
-    if c["h3_viewport_recipe"] == "footage":
-        if c["h3_viewport_guide"] not in ("depth", "clay"):
-            raise ValueError("Choose a Blender Z depth pass or a clay viewport video.")
-        c["h3_viewport_direct"] = True
     if c["h3_viewport_guide"] not in ("reference", "clay", "depth"):
         raise ValueError("Choose Reference video, Clay render or Depth pass for the viewport guide.")
     if c["viewport_audio"] not in ("auto", "viewport", "footage", "reference", "generate"):
@@ -349,8 +341,7 @@ def h3_viewport_direct(project):
     """Use source motion and appearance images without creating a review or an opening."""
     c = project.get("config") or {}
     return h3_viewport_still(project) or (c.get("workflow_mode") == "viewport" and c.get("engine") == "h3"
-            and (c.get("h3_viewport_recipe") == "footage"
-                 or bool(c.get("h3_viewport_direct")) and project.get("look_mode") != "ready"))
+            and bool(c.get("h3_viewport_direct")) and project.get("look_mode") != "ready")
 
 
 def _viewport_project(project):
@@ -364,9 +355,6 @@ def _viewport_project(project):
         config["background"] = "restyle"
     result["config"] = config
     result["viewport_render"] = viewport
-    if viewport and config.get("engine") == "h3" and config.get("h3_viewport_recipe") == "footage":
-        result["viewport_references"] = []
-        return result
     references = list(project.get("references", []))
     # Generated looks become a native first-frame guide only in this graph
     # snapshot. Preserve the artist's saved Build from references choice.
