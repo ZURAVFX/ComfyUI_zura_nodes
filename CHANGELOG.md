@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.3.93 - 8 December 2026
+
+- Add **Audio → Separate stems** to Zura Studio. The local Gabox FV4 workflow uses overlap 8 by default and outputs separate vocal and instrumental WAVs.
+- The optional checkpoint is user-supplied, integrity-checked and loaded with PyTorch’s weights-only loader. No model weights or source audio are bundled.
+
 ## 1.3.92 - 8 December 2026
 
 - New H3 Viewport to final shots use original footage for appearance and Blender Z depth, Mist or clay video for camera control. They default to the full guide duration and render without still references or pinned frames.

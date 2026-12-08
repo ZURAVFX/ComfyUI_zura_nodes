@@ -54,7 +54,7 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-**1.3.84** uses tiled Wan 2.1 Relight decoding when the full-raster decode would exceed its GPU memory budget. See the [release notes](CHANGELOG.md) for details.
+**1.3.93** adds [local two-stem separation](docs/AUDIO_STEMS.md) under Audio in Zura Studio. The optional Gabox FV4 model is supplied separately by the user. See the [release notes](CHANGELOG.md) for details.
 
 Zura Studio remains free to open and use normally, without a ComfyLink licence. The separate native ComfyLink After Effects plug-in is optional and is not bundled here. Existing [Relight](docs/RELIGHT_MODELS.md), [Director](docs/DIRECTOR_STUDIO.md), [Paintout](PAINTOUT.md), [alpha extraction](docs/LTX_ALPHA.md), [Ripple editing](docs/RIPPLE_STUDIO.md) and [painted image edits](docs/IMAGE_EDIT_AREA.md) remain available.
 
