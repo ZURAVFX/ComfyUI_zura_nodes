@@ -153,3 +153,56 @@ for(const engine of ['ltx','h3']){
  assert.equal(graph.decode_audio,undefined);
 }
 console.log('Director uses endpoint audio conditioning and preserves the original timeline soundtrack.');
+
+for(const engine of ['ltx','h3']){
+  const config={engine,prompt:'Camera move',width:512,height:288,frames:50,fps:30,startFrame:12,clips:[
+    {kind:'image',startFrame:12,endFrame:15,asset:{file:'start.png'},useOriginal:true},
+    {kind:'image',startFrame:19,endFrame:20,asset:{file:'guide.png'}},
+    {kind:'video',startFrame:41,endFrame:60,trimStart:34,videoDurationFrames:220,asset:{file:'trim.mov'},useOriginal:true},
+    {kind:'audio',startFrame:21,endFrame:55,trimStart:4,asset:{file:'music.wav'}}
+  ]};
+  const g=buildDirectorGraph(config);
+  assert.equal(g.director.inputs.frame_rate,24);
+  assert.equal(g.video.inputs.fps,30);
+  assert.equal(g.timeline_rate.inputs.indexes.split(',').length,50);
+  assert.deepEqual(g.video.inputs.audio,['timeline_audio',0]);
+  assert.equal(g.timeline_audio.inputs.duration,50/30);
+  assert.equal(g.original_0_hold.inputs.amount,3,'A held image fills its exact range');
+  assert.equal(g.original_1_read.inputs.frame_load_cap,19);
+  assert.equal(g.original_1_read.inputs.start_time,34/30,'Only the trimmed original is inserted');
+  assert.equal(g.original_2_read,undefined,'The unchecked image stays generated');
+  assert.equal(Object.values(g).some(n=>n.class_type==='CrossFadeImages'),false);
+  assert.equal(g.generated_3.inputs.length,26);
+  assert.equal(g.generated_48.inputs.batch_index,48);
+  assert.equal(g.plate_2_read.inputs.start_time,34/30);
+  const guideType=engine==='ltx'?'LTXVAddGuide':'MiniMaxH3AddGuide';
+  assert.equal(g[Object.keys(g).find(key=>key.startsWith('plate_2_guide_'))].class_type,guideType);
+  assert.equal(g.plate_2_frames_23_1?.inputs.indexes||g.plate_2_frames_23_5.inputs.indexes.split(',')[0],'0','First plate sample follows the trim and correct timeline position');
+  if(engine==='ltx'){
+    assert.equal(g.plate_2_frames_37_1.inputs.indexes,'18');
+    assert.deepEqual(g.guider.inputs.positive,g.crop_guides.inputs.positive);
+    assert.deepEqual(g.av_latent.inputs.video_latent,['plate_2_guide_37_1',2]);
+  }else{
+    assert.deepEqual(g.director.inputs.model,[g.attention?'attention':'model',0]);
+    assert.equal(g.director.inputs.use_custom_motion,false);
+    assert.equal(g.plate_2_frames_33_5.inputs.indexes.split(',').at(-1),'18');
+  }
+  const audio=JSON.parse(g.director.inputs.timeline_data).audioSegments[0];
+  assert.ok(Math.abs((audio.start-g.director.inputs.start_frame)/24-9/30)<1e-9);
+  assert.ok(Math.abs(audio.trimStart/24-4/30)<1e-9);
+  assert.doesNotThrow(()=>validateDirectorGraph(g));
+}
+const padded=buildDirectorGraph({engine:'ltx',prompt:'Trim padding',width:512,height:288,frames:90,fps:24,clips:[]});
+assert.equal(padded.director.inputs.duration_frames,97);
+assert.equal(padded.timeline_length.inputs.length,90,'The native frame grid never adds a tail to the export');
+
+const referenceShot={engine:'h3',width:512,height:288,frames:90,fps:24,prompt:'A continuous drone descent',clips:[
+  {kind:'image',startFrame:0,endFrame:1,asset:{file:'original.png'}},
+  {kind:'video',startFrame:75,endFrame:90,trimStart:27,videoDurationFrames:176,asset:{file:'plate.mp4'}}
+]};
+const referenceGraph=buildDirectorGraph(referenceShot);
+assert.match(referenceGraph.model.inputs.unet_name,/ref2va/i);
+assert.equal(JSON.parse(referenceGraph.director.inputs.timeline_data).reference_mode,'ON');
+assert.equal(referenceGraph.director.inputs.use_custom_motion,true);
+assert.equal(referenceGraph.plate_1_read,undefined,'Original motion-reference mode needs no additional keyframes');
+assert.deepEqual(referenceGraph.video.inputs.images,['decode',0]);

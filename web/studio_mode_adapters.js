@@ -153,7 +153,7 @@ function sourceReferences(existing,frames){
 function sourceDirectorClips(clips,frame){
   const key=fileIdentity(frame),legacy=clip=>clip.kind==='image'&&clip.startFrame===0&&clip.endFrame===1&&fileIdentity(clip.asset)===key;
   const previous=clips.find(aeSourceOwned)||clips.find(legacy);
-  if(!previous&&clips.some(clip=>clip.kind==='image'&&clip.startFrame<1&&clip.endFrame>0))throw Error('Director already has an image at frame 0. Move that image before loading the AE source; your timeline is unchanged');
+  if(!previous&&clips.some(clip=>clip.kind!=='audio'&&clip.startFrame<1&&clip.endFrame>0))throw Error('Frame 0 on the Director shot track is occupied. Move the clip before loading the AE source.');
   const source=previous?{...previous,asset:{...frame}}:{id:globalThis.crypto.randomUUID(),kind:'image',startFrame:0,endFrame:1,asset:{...frame},text:'',strength:1};
   source.aeSourceInput={schemaVersion:1,role:'first'};
   return [source,...clips.filter(clip=>clip!==previous&&!aeSourceOwned(clip)&&!legacy(clip))];

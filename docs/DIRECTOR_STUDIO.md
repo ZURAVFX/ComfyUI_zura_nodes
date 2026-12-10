@@ -2,11 +2,15 @@
 
 Choose **Video > Director**. Add image anchors, direction cues and audio to one timeline, then choose LTX 2.5 or MiniMax H3 in the composer. Switching engines retains the timeline. Clips outside the new duration remain saved and must be moved inside the render range before generating.
 
-Drag a clip to move it. Drag either visible edge to change its length, including image clips. Edits snap to whole frames, nearby cue edges and the playhead; hold Alt to bypass nearby-edge snapping. Images stop at neighbouring images rather than overlapping. Press Escape during a drag to cancel it. Exact start and end fields remain in the selected clip inspector.
+Drag a clip to move it. Drag either visible edge to change its length, including image clips. Edits snap to whole frames, nearby cue edges and the playhead; hold Alt to bypass nearby-edge snapping. Images, videos and direction cues share the shot track. New cues use the first available space at or after the playhead. Moving or trimming a cue stops at its neighbour. Sound sits on a separate track and can play across cuts. When opening an older draft, Studio moves overlapping shot cues later in sequence, preserving their lengths and sound timing. Press Escape during a drag to cancel it. Exact start and end fields remain in the selected clip inspector.
 
 Click the timeline to set the playhead. Double-click to add an image there. Select a thumbnail or cue to change its frame range, prompt or guide strength, or remove it. Frame ranges use an inclusive start and exclusive end: 24–25 occupies frame 24 only.
 
-The main prompt describes the whole shot. Direction cues apply to their section of the timeline. Audio uploads use their actual duration, limited by the shot length. Moving sound preserves the source offset; trimming its left edge trims the source audio too. When sound is present, Studio uses the same audio conditioning as first/last-frame mode: H3's native audio guide, or LTX's encoded audio with a zero noise mask. The original timeline mix is saved with the video, including silent gaps, instead of regenerated audio. Visual performance remains model-guided and may still need artist review. Both engines run at their native 24 fps and round duration upwards to a supported frame count. Resolution offers source-image proportions, megapixels and custom dimensions.
+**Play timeline** previews images, trimmed video and sound from the playhead. Direction cues show their text in the viewport. Set **FPS** in the timeline header to change the editing, playback and export rate. Changing FPS keeps placements and trims at the nearest frames on the new clock.
+
+Select an image or video and tick **Use original frames** to use that media throughout its frame range in the export. Leave it unticked to generate a close match. Each clip remembers its own setting. Studio uses the trimmed plate to guide the camera framing and subject positions during sampling. LTX uses timed keyframes and motion guides on its temporal grid. H3 uses the original Ref2VA motion-reference model for generated video matches with up to three references of at least five native frames each. It uses FL2VA timed guides for a video marked Use original frames or a timeline outside the reference model’s limits. A checked clip starts and ends with a straight cut at the chosen frames.
+
+The main prompt describes the whole shot. Direction cues apply to their section of the timeline. Audio uploads use their actual duration, limited by the shot length. Moving sound preserves the source offset; trimming its left edge trims the source audio too. When sound is present, Studio uses the same audio conditioning as first/last-frame mode: H3's native audio guide, or LTX's encoded audio with a zero noise mask. The original timeline mix is saved with the video, including silent gaps, instead of regenerated audio. Visual performance remains model-guided and may still need artist review. Both engines sample at 24 fps. Studio trims model padding and retimes the result to the selected timeline length and FPS. Resolution offers source-image proportions, megapixels and custom dimensions.
 
 ## Native dependencies
 
@@ -17,7 +21,7 @@ Studio builds native graphs using these upstream extensions rather than reproduc
 
 Missing model weights use Studio's shared installer and selected download folder. Missing extensions are listed with setup links; restart ComfyUI after installing or updating one. Graph view exports the editable native sampling graph.
 
-The initial LTX path uses the distilled eight-step schedule. H3 uses FL2VA and its matching eight-step Turbo LoRA. Timeline conditioning stays in the native Director nodes. The integration's structural and UI checks do not establish generation quality; representative LTX and H3 shots still need artist review.
+The initial LTX path uses the distilled eight-step schedule. H3 uses the matching eight-step Turbo LoRA for the selected base model. Timeline conditioning stays in the native Director nodes. The integration's structural and UI checks do not establish generation quality; representative LTX and H3 shots still need artist review.
 
 ## Functional validation, 8 November 2026
 

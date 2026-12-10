@@ -24,7 +24,7 @@ for(const Class of [FrameVideoWorkspace,ReferenceVideoWorkspace]){
  const item={file:master};PaintVFXWorkspace.prototype.showResult.call(f,item);assert.equal(f.result,item);assert.match(f.$('result').src,/clip_preview\.mp4/);assert.match(f.$('download').href,/clip\.mov/);
 }
 {
- const f=dom();for(const key of ['stage','preview','result','result-meta','result-name','download'])f.fields.set(key,document.createElement(key==='result'?'video':key==='download'?'a':'div'));
+ const f=dom();for(const key of ['stage','preview','source-video','result','result-meta','result-name','download'])f.fields.set(key,document.createElement(key==='result'?'video':key==='download'?'a':'div'));
  Object.assign(f,{api,resultView:true,selectedResult:{file:master},draft:{clips:[]},clip:()=>null,view:DirectorWorkspace.prototype.view,resultFile:DirectorWorkspace.prototype.resultFile});DirectorWorkspace.prototype.renderStage.call(f);
  assert.match(f.$('result').src,/clip_preview\.mp4/);assert.match(f.$('download').href,/clip\.mov/);assert.equal(f.selectedResult.file,master);
 }

@@ -12,7 +12,7 @@ Object.defineProperty(window.HTMLInputElement.prototype,'checked',{configurable:
 for(const method of ['pause','play','load'])window.HTMLElement.prototype[method]=()=>{};
 let storage={};const localStorage={getItem:key=>storage[key]||null,setItem:(key,value)=>storage[key]=value};
 Object.assign(globalThis,{window,document,localStorage,createImageBitmap:async()=>({width:1001,height:563,close(){}})});
-const info=Object.fromEntries(['TrimAudioDuration','MiniMaxH3AddGuide','LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'].map(type=>[type,{input:{required:{}}}]));
+const info=Object.fromEntries(['ImageFromBatch','TrimAudioDuration','MiniMaxH3AddGuide','LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'].map(type=>[type,{input:{required:{}}}]));
 for(const engine of DIRECTOR_ENGINES)for(const node of Object.values(buildDirectorGraph({engine:engine.id,prompt:'Test',width:960,height:544,frames:engine.defaultFrames,steps:8,seed:0,clips:[]})))info[node.class_type]={input:{required:{}}};
 info.UNETLoader.input.required.unet_name=[[FRAME_VIDEO_MODELS.model,LTX_FRAME_VIDEO_MODELS.model]];
 info.CLIPLoader.input.required.clip_name=[[FRAME_VIDEO_MODELS.text,LTX_FRAME_VIDEO_MODELS.text]];
@@ -24,6 +24,7 @@ const api={clientId:'director-test',apiURL:path=>path,addEventListener(type,hand
 function emit(type,detail){for(const handler of listeners.get(type)||[])handler({detail});}
 const owner={api,app:{},studio:{close(){}},root:document.body,async fetch(path,body){calls.push({path,body});if(path==='/object_info')return info;if(path.includes('model-downloads'))return{models:[]};if(path==='/prompt'){queue.queue_pending=[[0,'director-own']];return{prompt_id:'director-own'};}if(path.startsWith('/history'))return history;if(path==='/queue'&&body?.delete){queue={queue_running:[],queue_pending:[]};return{};}if(path==='/queue')return queue;return{};}};
 const ui=new DirectorWorkspace(owner);await ui.loadModels();
+assert.deepEqual([...ui.page.querySelectorAll('[data-track]')].map(el=>el.dataset.track),['shot','audio']);
 assert.equal(ui.draft.frames,49);assert.equal(ui.defaults({engine:'h3'}).frames,73);
 assert.equal(ui.defaults({seed:0}).seed,0);
 assert.equal(ui.defaults({sizePreset:'custom'}).sizePreset,'custom');
@@ -53,21 +54,60 @@ function dragClip(clip,edge,from,to,cancel=false){
 }
 assert.equal(ui.$('clip-end').disabled,false);
 dragClip(image,'end',13,20);assert.equal(image.endFrame,20,'Images have editable durations');
-dragClip(image,'move',15,20);assert.deepEqual([image.startFrame,image.endFrame],[17,25]);
-dragClip(image,'start',17,19);assert.deepEqual([image.startFrame,image.endFrame],[19,25]);
-dragClip(image,'move',20,30,true);assert.deepEqual([image.startFrame,image.endFrame],[19,25],'Cancelled drag restores original interval');
-const blocker={...image,id:'blocking-image',startFrame:30,endFrame:35};ui.draft.clips.push(blocker);ui.render();
-dragClip(image,'end',25,40);assert.equal(image.endFrame,30,'Image resize stops at the next image');
-dragClip(image,'move',20,45);assert.equal(image.endFrame,30,'Move cannot overlap the adjacent image');
-ui.draft.clips=ui.draft.clips.filter(c=>c!==blocker);
-dragClip(direction,'move',25,0);assert.equal(direction.startFrame,0);assert.equal(direction.endFrame,8,'Moving preserves duration at timeline boundary');
-dragClip(direction,'end',8,14);assert.equal(direction.endFrame,14);
+dragClip(image,'move',15,20);assert.deepEqual([image.startFrame,image.endFrame],[16,24],'Image stops at direction');
+dragClip(image,'start',16,18);assert.deepEqual([image.startFrame,image.endFrame],[18,24]);
+dragClip(image,'move',20,12,true);assert.deepEqual([image.startFrame,image.endFrame],[18,24],'Cancelled drag restores original interval');
+dragClip(image,'end',24,40);assert.equal(image.endFrame,24,'Image trim stops at direction');
+dragClip(direction,'move',25,0);assert.deepEqual([direction.startFrame,direction.endFrame],[24,32],'Direction stops at image');
+dragClip(direction,'move',25,35);assert.deepEqual([direction.startFrame,direction.endFrame],[34,42]);
+dragClip(direction,'end',42,48);assert.equal(direction.endFrame,48);
 dragClip(sound,'start',12,15);assert.equal(sound.startFrame,15);assert.equal(sound.trimStart,3,'Trimming the left edge advances the audio source offset');
 const soundLength=sound.endFrame-sound.startFrame;dragClip(sound,'move',20,100);assert.equal(sound.endFrame,ui.draft.frames);assert.equal(sound.endFrame-sound.startFrame,soundLength);
-ui.selectClip(image.id);ui.$('clip-end').value=27;ui.$('clip-end').onchange();assert.equal(image.endFrame,27,'Numeric image duration is no longer forced to one frame');
+ui.selectClip(image.id);ui.$('clip-end').value=26;ui.$('clip-end').onchange();assert.equal(image.endFrame,26,'Numeric image duration is no longer forced to one frame');
 const timelineGraph=buildDirectorGraph({...ui.config(),prompt:"Gesture test"},info);assert.ok(Object.values(timelineGraph).some(n=>n.inputs?.timeline_data?.includes('"length":8')),'Image duration reaches the native timeline');
 ui.save();const gestureReload=new DirectorWorkspace(owner);assert.deepEqual(gestureReload.draft.clips,ui.draft.clips);gestureReload.dispose();
-ui.draft.clips=originalClips;ui.render();
+// Add a video at an occupied frame, then fill the remaining space with a direction and an image.
+ui.setPlayhead(image.startFrame);
+const fetchImage=api.fetchApi;
+api.fetchApi=async path=>{
+  assert.equal(path,'/zura/studio/upload?kind=video');
+  return {ok:true,json:async()=>({id:'video-asset',file:'motion.mp4',duration:1})};
+};
+await ui.upload('video',new File(['video'],'motion.mp4',{type:'video/mp4'}));
+const motion=ui.clip();
+assert.deepEqual([motion.startFrame,motion.endFrame],[26,34]);
+assert.equal(motion.videoDurationFrames,24);
+dragClip(motion,'move',27,40);assert.equal(motion.endFrame,34);
+ui.updateClip({endFrame:45});assert.equal(motion.endFrame,34,'Numeric video trim respects direction');
+api.fetchApi=fetchImage;
+ui.add('prompt');assert.deepEqual([ui.clip().startFrame,ui.clip().endFrame],[48,49]);
+const fullCount=ui.draft.clips.length;
+await ui.upload('image',new File(['image'],'another.png',{type:'image/png'}));
+assert.equal(ui.draft.clips.length,fullCount);assert.match(ui.$('note').textContent,/No room/);
+ui.setPlayhead(12);await ui.upload('image',new File(['image'],'another.png',{type:'image/png'}));
+ui.setPlayhead(12);await ui.upload('image',new File(['image'],'another.png',{type:'image/png'}));
+assert.equal(ui.clip().startFrame,13);
+const shotRow=ui.page.querySelector('[data-track="shot"]');
+assert.deepEqual(new Set([...shotRow.children].map(el=>el.dataset.kind)),new Set(['image','video','prompt']));
+assert.equal(ui.page.querySelector('[data-track="audio"]').children.length,1);
+const legacy=[
+  {...image,startFrame:0,endFrame:4},{...motion,startFrame:0,endFrame:8,trimStart:3},
+  {...direction,startFrame:2,endFrame:6},{...sound,startFrame:0,endFrame:30}
+];
+const migrated=ui.defaults({clips:legacy}).clips;
+assert.deepEqual(migrated.map(c=>[c.startFrame,c.endFrame]),[[0,4],[4,12],[12,16],[0,30]]);
+assert.equal(migrated[1].trimStart,3);
+assert.deepEqual(ui.defaults({clips:migrated}).clips,migrated);
+assert.equal(legacy[1].startFrame,0);
+ui.draft.clips=structuredClone(originalClips);ui.render();
+ui.selectClip(image.id);assert.equal(ui.$('original-wrap').hidden,false);
+ui.$('original').checked=true;ui.$('original').onchange();assert.equal(ui.clip().useOriginal,true);
+const modeReload=new DirectorWorkspace(owner);assert.equal(modeReload.draft.clips.find(c=>c.id===image.id).useOriginal,true);modeReload.dispose();
+ui.selectClip(direction.id);assert.equal(ui.$('original-wrap').hidden,true);
+ui.changeRate(30);assert.equal(ui.config().fps,30);assert.equal(ui.draft.frames,61);
+ui.changeRate(24);ui.draft.clips=structuredClone(originalClips);ui.selectClip(image.id);
+ui.$('original').checked=false;ui.$('original').onchange();
+ui.draft.clips=structuredClone(originalClips);ui.render();
 const timeline=ui.$('timeline-body');let focusTarget;
 timeline.focus=()=>{focusTarget=timeline;};
 function pressDelete(target,modifiers={}){
@@ -101,11 +141,26 @@ let pickerClicks=0;ui.$('image-file').click=()=>pickerClicks++;ui.$('timeline-bo
 ui.save();const restored=new DirectorWorkspace(owner);assert.deepEqual(restored.draft.clips,ui.draft.clips);assert.equal(restored.draft.engine,'ltx');assert.equal(restored.config().outputWidth,1002);restored.dispose();
 ui.draft.prompt='A camera move';ui.draft.seed=0;ui.save();
 // All generation is a stub; no ComfyUI prompt is sent by this test.
-ui.startPolling=()=>{};await ui.generate();assert.equal(ui.job.id,'director-own');assert.equal(ui.job.config.seed,0);assert.equal(calls.filter(call=>call.path==='/prompt').length,1);
+ui.startPolling=()=>{};await ui.generate();assert.ok(ui.job,ui.$('note').textContent);assert.equal(ui.job.id,'director-own');assert.equal(ui.job.config.seed,0);assert.equal(calls.filter(call=>call.path==='/prompt').length,1);
+ui.open();
+const live=ui.$('stage').querySelector('.zura-live-sample');
+assert.ok(live,'Director mounts the same live sampler viewport as the other video modes');
+const blob=new Blob(['frame'],{type:'image/jpeg'});
+emit('b_preview_with_metadata',{jobId:'foreign',blob});
+assert.equal(live.hidden,true);
+emit('b_preview_with_metadata',{jobId:ui.job.id,nodeId:'sample',blob});
+assert.equal(live.hidden,false);assert.match(live.querySelector('img').src,/^blob:/);
+emit('zura_motion_preview',{prompt_id:ui.job.id,node_id:'sample',webp:'UklGRgAA'});
+assert.match(live.querySelector('img').src,/^data:image\/webp/);
+ui.close();assert.equal(live.hidden,true);
+ui.open();emit('progress',{prompt_id:ui.job.id,value:2,max:8});emit('b_preview',blob);
+assert.equal(live.hidden,false,'An open Director can resume a running sampler');
+assert.equal(calls.find(call=>call.path==='/prompt').body.extra_data.comfy_usage_source,'zura-studio');
 emit('progress',{prompt_id:'foreign',node:'sample',value:1,max:8});assert.notEqual(ui.$('bar').value,12.5);
 emit('progress',{prompt_id:'director-own',node:'sample',value:4,max:8});assert.equal(ui.$('bar').value,50);
 emit('execution_start',{prompt_id:'director-own'});emit('executing','sample');assert.match(ui.$('progress-title').textContent,/Generate LTX Director/);
 history={'director-own':{status:{completed:true},outputs:{save:{videos:[{filename:'shot.mp4',subfolder:'director',type:'output'}]}}}};await ui.poll();assert.equal(ui.job,null);assert.equal(ui.items.length,1);assert.equal(ui.$('result').hidden,false);
+assert.equal(live.hidden,true,'Polling completion clears the last sample even without a terminal event');
 const video=ui.$('result');let srcWrites=0;const setAttribute=video.setAttribute.bind(video);video.setAttribute=(name,value)=>{if(name==='src')srcWrites++;return setAttribute(name,value);};ui.render();ui.setPlayhead(10);assert.equal(srcWrites,0,'Control updates retain current video transport');
 const reloaded=new DirectorWorkspace(owner);assert.equal(reloaded.$('result').hidden,true,'Scrubbing returns to the timeline and keeps that view on reopen');assert.equal(reloaded.items[0].file.filename,'shot.mp4');reloaded.dispose();
 assert.equal(ui.reset(),true);assert.equal(ui.$('result').hidden,true);assert.equal(ui.$('preview').hidden,true);assert.equal(ui.draft.clips.length,0);assert.equal(ui.draft.prompt,'');assert.equal(ui.items.length,1);ui.$('history-toggle').click();assert.equal(ui.$('history').querySelectorAll('[data-result]').length,1);const resetReload=new DirectorWorkspace(owner);assert.equal(resetReload.$('result').hidden,true,'Reset remains empty after reopening');assert.equal(resetReload.items.length,1);resetReload.dispose();
