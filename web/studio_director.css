@@ -30,7 +30,8 @@
 }
 .zdir-stage>:is(#zdir-preview,#zdir-source-video,#zdir-result){position:absolute;inset:0;display:block;width:100%;height:100%;min-height:0;object-fit:contain}
 .zdir-stage video{background:#000}
-.zdir-stage.is-empty img,.zdir-stage.is-empty video{display:none}
+.zdir-stage.is-empty>img,.zdir-stage.is-empty>video{display:none}
+.zdir-stage .zura-live-sample{position:absolute;inset:0;z-index:2;margin:0;background:var(--zc-canvas);pointer-events:none}
 .zdir-empty{display:grid;gap:6px;max-width:360px;padding:24px;text-align:center;color:var(--gs-muted)}
 .zdir-stage:not(.is-empty) .zdir-empty{display:none}
 .zdir-empty strong{color:var(--zc-text);font-size:15px;font-weight:500}
@@ -91,7 +92,7 @@
 .zdir-timeline-head{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--gs-line)}
 .zdir-timeline-head strong{margin-right:auto;font-size:13px;font-weight:500}
 .zdir-timeline-head .zdir-frame-readout{color:var(--gs-muted);font-size:12px;font-variant-numeric:tabular-nums}
-.zdir-timeline-body{position:relative;height:112px;cursor:crosshair;user-select:none}
+.zdir-timeline-body{position:relative;height:94px;cursor:crosshair;user-select:none}
 .zdir-ruler{
   position:absolute;
   inset:0 14px auto;
@@ -100,15 +101,10 @@
   background:repeating-linear-gradient(to right,transparent 0,transparent calc(12.5% - 1px),#2d2d2d calc(12.5% - 1px),#2d2d2d 12.5%);
 }
 .zdir-track{position:absolute;right:14px;left:14px}
-.zdir-track-media{top:22px;height:54px}
-.zdir-track-cue{height:18px}
-.zdir-track-prompt{top:76px}
-.zdir-track-audio{top:94px}
-.zdir-track-video{top:76px;height:28px}
-.zdir-timeline-body.has-video{height:142px}
-.has-video .zdir-track-prompt{top:106px}
-.has-video .zdir-track-audio{top:124px}
-.zdir-track-video .zdir-cue{background:#394c60}
+.zdir-track-shot{top:22px;height:46px}
+.zdir-track-shot .zdir-cue{top:0;height:100%;display:flex;align-items:center}
+.zdir-track-audio{top:74px;height:18px}
+.zdir-cue[data-kind="video"]{background:#394c60}
 .zdir-video-thumb{width:34px;height:100%;object-fit:cover;pointer-events:none}
 .zdir-anchor{
   position:absolute;
@@ -184,6 +180,14 @@
 .zdir-inspector-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .zdir-inspector label{display:grid;gap:3px;color:var(--gs-muted);font-size:10px}
 .zdir-inspector :is(input,textarea){min-width:0;height:28px;padding:4px 7px;border:1px solid var(--gs-line);border-radius:6px;background:var(--gs-input);color:var(--zc-text);font:inherit}
+.zdir-inspector .zdir-original-option{display:flex;align-items:center;gap:8px;color:var(--zc-text);font-size:12px}
+.zdir-original-option input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;accent-color:var(--gs-accent)}
+#zdir-original-hint{color:var(--gs-muted);font-size:11px}
+.zdir-rate{display:inline-flex;align-items:center;gap:4px;color:var(--gs-muted);font-size:12px}
+.zdir-rate select{color:var(--zc-text);background:var(--gs-input);border:1px solid var(--gs-line);border-radius:6px}
+.zdir-timeline-head .zdir-transport{background:var(--gs-input);color:var(--zc-text)}
+.zdir-transport::before{content:'';width:0;height:0;border-block:5px solid transparent;border-left:8px solid currentColor}
+.zdir-transport[aria-pressed=true]::before{width:7px;height:10px;border:0;border-inline:2px solid currentColor}
 .zdir-inspector textarea{height:48px;resize:none}
 .zdir-timeline-foot{display:flex;align-items:center;gap:10px;height:32px;padding:0 12px;color:var(--gs-muted);font-size:11px}
 .zdir-timeline-foot label{display:flex;align-items:center;gap:6px}
@@ -258,14 +262,14 @@
 .zdir-stage.is-empty{background:var(--zc-canvas)}
 
 /* Native Director gestures: move the body, trim either edge. */
-.zdir-page .zdir-track [data-clip]{min-width:24px;cursor:grab;touch-action:none;transform:none}
+.zdir-page .zdir-track [data-clip]{min-width:0;padding:0;cursor:grab;touch-action:none;transform:none}
 .zdir-page .zdir-track [data-clip]:active,.zdir-timeline-body.is-dragging{cursor:grabbing}
 .zdir-page .zdir-anchor{height:46px;overflow:hidden}
 .zdir-page .zdir-anchor img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .zdir-page .zdir-anchor b{left:8px;right:8px;transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;pointer-events:none}
 .zdir-cue-label{pointer-events:none;padding:0 6px}
-.zdir-edge{position:absolute;top:0;bottom:0;width:8px;z-index:2;cursor:ew-resize;touch-action:none}
-.zdir-edge[data-edge="start"]{left:0;border-left:2px solid currentColor}
-.zdir-edge[data-edge="end"]{right:0;border-right:2px solid currentColor}
+.zdir-edge{position:absolute;top:0;bottom:0;width:min(8px,25%);z-index:2;cursor:ew-resize;touch-action:none}
+.zdir-edge[data-edge="start"]{left:0;box-shadow:inset 1px 0 currentColor}
+.zdir-edge[data-edge="end"]{right:0;box-shadow:inset -1px 0 currentColor}
 .zdir-page .zdir-track [data-clip] .zdir-edge{color:var(--gs-muted);opacity:.7}
 .zdir-page .zdir-track [data-clip]:is(:hover,[aria-pressed="true"]) .zdir-edge{color:var(--gs-accent);opacity:1}

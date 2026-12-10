@@ -31,13 +31,13 @@ export async function nativePreviewMethod(api,engine='h3'){
   try{const response=await api.fetchApi('/models/vae_approx');if(!response.ok)return 'auto';const files=await response.json();return Array.isArray(files)&&files.some(f=>String(f).replaceAll('\\','/').split('/').at(-1).toLowerCase()===expected)?'taesd':'auto';}catch{return 'auto';}
 }
 
-/** Canvas view shared by endpoint and multi-reference workspaces. */
-export function attachWorkspaceSamplePreview(owner){
+/** Live sample overlay shared by Studio video workspaces. */
+export function attachWorkspaceSamplePreview(owner,viewer=owner.page.querySelector('.zf-viewer')){
   if(owner.nativeSamplePreview)return;
   let figure=owner.page.querySelector('.zura-live-sample');
-  if(!figure){figure=document.createElement('figure');figure.className='zura-live-sample';figure.hidden=true;figure.innerHTML='<figcaption>Live sample · approximate</figcaption>';owner.page.querySelector('.zf-viewer').append(figure);}
+  if(!figure){figure=document.createElement('figure');figure.className='zura-live-sample';figure.hidden=true;figure.innerHTML='<figcaption>Live sample · approximate</figcaption>';viewer.append(figure);}
   owner.nativeSamplePreview=installNativeSamplePreview(owner.api,{
-    getJob:()=>owner.job,
+    getJob:()=>owner.job?.cancelPending?null:owner.job,
     onPreview:sample=>{if(!owner.job)return;let image=figure.querySelector('img');if(!image){image=document.createElement('img');image.alt='Approximate live generation sample';image.src=sample.src;figure.prepend(image);}else image.src=sample.src;figure.querySelector('figcaption').textContent=sample.caption;figure.hidden=false;},
     onClear:()=>{figure.hidden=true;figure.querySelector('img')?.remove();},
   });

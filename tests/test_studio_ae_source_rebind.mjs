@@ -134,14 +134,19 @@ const single={...source,frameCount:1,manifest:{...source.manifest,frames:[{}]}};
   await assert.rejects(studioModeAdapter('references').acceptInput(c,{...clip,width:4096,height:4096}),/8.39 MP/);
 }
 {
-  const c=creative(),w=c.director,user={id:'user-image',kind:'image',startFrame:3,endFrame:4,asset:{file:'user.png'}},prompt={id:'direction',kind:'prompt',startFrame:0,endFrame:9,text:'Keep my direction'};
+  const c=creative(),w=c.director,user={id:'user-image',kind:'image',startFrame:3,endFrame:4,asset:{file:'user.png'}},prompt={id:'direction',kind:'prompt',startFrame:4,endFrame:9,text:'Keep my direction'};
   w.draft.clips=[user,prompt];await studioModeAdapter('director').acceptInput(c,source);const identity=w.draft.clips[0].id;
   await studioModeAdapter('director').acceptInput(c,source);assert.equal(w.draft.clips.length,3);assert.equal(w.draft.clips[0].id,identity);assert.equal(w.draft.clips[0].asset.file,'first.png');assert.equal(w.draft.clips[1],user);assert.equal(w.draft.clips[2],prompt);
   w.draft.clips[0].startFrame=1;w.draft.clips[0].endFrame=2;w.draft.clips[0].strength=.7;await studioModeAdapter('director').acceptInput(c,source);
   assert.equal(w.draft.clips[0].startFrame,1);assert.equal(w.draft.clips[0].strength,.7,'Reloading keeps edits to the source-owned clip');
   w.draft.clips=[{id:'old-one',kind:'image',startFrame:0,endFrame:1,asset:{file:'first.png'}},{id:'old-two',kind:'image',startFrame:0,endFrame:1,asset:{file:'first.png'}},user,prompt];
   await studioModeAdapter('director').acceptInput(c,source);assert.deepEqual(w.draft.clips.map(clip=>clip.id),['old-one','user-image','direction'],'Legacy duplicate source insertions collapse without changing the retained identity');
-  const occupied=[{...user,startFrame:0,endFrame:2},prompt];w.draft.clips=occupied;await assert.rejects(studioModeAdapter('director').acceptInput(c,source),/already has an image at frame 0/);assert.equal(w.draft.clips,occupied,'An occupied first frame never deletes the user clip');
+  for(const kind of ['image','video','prompt']){
+    const occupied=[{...user,kind,startFrame:0,endFrame:2},prompt];
+    w.draft.clips=occupied;
+    await assert.rejects(studioModeAdapter('director').acceptInput(c,source),/shot track is occupied/);
+    assert.equal(w.draft.clips,occupied,'Loading an AE source preserves the occupied shot');
+  }
 }
 
 function bridgeFixture(){
