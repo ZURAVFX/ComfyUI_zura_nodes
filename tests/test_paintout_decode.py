@@ -22,8 +22,8 @@ native = importlib.import_module(package.__name__+'.paintout')
 
 class PaintoutDecodeTests(unittest.TestCase):
     def setUp(self):
-        folders = types.SimpleNamespace(get_input_directory=lambda: str(ROOT/'input'))
-        p = patch.dict(sys.modules, folder_paths=folders)
+        folders = sys.modules.setdefault('folder_paths', types.ModuleType('folder_paths'))
+        p = patch.object(folders, 'get_input_directory', return_value=str(ROOT/'input'), create=True)
         p.start()
         self.addCleanup(p.stop)
 
