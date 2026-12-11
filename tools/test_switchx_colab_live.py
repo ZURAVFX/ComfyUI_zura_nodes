@@ -1,4 +1,4 @@
-"""Model-free SwitchX round trip. Default is local; --live requests a Colab CPU VM."""
+"""Model-free SwitchX round trip. Default is local; --live uses a prepared Colab CPU VM."""
 
 import argparse
 import importlib.util
@@ -71,7 +71,7 @@ def smoke(directory, live):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="Use your signed-in Google account for one CPU job.")
+    parser.add_argument("--live", action="store_true", help="Use the prepared session for one CPU job; it will be stopped afterwards.")
     args = parser.parse_args()
     # Keep session metadata available if the process dies or shutdown needs a retry.
     directory = Path(tempfile.mkdtemp(prefix="switchx-smoke-"))

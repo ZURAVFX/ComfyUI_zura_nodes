@@ -46,6 +46,28 @@ class WorkerTests(unittest.TestCase):
                 worker.read_bundle(root / "input.zip", root / "inputs")
             self.assertFalse((root / "inputs").exists())
 
+    def test_unprepared_worker_does_not_install_or_fetch_packages(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(worker.subprocess, "run") as launch, patch.object(worker.subprocess, "check_output") as probe:
+            root = Path(tmp)
+            with self.assertRaisesRegex(RuntimeError, "Prepare the dedicated"):
+                worker.prepared_runtime(root, False)
+            launch.assert_not_called()
+            probe.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_prepared_worker_checks_expected_revisions_without_installing(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(worker.subprocess, "run") as launch, patch.object(worker.subprocess, "check_output", side_effect=[worker.COMFY_COMMIT, worker.ZURA_COMMIT]) as probe, patch.object(worker.shutil, "which", return_value="ffmpeg"):
+            root = Path(tmp)
+            python = root / "python/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            (root / "installed").touch()
+            self.assertEqual(worker.prepared_runtime(root, False)[2], python)
+            self.assertEqual(probe.call_count, 2)
+            launch.assert_not_called()
+
     def test_catalogue_selects_only_requested_files(self):
         catalogue = worker.load_catalog(ROOT).CATALOG
         nodes = {

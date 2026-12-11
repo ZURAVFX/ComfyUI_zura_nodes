@@ -5,6 +5,18 @@ import json
 from pathlib import Path
 
 
+def verify_prepared_session():
+    # Run before sending any shot data. The owner explicitly marks an empty
+    # dedicated session, never a notebook whose existing media we could clobber.
+    if not Path("switchx-runtime/installed").is_file():
+        raise RuntimeError("This Colab session is not prepared for SwitchX.")
+    for name in ("input.zip", "result.zip", "input.joining", "switchx-transfer.json"):
+        if Path(name).exists():
+            raise RuntimeError("This Colab session has already been used. Prepare a fresh one.")
+    if any(Path(".").glob("switchx-input-*.bin")) or any(Path(".").glob("switchx-output-*.bin")):
+        raise RuntimeError("This Colab session has unfinished transfers. Prepare a fresh one.")
+
+
 def assemble_input(count, expected_size, expected_sha256):
     digest = hashlib.sha256()
     output = Path("input.joining")
