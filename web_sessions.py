@@ -14,20 +14,13 @@ from .chatgpt_image import _interrupt
 from . import browser_sessions as browsers
 
 _locks = {name: threading.Lock() for name in ('gemini', 'chatgpt')}
-_setup_locks = {name: threading.Lock() for name in ('gemini', 'chatgpt')}
 _state_lock = threading.Lock()
 _states = {}
 _attempts = {}
 _cookies = {}
 _selected = {}
 _labels = {'gemini': 'Gemini', 'chatgpt': 'ChatGPT'}
-_requirements = {
-    'gemini': ('gemini-webapi-2.1.1', ['gemini-webapi==2.1.1']),
-    'chatgpt': ('g4f-91d9c821', [
-        'https://github.com/xtekky/gpt4free/archive/91d9c82150b8d5032a0400591872cfc816cfa9af.tar.gz#sha256=9aed0c68acd3673b41cf95014e31510d97710d8694e2646bf0e94c77237bb6d4',
-        'curl-cffi==0.17.0', 'pillow==13.0.0', 'platformdirs==4.14.0',
-    ]),
-}
+_runtime_names = {'gemini': 'gemini-webapi-2.1.1', 'chatgpt': 'g4f-91d9c821'}
 _root = Path(os.environ.get('LOCALAPPDATA') or Path.home() / '.local/share') / 'ZuraNodes'
 
 
@@ -60,26 +53,16 @@ def login_status(provider):
 
 
 def _runtime(provider):
-    name, requirements = _requirements[provider]
+    name = _runtime_names[provider]
     directory = _root / 'runtimes' / f'{name}-py{sys.version_info.major}{sys.version_info.minor}'
     python = directory / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
-    ready = directory / '.zura-ready'
-    with _setup_locks[provider]:
-        if ready.exists() and python.exists():
-            return python
-        directory.parent.mkdir(parents=True, exist_ok=True)
-        flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-        for command in (
-            [sys.executable, '-m', 'venv', str(directory)],
-            [str(python), '-m', 'pip', 'install', '--disable-pip-version-check', *requirements],
-        ):
-            try:
-                subprocess.run(command, check=True, timeout=300, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, creationflags=flags)
-            except (OSError, subprocess.SubprocessError):
-                raise RuntimeError(f'Could not set up the {_labels[provider]} session client. Check your internet connection and reconnect.') from None
-        ready.touch()
-    return python
+    if (directory / '.zura-ready').is_file() and (directory / 'pyvenv.cfg').is_file() and python.is_file():
+        return python
+    raise ProviderError(
+        f'Prepare the optional {_labels[provider]} session client first. '
+        'See docs/IMAGE_STUDIO.md in the Zura Nodes install folder, then reconnect.',
+        'setup',
+    )
 
 
 def _worker(provider, request, *, interrupt=False):

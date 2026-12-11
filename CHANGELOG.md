@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.95 - 11 December 2026
+
+- Restrict local Studio and Paintout media access to ComfyUI folders and files explicitly selected on the host.
+- Protect configured model folders and local audio output paths. Audio stem separation stays local.
+- Website session connections are local-only and reuse an explicitly prepared Python environment. They no longer install Python packages when connecting.
+
 ## 1.3.94 - 8 December 2026
 
 - Restore flexible appearance inputs in H3 Viewport to final. Use images, original footage, or both, with an optional Blender depth toggle for the viewport guide. Existing saved shots keep their media and settings.

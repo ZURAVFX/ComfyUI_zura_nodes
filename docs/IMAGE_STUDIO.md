@@ -32,6 +32,29 @@ raster after generation. **Original resolution** preserves the source size
 while the megapixel slider sets working detail. Panorama generation keeps a
 2:1 aspect ratio.
 
+## Optional website sessions
+
+Local models and official API-key models do not need this step. Browser
+connections are available only when you open ComfyUI on the same machine.
+Zura Nodes does not install a session library when you click Connect. An
+existing prepared client is reused. For a new client, use the same major and
+minor Python version as ComfyUI and create a virtual environment in the
+appropriate location below. This setup is separate from ComfyUI's Python
+environment.
+
+- On Windows, the base folder is %LOCALAPPDATA%/ZuraNodes/runtimes; on macOS
+  and Linux it is ~/.local/share/ZuraNodes/runtimes.
+- For Gemini, use the folder gemini-webapi-2.1.1-pyXY and install
+  gemini-webapi==2.1.1 in its virtual environment.
+- For ChatGPT, use the folder g4f-91d9c821-pyXY. This is an optional third-party
+  client, not the official OpenAI API. Install the pinned source and
+  dependencies in that environment with the included
+  browser-session-chatgpt-requirements.txt file.
+- XY is the Python version without the dot, for example 312 for Python 3.12.
+  Use the new environment's Python, not ComfyUI's Python, to install the
+  requirements with pip. After a successful install, create an empty
+  .zura-ready file next to its pyvenv.cfg and reconnect in Studio.
+
 ## Image editing controls
 
 Choose **Edit image**. The first input becomes **Main image** and appears in the canvas. Click that attachment to replace it, or its × to remove it. **References** opens the separate appearance references. Removing the main image never promotes a reference into its place. Image 1 always means the main image.
