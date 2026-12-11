@@ -191,18 +191,18 @@ def load_saved_folders(folders):
 def register(routes, response):
     import folder_paths
     from aiohttp import web
-    from .media_source import require_same_origin
+    from .comfylink.security import require_local
     store = load_saved_folders(folder_paths)
     existing = {(route.method, route.path) for route in routes}
 
     @response
     async def get(request):
-        require_same_origin(request)
+        require_local(request)
         return web.json_response(store.info(), headers={'Cache-Control': 'no-store'})
 
     @response
     async def save(request):
-        require_same_origin(request)
+        require_local(request)
         data = await request.json()
         if not isinstance(data, dict) or set(data) not in ({'path'}, {'folders', 'download_to'}):
             raise ValueError('Choose a models folder.')

@@ -44,7 +44,13 @@ class ImportTests(unittest.TestCase):
         for root in self.roots.values():root.mkdir()
         self.assets={};self.store=types.SimpleNamespace(load=lambda key:self.assets[key],save=lambda value:self.assets.update({value['id']:value}))
         self.visible=patch.object(media,'_visible',lambda asset:dict(asset));self.visible.start()
-    def tearDown(self):self.visible.stop();self.temporary.cleanup()
+        self.folder_patches=ExitStack()
+        for kind, root in self.roots.items():
+            self.folder_patches.enter_context(patch(f'folder_paths.get_{kind}_directory',return_value=str(root)))
+    def tearDown(self):
+        self.folder_patches.close()
+        self.visible.stop()
+        self.temporary.cleanup()
     def asset(self,name,kind='image'):
         identity=uuid.uuid4().hex;path=self.roots['input']/'genj_studio'/identity/name;path.parent.mkdir(parents=True)
         return identity,path

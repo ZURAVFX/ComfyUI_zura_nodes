@@ -97,6 +97,10 @@ jobs:
           python -m unittest discover -s tests -p 'test_h3_viewport_render.py'
           node tests/test_studio_create.mjs
           node tests/test_studio_audio_stems.mjs
+          python -m unittest discover -s tests -p 'test_registry_file_boundaries.py'
+          python -m unittest discover -s tests -p 'test_audio_stems.py'
+          python -m unittest discover -s tests -p 'test_paintout_browser.py'
+          python -m unittest discover -s tests -p 'test_paintout_decode.py'
           python tests/test_switch_x.py
           python tests/test_switch_x_structure.py
           node tests/test_switch_x_colab.mjs

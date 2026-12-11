@@ -93,6 +93,10 @@ jobs:
       - name: Run regression checks
         run: |
           node tests/test_studio_audio_stems.mjs
+          python -m unittest discover -s tests -p 'test_registry_file_boundaries.py'
+          python -m unittest discover -s tests -p 'test_audio_stems.py'
+          python -m unittest discover -s tests -p 'test_paintout_browser.py'
+          python -m unittest discover -s tests -p 'test_paintout_decode.py'
           python -m unittest discover -s tests -p 'test_model*.py'
           python -m unittest discover -s tests -p 'test_mode_model_setup.py'
           node tests/test_mode_model_setup.mjs

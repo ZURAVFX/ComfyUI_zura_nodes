@@ -6,23 +6,14 @@ from urllib.parse import urlencode
 from aiohttp import web
 from server import PromptServer
 
-VIDEO_EXTENSIONS={'.mov','.mp4','.mxf','.mkv','.avi','.webm'}
-IMAGE_EXTENSIONS={'.exr','.png','.tif','.tiff','.jpg','.jpeg','.webp'}
+from .media_access import IMAGE_EXTENSIONS, LOCAL_VIDEO_INPUT, VIDEO_EXTENSIONS, grant_native_selection, resolve_media
 _media_grants=OrderedDict()
 _playback_jobs={}
 _playback_slots=asyncio.Semaphore(2)
 
 def checked_path(path):
-    """Only probe supported local media, never a manifest or arbitrary file."""
-    if not isinstance(path,str) or not path.strip():raise ValueError('Choose a footage file or frame sequence first.')
-    p=Path(path).expanduser()
-    if not p.is_absolute():raise ValueError('Choose a local file with the file picker.')
-    # Reject Windows alternate streams before resolving their filesystem target.
-    if any(':' in part for part in p.parts[1:]):raise ValueError('Alternate file streams are not supported.')
-    p=p.resolve(strict=True)
-    if not p.is_dir() and (not p.is_file() or p.suffix.lower() not in VIDEO_EXTENSIONS|IMAGE_EXTENSIONS):
-        raise ValueError('Choose a supported video, PNG, TIFF, EXR or frame sequence.')
-    return p
+    return resolve_media(path)
+
 
 def grant(path):
     """A media URL grants access to one selected file, not a directory."""
@@ -72,7 +63,7 @@ def _build_playback(source,target):
     from .media_tools import find_media_tool
     def ffmpeg(*args):
         subprocess.run([find_media_tool('ffmpeg'),'-nostdin','-hide_banner','-loglevel','error',
-                        '-y',*map(str,args)],capture_output=True,check=True,timeout=180,
+                        '-y',*LOCAL_VIDEO_INPUT,*map(str,args)],capture_output=True,check=True,timeout=180,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     target.parent.mkdir(parents=True,exist_ok=True)
     build_proxy(source,target,ffmpeg)
@@ -136,10 +127,13 @@ def pick(kind):
     return paths if isinstance(paths,list) else [paths]
 
 async def browse(request):
-    from ..media_source import require_same_origin
-    require_same_origin(request)
+    from ..comfylink.security import require_local
+    require_local(request)
     try:
-        data=await request.json();paths=await asyncio.to_thread(pick,data.get('kind'))
+        data=await request.json();kind=data.get('kind')
+        paths=await asyncio.to_thread(pick,kind)
+        if kind in ('footage', 'anchor', 'mask', 'sequence'):
+            paths=[str(grant_native_selection(path, sequence=kind == 'sequence')) for path in paths]
         return web.json_response({'paths':paths})
     except Exception as error:return web.json_response({'error':str(error)},status=400)
 
