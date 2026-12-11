@@ -8,10 +8,11 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parents[2]
 package=types.ModuleType('guided_anchor_test');package.__path__=[str(ROOT/'paintout')];sys.modules[package.__name__]=package
 core=importlib.import_module('guided_anchor_test.paintout')
+folders=sys.modules.setdefault('folder_paths',types.ModuleType('folder_paths'))
 
 class GuidedAnchors(unittest.TestCase):
     def test_timed_anchors_are_mapped_sorted_and_applied_with_strengths(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folders,'get_input_directory',return_value=tmp,create=True):
             root=Path(tmp);source=root/'source';source.mkdir();mask=root/'mask.png';a=root/'a.png';b=root/'b.png'
             frame=np.full((64,64,3),80,np.uint8)
             for i in range(27):Image.fromarray(frame).save(source/f'{i:03}.png')
@@ -39,7 +40,7 @@ class WatermarkReference(unittest.TestCase):
         import torch
         import OpenImageIO as oiio
         reference=importlib.import_module('guided_anchor_test.watermark_reference')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folders,'get_input_directory',return_value=tmp,create=True):
             root=Path(tmp);data=np.linspace(.01,2,96*128*3,dtype=np.float32).reshape(96,128,3)
             path=root/'reference.exr';out=oiio.ImageOutput.create(str(path));out.open(str(path),oiio.ImageSpec(128,96,3,oiio.FLOAT));out.write_image(data);out.close()
             plate=dict(source=dict(width=128,height=96),start=42,count=9,space='acescg',processing='HDR (ACEScct)',rect=[20,12,72,60],resized=[60,72],padded=[64,128],framing_mode='Smart crop (experimental)')
