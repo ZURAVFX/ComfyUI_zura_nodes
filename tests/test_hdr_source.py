@@ -14,6 +14,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 import v2_bootstrap
+import folder_paths
 
 for name, path in [('ComfyUI_zura_nodes.artist_studio','artist_studio'),('ComfyUI_zura_nodes.paintout','paintout')]:
     if name not in sys.modules:
@@ -43,7 +44,7 @@ class HDRSourceTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'requires FFmpeg')
     def test_real_untagged_sdr_decode_and_preflight(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(folder_paths,'get_input_directory',return_value=temp):
             path=Path(temp)/'untagged.mp4'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=64x64:rate=24:duration=1',
                             '-c:v','libx264','-pix_fmt','yuv420p',str(path)],check=True)
@@ -64,7 +65,7 @@ class HDRSourceTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'requires FFmpeg')
     def test_nonzero_audio_offset_selects_matching_source_segment(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(folder_paths,'get_input_directory',return_value=temp):
             raw=Path(temp)/'source.wav';encoded=Path(temp)/'source.m4a';rate=48000
             index=np.arange(rate*3,dtype=np.float64)
             frequency=np.where(index<rate,440.,880.)
@@ -84,7 +85,7 @@ class HDRSourceTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'requires FFmpeg')
     def test_fractional_fps_audio_range_is_sample_exact(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(folder_paths,'get_input_directory',return_value=temp):
             path=Path(temp)/'source.m4a'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',
                             'sine=frequency=440:sample_rate=48000:duration=3',
@@ -97,7 +98,7 @@ class HDRSourceTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'requires FFmpeg')
     def test_real_trimmed_video_and_audio(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(folder_paths,'get_input_directory',return_value=temp):
             path=Path(temp)/'source.mp4'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=64x64:rate=24:duration=1',
                             '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1',

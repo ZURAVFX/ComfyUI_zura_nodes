@@ -13,6 +13,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 import v2_bootstrap
+import folder_paths
 
 for name, folder in [('ComfyUI_zura_nodes.artist_studio', 'artist_studio'),
                      ('ComfyUI_zura_nodes.paintout', 'paintout')]:
@@ -68,7 +69,7 @@ class HDRResampleTests(unittest.TestCase):
             self.sample('24', 0, 25, total=24)
 
     def test_real_60fps_hlg_video_matches_review_cfr_selection(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             path = Path(tmp) / 'hlg.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                             'testsrc2=s=64x64:r=60', '-frames:v', '90', '-c:v', 'libx264',
@@ -101,7 +102,7 @@ class HDRResampleTests(unittest.TestCase):
                 np.testing.assert_array_equal(actual.numpy(),expected)
 
     def test_timed_audio_uses_non_frame_aligned_start(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             path = Path(tmp) / 'sound.wav'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                             'sine=frequency=997:sample_rate=48000:duration=2',
@@ -121,7 +122,7 @@ class HDRResampleTests(unittest.TestCase):
                 audio.ZuraHDRLoadTimedAudio().load(str(path), .375, 24, 24., source_duration=1.1)
 
     def test_timed_audio_can_pad_only_the_fractional_final_frame(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             path = Path(tmp) / 'sound.wav'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                             'sine=frequency=997:sample_rate=48000:duration=2.12',
@@ -135,7 +136,7 @@ class HDRResampleTests(unittest.TestCase):
                 audio.ZuraHDRLoadTimedAudio().load(str(path), 0., 53, 24., True)
 
     def test_review_and_padded_render_have_identical_hdr_frames_and_masks(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             path = Path(tmp) / 'take.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                             'testsrc2=s=96x64:r=60', '-frames:v', '90', '-c:v', 'libx264',
@@ -149,7 +150,7 @@ class HDRResampleTests(unittest.TestCase):
 
     def test_hdr_extension_delivery_keeps_frame_range_and_linear_highlights(self):
         import folder_paths
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             root = Path(tmp)
             path = root / 'take.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
@@ -174,7 +175,7 @@ class HDRResampleTests(unittest.TestCase):
 
     def test_exr_manifest_timeline_checks_content_and_preserves_highlights(self):
         import folder_paths
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
             directory = Path(tmp) / 'genj_studio' / 'take' / 'frames'
             directory.mkdir(parents=True)
             entries = []

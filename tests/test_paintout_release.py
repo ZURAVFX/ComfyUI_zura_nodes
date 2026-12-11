@@ -65,9 +65,11 @@ class PaintoutReleaseTests(unittest.TestCase):
                 routes.get('/zura/paintout/thumbnail')(lambda request: None)
             server = types.ModuleType('server')
             server.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(routes=routes))
-            spec = importlib.util.spec_from_file_location('paintout_browser_routes_test', ROOT/'paintout/browser.py')
+            package = types.ModuleType('paintout_browser_routes_test')
+            package.__path__ = [str(ROOT/'paintout')]
+            spec = importlib.util.spec_from_file_location(package.__name__+'.browser', ROOT/'paintout/browser.py')
             module = importlib.util.module_from_spec(spec)
-            with patch.dict(sys.modules, {'server': server}):
+            with patch.dict(sys.modules, {'server': server,package.__name__:package}):
                 spec.loader.exec_module(module)
                 module.register_routes()
                 module.register_routes()

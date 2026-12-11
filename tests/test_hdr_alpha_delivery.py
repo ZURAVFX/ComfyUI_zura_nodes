@@ -7,6 +7,8 @@ import numpy as np
 import torch
 from PIL import Image
 import v2_bootstrap
+import folder_paths
+from unittest.mock import patch
 
 for name,folder in [('ComfyUI_zura_nodes.artist_studio','artist_studio'),('ComfyUI_zura_nodes.paintout','paintout')]:
     if name not in sys.modules:
@@ -58,7 +60,8 @@ class HDRAlphaDeliveryTests(unittest.TestCase):
         source=alpha.HDRAlphaSource(self.root,{'filename':path.name,'type':'output'},width=2,height=2,count=1,frame_rate=25,image=True)
         expected=rgba[...,3].astype(np.float32)/np.float32(255)
         np.testing.assert_array_equal(next(source.frames()).view(np.uint32),expected.view(np.uint32))
-        decoded,_=importlib.import_module('ComfyUI_zura_nodes.artist_studio.hdr_source').load_sdr_frames(str(path),0,1,'srgb_display',25)
+        with patch.object(folder_paths,'get_input_directory',return_value=str(self.root)):
+            decoded,_=importlib.import_module('ComfyUI_zura_nodes.artist_studio.hdr_source').load_sdr_frames(str(path),0,1,'srgb_display',25)
         np.testing.assert_allclose(decoded[0,0,0].numpy(),rgba[0,0,:3]/255,atol=2e-7)
     def test_changes_wrong_clock_nonfinite_or_out_of_range_alpha_reject_before_publish(self):
         source,_,reference=self.source(1)

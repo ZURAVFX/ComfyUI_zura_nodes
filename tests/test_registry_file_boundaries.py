@@ -81,6 +81,28 @@ class FileBoundaries(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "supported"):
             media.resolve_media(notes)
 
+    def test_managed_audio_is_admitted_only_for_audio_decode(self):
+        sound = self.input / "sound.m4a"
+        sound.touch()
+        with self.assertRaisesRegex(ValueError, "supported"):
+            media.resolve_media(sound)
+        self.assertEqual(media.resolve_media(sound, allow_audio=True), sound)
+
+    def test_owned_project_media_does_not_expose_other_user_folders(self):
+        user = self.root / "user"
+        self.folders.get_user_directory = lambda: str(user)
+        project = user / "zura/paintout/projects" / ("d" * 24)
+        imports = project / "imports"
+        imports.mkdir(parents=True)
+        image = imports / "frame.png"
+        image.touch()
+        self.assertEqual(media.resolve_media(image), image)
+        outside = user / "unrelated.png"
+        outside.touch()
+        for path in (outside, imports):
+            with self.assertRaises(ValueError):
+                media.resolve_media(path)
+
     def test_fixed_model_and_output_live_inside_their_configured_roots(self):
         model = self.models / "audio_separation" / audio_stems.CHECKPOINT
         self.assertEqual(audio_stems.checkpoint_path(), model)
