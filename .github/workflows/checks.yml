@@ -69,7 +69,7 @@ jobs:
           fi
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           python -m pip install numpy scipy pillow requests soundfile aiohttp av opencv-python-headless safetensors OpenImageIO opencolorio psutil huggingface_hub
           npm install --prefix "$GITHUB_WORKSPACE/../ui-check" --ignore-scripts --no-audit --no-fund linkedom@0.18.13
       - name: Check local bridge, exact frames and real EXR precision
@@ -97,6 +97,12 @@ jobs:
           python -m unittest discover -s tests -p 'test_h3_viewport_render.py'
           node tests/test_studio_create.mjs
           node tests/test_studio_audio_stems.mjs
+          python -m unittest discover -s tests -p 'test_registry_file_boundaries.py'
+          python -m unittest discover -s tests -p 'test_browser_sessions.py'
+          python tests/test_browser_image_routes.py
+          python -m unittest discover -s tests -p 'test_audio_stems.py'
+          python -m unittest discover -s tests -p 'test_paintout_browser.py'
+          python -m unittest discover -s tests -p 'test_paintout_decode.py'
           python tests/test_switch_x.py
           python tests/test_switch_x_structure.py
           node tests/test_switch_x_colab.mjs

@@ -15,6 +15,7 @@ import av
 import numpy as np
 
 import v2_bootstrap
+import folder_paths
 import test_studio_media_import as fixture
 
 decoder=fixture.importlib.import_module('ComfyUI_zura_nodes.artist_studio.prores444')
@@ -167,7 +168,7 @@ class FallbackTests(unittest.TestCase):
             self.assertGreater(float(actual[0,0,:3].max()),.5,'Decoded RGB under zero alpha remains unchanged')
 
     def test_prores_422_stays_on_the_existing_decoder_path(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, patch.object(folder_paths,'get_input_directory',return_value=temporary):
             path=Path(temporary)/'422.mov'
             subprocess.run([fixture.tools.find_media_tool('ffmpeg'),'-v','error','-f','lavfi','-i','testsrc=size=64x48:rate=25','-frames:v','2',
                 '-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le','-color_trc','bt709','-color_primaries','bt709','-colorspace','bt709',str(path)],check=True)
@@ -193,7 +194,10 @@ class NativeCalibrationTests(unittest.TestCase):
         shape=(identity['manifest']['height'],identity['manifest']['width'],4)
         reference=np.frombuffer(payload,dtype='<f4').reshape(shape)
         before=hashlib.sha256(movie.read_bytes()).hexdigest()
-        paint=fixture.importlib.import_module('ComfyUI_zura_nodes.paintout.paintout');info=paint.describe(str(movie))
+        paint=fixture.importlib.import_module('ComfyUI_zura_nodes.paintout.paintout')
+        media_access=fixture.importlib.import_module('ComfyUI_zura_nodes.paintout.media_access')
+        media_access.grant_native_selection(movie)
+        info=paint.describe(str(movie))
         with av.open(str(movie)) as clip:
             native=next(clip.decode(video=0));self.assertEqual(int(native.colorspace),6);self.assertEqual(int(native.color_range),1)
             self.assertTrue(any(stream.type=='data' for stream in clip.streams),'Routine native timecode data remains admitted')

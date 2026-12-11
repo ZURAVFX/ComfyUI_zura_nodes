@@ -14,7 +14,7 @@ class StaticMasks(unittest.TestCase):
  def setUp(self):
   self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.source=self.root/'source.mkv';self.source.write_bytes(b'source')
   self.info={'width':128,'height':64,'count':9,'kind':'video','path':str(self.source),'fps':24}
-  self.patches=[patch.object(store,'project_root',return_value=self.root/'projects'),patch.object(static,'describe',side_effect=lambda _:self.info)]
+  self.patches=[patch.dict(sys.modules,folder_paths=types.SimpleNamespace(get_input_directory=lambda:str(self.root),get_user_directory=lambda:str(self.root))),patch.object(store,'project_root',return_value=self.root/'projects'),patch.object(static,'describe',side_effect=lambda _:self.info)]
   for p in self.patches:p.start();self.addCleanup(p.stop)
   self.project=store.save_project(data={'draft':{'source':str(self.source),'startFrame':2,'frameCount':5}})['id']
  def body(self):return {'project':self.project,'source':str(self.source),'expected_revision':store.load_project(self.project)['revision'],'startFrame':2,'frameCount':5}

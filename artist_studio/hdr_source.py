@@ -111,11 +111,12 @@ class ZuraHDRLoadAudioRange:
 
 
 def load_hdr_audio_range(source, start_frame, frame_count, fps, max_frames, *, start_seconds=None, allow_tail_hold=False, source_duration=None):
-    from ..paintout.paintout import resolve_input
+    from ..paintout.media_access import LOCAL_AUDIO_INPUT, resolve_media
     import av
     if type(max_frames) is not int or not 1<=max_frames<=257 or type(start_frame) is not int or start_frame<0 or type(frame_count) is not int or not 1<=frame_count<=max_frames or not isinstance(fps,(float,int)) or isinstance(fps,bool) or not math.isfinite(fps) or not 1<=fps<=120:
         raise ValueError('Choose a valid audio frame range and frame rate.')
-    path=resolve_input(source)
+    path=resolve_media(source,allow_relative=True,allow_audio=True)
+    if not path.is_file(): raise ValueError('Choose a supported audio or video file.')
     executable=shutil.which('ffmpeg')
     if not executable: raise ValueError('FFmpeg is required to restore the source audio.')
     if start_seconds is not None and (isinstance(start_seconds,bool) or not isinstance(start_seconds,(float,int)) or not math.isfinite(start_seconds) or start_seconds < 0):
@@ -127,7 +128,7 @@ def load_hdr_audio_range(source, start_frame, frame_count, fps, max_frames, *, s
     # Decode one extra frame of audio, then trim to the exact video duration.
     # AAC timestamp rounding at fractional frame rates can otherwise leave a
     # valid selection a few samples short even when more audio follows.
-    result=subprocess.run([executable,'-hide_banner','-loglevel','error','-i',str(path),
+    result=subprocess.run([executable,'-hide_banner','-loglevel','error',*LOCAL_AUDIO_INPUT,'-i',str(path),
         '-ss',str(start_frame/fps if start_seconds is None else start_seconds),'-t',str(duration+1/fps),'-map','0:a:0','-vn','-ac','2','-ar','48000',
         '-c:a','pcm_f32le','-f','wav','pipe:1'],capture_output=True)
     if result.returncode:

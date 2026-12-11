@@ -18,18 +18,21 @@ Choose **Video → Zura SwitchX** in Zura Studio. Use it for a new location, a l
 
 ## Render a SwitchX shot on Google Colab
 
-Open standalone Zura Studio on the workstation running ComfyUI. Select **Video → Zura SwitchX**. **Render on Colab** sends the current Native Ref2VA or Mask-guided Ref2VA graph and the media it references to your Google account. The GPU request uses your Colab compute units. **Generate shot** runs the local workflow. Colab support is in preview. Local transfer and rendering checks have passed, and an authenticated Colab GPU run is still pending.
+Open standalone Zura Studio on the workstation running ComfyUI. Select **Video → Zura SwitchX**. **Render on Colab** sends the current Native Ref2VA or Mask-guided Ref2VA graph and the media it references to your Google account. A prepared GPU runtime can use your Colab compute units even while idle. **Generate shot** runs the local workflow. Colab support is in preview. Local transfer and rendering checks have passed, and an authenticated Colab GPU run is still pending.
 
 ### Connect your account
 
 - On **Windows**, start your default WSL Linux distribution. If it already has the Google Colab CLI, the helper uses that installation. To install the CLI through the helper, have `uv` available inside WSL. Double-click `Setup_SwitchX_Colab_Windows.cmd` in the Zura Nodes folder and follow Google's sign-in instructions in the terminal.
 - On **Linux or macOS**, run `uv tool install --python 3.12 google-colab-cli`, then run `python artist_studio/colab_transport.py setup` from the Zura Nodes folder.
-- Use the Google account with your AI Pro plan. In SwitchX, expand **Colab connection** and select **Check connection**. This checks account access without allocating a GPU.
+- Use the Google account that owns your runtime. Prepare a **dedicated, single-use** session through your Colab CLI before starting ComfyUI. Use a name in the form switchx- followed by 32 lowercase hexadecimal digits. Do not point this at a session shared with another user or job. Studio will stop it at the end of the job.
+- On that remote session, prepare /content/switchx-runtime/ComfyUI with the fixed ComfyUI revision named COMFY_COMMIT in [the worker](../artist_studio/switchx_colab_worker.py). Put ZURAVFX/ComfyUI_zura_nodes at ZURA_COMMIT under its custom_nodes/ComfyUI_zura_nodes folder. For depth guidance also prepare Fannovel16/comfyui_controlnet_aux at DEPTH_PACK_COMMIT under custom_nodes/comfyui_controlnet_aux. Check out those exact revisions.
+- On the remote session, install FFmpeg and create /content/switchx-runtime/python with Python's venv module. Using that environment's Python, install the requirements.txt of the above checkouts. After setup succeeds, create an empty installed marker at /content/switchx-runtime/installed. Also create installed-depth there when the depth dependencies are installed. These are explicit operator steps; the node does not run package installers or Git fetches during renders. Mount Google Drive only if you intend to reuse its model cache.
+- On the workstation running ComfyUI, set SWITCHX_COLAB_SESSION to the exact name of the prepared session before launching ComfyUI. Select **Check connection** in SwitchX to check account access without allocating another runtime. It does not verify the remote installation.
 
 ### Run the first shot
 
 1. Add a short SDR clip, a reference image and a prompt. For a masked edit, add the matching matte. Start with a two-second clip and the eight-step Turbo setting.
-2. Select **Render on Colab**. The workstation packages the shot. Colab requests an A100 when available, installs the required ComfyUI nodes and fetches the selected model files. The eight-step native graph selects about 42 GB of model files. Replacing a masked region adds roughly 4.5 GB of ControlNet weights. Model setup uses part of the allocated runtime.
+2. Select **Render on Colab**. The workstation packages the shot. Studio uses the prepared session and fetches only the selected model weights. Use an A100 or another compatible CUDA GPU for that session. The eight-step native graph selects about 42 GB of model files. Replacing a masked region adds roughly 4.5 GB of ControlNet weights. Model setup uses part of the allocated runtime.
 3. Keep ComfyUI running while the job uploads, renders and downloads. You can close the workspace and reopen it in the same browser to see the job again. **Cancel run** requests cancellation and runtime release.
 4. Review the returned preview in SwitchX and select **Save master**. The master is also stored under `ComfyUI/output/switchx_colab/<job-id>/`. The workstation requests release of that job's runtime after the download.
 

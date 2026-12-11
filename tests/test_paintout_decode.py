@@ -21,6 +21,12 @@ native = importlib.import_module(package.__name__+'.paintout')
 
 
 class PaintoutDecodeTests(unittest.TestCase):
+    def setUp(self):
+        folders = sys.modules.setdefault('folder_paths', types.ModuleType('folder_paths'))
+        p = patch.object(folders, 'get_input_directory', return_value=str(ROOT/'input'), create=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Requires FFmpeg')
     def test_fractional_60fps_preserves_every_frame_and_nonzero_range(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -29,6 +35,8 @@ class PaintoutDecodeTests(unittest.TestCase):
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                             'testsrc2=size=64x64:rate=60000/1001', '-frames:v', '30',
                             '-c:v', 'ffv1', str(video)], check=True, capture_output=True)
+            from paintout_decode_test.media_access import grant_native_selection
+            grant_native_selection(video)
             data = native.describe(video)
             with patch.object(native.tempfile, 'gettempdir', return_value=temporary):
                 all_frames = list(native.frames(data, 0, 30))
@@ -77,6 +85,8 @@ class PaintoutDecodeTests(unittest.TestCase):
                             '-frames:v', '2', '-c:v', 'ffv1', '-level', '3',
                             '-pix_fmt', 'bgra', str(path)],
                            input=source_bgra.tobytes(), check=True, capture_output=True)
+            from paintout_decode_test.media_access import grant_native_selection
+            grant_native_selection(path)
             source = native.describe(path)
             self.assertEqual(source['fps_rational'], '30000/1001')
             self.assertEqual(native.selected_space(source, 'srgb_display'), 'srgb_display')

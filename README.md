@@ -99,3 +99,18 @@ See [contributing and checks](CONTRIBUTING.md) for the repository layout and loc
 ## Licence
 
 Original Zura code is **AGPL-3.0-only**. The ComfyLink adapter includes MIT-licensed files with their original notices; see [the adapter guide](docs/COMFYLINK.md) and [MIT licence](comfylink/MIT-LICENSE.txt). See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and the bundled licences for upstream components. Model weights retain their own licences.
+
+
+### Local media and model storage
+
+Paintout reads files from the configured ComfyUI input, output and temp
+directories. On Windows, the Studio's native file picker can also approve a
+specific external clip, still, or frame-sequence folder. External selections
+last for the current ComfyUI process; reselect them after restarting. If you
+are connecting from another computer, upload the media through Studio or use
+ComfyUI input rather than typing absolute paths on the server.
+
+Configure shared model folders from the ComfyUI workstation. Separate stems
+uses the fixed FV4 checkpoint inside the configured ComfyUI models directory
+and writes its WAV tracks inside the configured output directory. Use a
+regular file for the checkpoint rather than a link out of its folder.

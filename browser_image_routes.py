@@ -1,12 +1,14 @@
 """Same-origin controls for the existing website-account image nodes."""
 from aiohttp import web
 from .media_source import require_same_origin
+from .comfylink.security import require_local
 
 
 def register(routes):
     @routes.post('/zura/browser_image_login')
     async def login(request):
         require_same_origin(request)
+        require_local(request)
         from .web_sessions import start_login
         try:
             data = await request.json()
@@ -20,6 +22,7 @@ def register(routes):
     @routes.post('/zura/browser_image_cancel')
     async def cancel(request):
         require_same_origin(request)
+        require_local(request)
         from .web_sessions import cancel_login
         try:
             data = await request.json()
@@ -33,6 +36,7 @@ def register(routes):
     @routes.get('/zura/browser_image_status')
     async def status(request):
         require_same_origin(request)
+        require_local(request)
         from .web_sessions import login_status
         try:
             return web.json_response(login_status(str(request.query.get('provider', ''))), headers={'Cache-Control': 'no-store'})

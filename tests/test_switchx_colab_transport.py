@@ -43,6 +43,8 @@ if args[0] == 'exec':
     assert code.is_file()
     if code.name == "transfer.py":
         sys.exit(subprocess.run([sys.executable, str(code)], cwd=vm).returncode)
+    if (root / 'fail-worker').exists():
+        sys.exit(1)
     print('SwitchX: Compositing the final frame.')
     if (root / 'long-job').exists():
         import time
@@ -80,10 +82,22 @@ class TransportTests(unittest.TestCase):
         patcher = patch.object(transport, "_cli", return_value=[sys.executable, str(self.cli)])
         patcher.start()
         self.addCleanup(patcher.stop)
-        env = patch.dict("os.environ", {"SWITCHX_COLAB_DRIVE": "0"})
+        self.session = "switchx-" + "a" * 32
+        env = patch.dict("os.environ", {"SWITCHX_COLAB_SESSION": self.session})
         env.start()
         self.addCleanup(env.stop)
         self.progress = []
+        self.mark_runtime()
+
+    def mark_runtime(self):
+        runtime = self.job / "vm" / "switchx-runtime"
+        runtime.mkdir(parents=True, exist_ok=True)
+        (runtime / "installed").touch()
+
+    def reset_mock_vm(self):
+        import shutil
+        shutil.rmtree(self.job / "vm")
+        self.mark_runtime()
 
     @property
     def calls(self):
@@ -99,14 +113,32 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(output.read("output.mov"), b"test media")
         calls = self.calls
         self.assertEqual([c[0] for c in calls], [
-            "usage", "new", "usage", "upload", "exec", "exec", "download", "download", "stop"
+            "usage", "exec", "usage", "upload", "exec", "exec", "download", "download", "stop"
         ])
-        session = calls[1][2]
-        self.assertRegex(session, r"^switchx-[a-f0-9]{32}$")
-        self.assertEqual(calls[1], ["new", "-s", session, "--gpu", "A100"])
-        self.assertEqual({tuple(c[1:3]) for c in calls if c[0] != "usage"}, {("-s", session)})
+        self.assertEqual({tuple(c[1:3]) for c in calls if c[0] != "usage"}, {("-s", self.session)})
         self.assertIn("Compositing the final frame.", self.progress)
         self.assertFalse(list(self.job.glob("*.session")))
+
+    def test_unprepared_session_never_connects_uploads_or_allocates(self):
+        with patch.dict("os.environ", {"SWITCHX_COLAB_SESSION": ""}):
+            self.assertFalse(transport.check_connection()["ready"])
+            with self.assertRaisesRegex(transport.ColabError, "Prepare a dedicated"):
+                self.render()
+        self.assertFalse((self.job / "calls").exists())
+
+    def test_preflight_does_not_upload_or_stop_an_unprepared_session(self):
+        (self.job / "vm" / "switchx-runtime" / "installed").unlink()
+        with self.assertRaisesRegex(transport.ColabError, "not prepared"):
+            self.render()
+        self.assertEqual([c[0] for c in self.calls], ["usage", "exec"])
+
+    def test_preflight_leaves_existing_media_alone(self):
+        source = self.job / "vm" / "input.zip"
+        source.write_bytes(b"separate test job")
+        with self.assertRaisesRegex(transport.ColabError, "already been used"):
+            self.render()
+        self.assertEqual(source.read_bytes(), b"separate test job")
+        self.assertNotIn("upload", [c[0] for c in self.calls])
 
     def test_read_only_check_and_auth_error_need_no_runtime(self):
         status = transport.check_connection()
@@ -158,11 +190,11 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(Path(argv[-1]), stage)
         probe.assert_called_once()
 
-    def test_cancel_between_allocation_and_upload_releases(self):
+    def test_cancel_before_upload_releases_the_selected_session(self):
         cancelled = lambda: "Uploading SwitchX inputs." in self.progress
         with self.assertRaises(transport.ColabCancelled):
             self.render(cancelled=cancelled)
-        self.assertEqual([c[0] for c in self.calls], ["usage", "new", "usage", "stop"])
+        self.assertEqual([c[0] for c in self.calls], ["usage", "exec", "usage", "stop"])
 
     def test_cancel_during_remote_execution_stops_its_vm(self):
         (self.job / "long-job").touch()
@@ -177,8 +209,9 @@ class TransportTests(unittest.TestCase):
         self.assertFalse((self.job / "calls").is_file())
 
     def test_failed_inference_and_bad_download_both_release_without_publishing(self):
-        for flag in ("fail-exec", "bad-zip"):
+        for flag in ("fail-worker", "bad-zip"):
             with self.subTest(flag=flag):
+                self.reset_mock_vm()
                 marker = self.job / flag
                 marker.touch()
                 with self.assertRaises(transport.ColabError):
@@ -203,9 +236,8 @@ class TransportTests(unittest.TestCase):
         transport.stop_abandoned(self.job)
 
     def test_cpu_smoke_uses_no_gpu_or_drive(self):
-        with patch.dict("os.environ", {"SWITCHX_COLAB_DRIVE": "1"}):
-            self.render(gpu=None)
-        self.assertNotIn("--gpu", self.calls[1])
+        self.render(gpu=None)
+        self.assertNotIn("new", [c[0] for c in self.calls])
         self.assertNotIn("drivemount", [c[0] for c in self.calls])
 
     def test_unavailable_live_meter_does_not_interrupt_render(self):

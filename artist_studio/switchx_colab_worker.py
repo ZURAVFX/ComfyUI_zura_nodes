@@ -118,42 +118,27 @@ def read_bundle(source, inputs):
     return graph, terminal
 
 
-def checkout(folder, repository, sha):
-    if folder.is_dir() and (folder / ".git").is_dir():
-        actual = subprocess.check_output(["git", "-C", str(folder), "rev-parse", "HEAD"], text=True)
-        if actual.strip() == sha:
-            return
-        raise RuntimeError(f"Unexpected {folder.name} revision in the runtime.")
-    folder.mkdir(parents=True, exist_ok=True)
-    for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", f"https://github.com/{repository}.git", sha],
-                 ["checkout", "-q", "--detach", sha]):
-        subprocess.run(["git", "-C", str(folder), *args], check=True)
-
-
-def install_runtime(work, depth):
+def prepared_runtime(work, depth):
+    """Use the operator's prepared environment; do not install or fetch code."""
     comfy = work / "ComfyUI"
     zura = comfy / "custom_nodes" / "ComfyUI_zura_nodes"
-    progress("Preparing pinned ComfyUI and Zura nodes")
-    checkout(comfy, "Comfy-Org/ComfyUI", COMFY_COMMIT)
-    checkout(zura, "ZURAVFX/ComfyUI_zura_nodes", ZURA_COMMIT)
-    packs = [comfy, zura]
-    if depth:
-        aux = comfy / "custom_nodes" / "comfyui_controlnet_aux"
-        checkout(aux, "Fannovel16/comfyui_controlnet_aux", DEPTH_PACK_COMMIT)
-        packs.append(aux)
-    if not shutil.which("ffmpeg"):
-        subprocess.run(["apt-get", "-qq", "update"], check=True)
-        subprocess.run(["apt-get", "-qq", "install", "-y", "ffmpeg"], check=True)
-    env = work / "python"
-    if not (env / "bin/python").exists():
-        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(env)], check=True)
-    python = env / "bin/python"
+    aux = comfy / "custom_nodes" / "comfyui_controlnet_aux"
+    python = work / "python/bin/python"
     marker = work / ("installed-depth" if depth else "installed")
-    if not marker.exists():
-        requirements = [arg for pack in packs for arg in ("-r", str(pack / "requirements.txt"))]
-        subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-                        "--no-cache-dir", *requirements], check=True)
-        marker.touch()
+    message = "Prepare the dedicated Colab session first. See docs/SWITCHX.md."
+    if not marker.is_file() or not python.is_file() or not shutil.which("ffmpeg"):
+        raise RuntimeError(message)
+    packs = [(comfy, COMFY_COMMIT), (zura, ZURA_COMMIT)]
+    if depth:
+        packs.append((aux, DEPTH_PACK_COMMIT))
+    for path, revision in packs:
+        try:
+            head = subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"],
+                                           text=True, timeout=10, stderr=subprocess.DEVNULL).strip()
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeError(message) from None
+        if head != revision:
+            raise RuntimeError(f"Unexpected {path.name} revision. {message}")
     return comfy, zura, python
 
 
@@ -398,7 +383,7 @@ def main(root=Path("/content")):
         inputs, output, logfile = job / "inputs", job / "output", job / "comfy.log"
         graph, terminal = read_bundle(root / "input.zip", inputs)
         kinds = {node["class_type"] for node in graph.values()}
-        comfy, zura, python = install_runtime(root / "switchx-runtime", "DepthAnythingV2Preprocessor" in kinds)
+        comfy, zura, python = prepared_runtime(root / "switchx-runtime", "DepthAnythingV2Preprocessor" in kinds)
         progress("Starting ComfyUI on the runtime")
         with logfile.open("wb") as log:
             proc, base = start_server(comfy, python, inputs, output, job, log)

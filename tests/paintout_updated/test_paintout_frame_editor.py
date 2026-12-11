@@ -35,7 +35,7 @@ class ContainerFrameCountTests(unittest.TestCase):
         pixels=np.empty((2,64,64,3),dtype='<u2')
         pixels[0]=[1,32769,65535]
         pixels[1]=[4097,19001,62003]
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, mock_patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             path=pathlib.Path(directory)/'rgb16.mkv'
             subprocess.run(['ffmpeg','-v','error','-f','rawvideo','-pixel_format','rgb48le','-video_size','64x64','-framerate','25','-i','pipe:0','-c:v','ffv1','-pix_fmt','gbrp16le','-y',str(path)],input=pixels.tobytes(),capture_output=True,check=True)
             info=core.describe(str(path))
@@ -49,7 +49,7 @@ class ContainerFrameCountTests(unittest.TestCase):
         pixels[0]=255
         pixels[1]=[17,128,254]
         pixels[2]=[230,91,37]
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, mock_patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             path=pathlib.Path(directory)/'rgb8.mkv'
             subprocess.run(['ffmpeg','-v','error','-f','rawvideo','-pixel_format','rgb24','-video_size','64x64','-framerate','24000/1001','-i','pipe:0','-c:v','ffv1','-y',str(path)],input=pixels.tobytes(),capture_output=True,check=True)
             info=core.describe(str(path))
@@ -64,7 +64,7 @@ class ContainerFrameCountTests(unittest.TestCase):
     def test_matroska_without_frame_metadata_has_exact_decoded_count(self):
         import subprocess
         core=sys.modules['zura_frame_test.paintout']
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, mock_patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             path=pathlib.Path(directory)/'mask.mkv'
             subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=black:s=64x64:r=24000/1001','-frames:v','9','-c:v','ffv1',str(path)],capture_output=True,check=True)
             info=core.describe(str(path))
@@ -81,7 +81,7 @@ class ExternalFrameReferenceTests(unittest.TestCase):
         pixels = np.zeros((64, 64, 3), dtype=np.uint8)
         pixels[:, :32] = [230, 91, 37]
         pixels[:, 32:] = [39, 174, 229]
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, mock_patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             source = pathlib.Path(directory) / 'untagged.mkv'
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', '64x64', '-framerate', '25', '-i', 'pipe:0', '-frames:v', '1', '-c:v', 'ffv1', '-pix_fmt', 'yuv444p', '-y', str(source)], input=pixels.tobytes(), capture_output=True, check=True)
             description = core.describe(str(source))
@@ -356,7 +356,7 @@ class FrameEditTests(unittest.TestCase):
 
     def test_rotated_video_is_rejected_before_raw_frame_reshape(self):
         core = sys.modules['zura_frame_test.paintout']
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, mock_patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_input_directory=lambda: temp)}):
             path = pathlib.Path(temp) / 'phone.mp4'
             path.write_bytes(b'fixture')
             response = types.SimpleNamespace(stdout='{"streams":[{"width":1920,"height":1080,"side_data_list":[{"rotation":90}]}]}')
@@ -480,7 +480,8 @@ class FrameEditTests(unittest.TestCase):
                 saved = editor.ZuraPaintoutFrameComposite().save(metadata, torch.ones_like(crop), False)
             row = saved['ui']['zura_frame'][0]
             self.assertTrue(pathlib.Path(row['png_file']).exists())
-            master = read_image(row['file'])
+            with mock_patch.dict(sys.modules, {'folder_paths': paths}):
+                master = read_image(row['file'])
             np.testing.assert_array_equal(master[mask == 0], original[mask == 0])
             self.assertEqual(row['colour_space'], 'srgb_display')
 

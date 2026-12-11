@@ -24,10 +24,12 @@ class BrowserRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.modules.start()
         self.addCleanup(self.modules.stop)
 
-    def request(self, data=None, headers=None):
+    def request(self, data=None, headers=None, peer='127.0.0.1'):
         async def body():
             return data
-        return types.SimpleNamespace(host='127.0.0.1:8188', headers=headers or {},
+        request_headers = {'Host': '127.0.0.1:8188', **(headers or {})}
+        return types.SimpleNamespace(host=request_headers['Host'], headers=request_headers, scheme='http',
+                                     transport=Mock(get_extra_info=Mock(return_value=(peer, 12345))),
                                      query={'provider': 'gemini'}, json=body)
 
     async def test_only_explicit_login_starts_session_access(self):
@@ -43,6 +45,16 @@ class BrowserRoutesTest(unittest.IsolatedAsyncioTestCase):
             for headers in ({'Origin': 'https://other.example'}, {'Sec-Fetch-Site': 'cross-site'}):
                 with self.assertRaises(web.HTTPForbidden):
                     await handler(self.request({'provider': 'gemini'}, headers))
+        self.sessions.start_login.assert_not_called()
+        self.sessions.login_status.assert_not_called()
+        self.sessions.cancel_login.assert_not_called()
+
+    async def test_session_controls_require_local_client_and_host(self):
+        for handler in self.routes.values():
+            for request in (self.request(peer='192.0.2.7'),
+                            self.request(headers={'Host': 'studio.example', 'Origin': 'http://studio.example'})):
+                with self.assertRaises(web.HTTPForbidden):
+                    await handler(request)
         self.sessions.start_login.assert_not_called()
         self.sessions.login_status.assert_not_called()
         self.sessions.cancel_login.assert_not_called()

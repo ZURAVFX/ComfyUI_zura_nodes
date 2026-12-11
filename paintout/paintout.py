@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .media_tools import find_media_tool
+from .media_access import LOCAL_VIDEO_INPUT, resolve_media
 import json, math, re, subprocess, hashlib, tempfile, uuid, shutil, time
 from pathlib import Path
 from fractions import Fraction
@@ -64,7 +65,7 @@ def read_image(path):
 @lru_cache(maxsize=64)
 def _decoded_video_count(path, size, modified_ns):
     # Matroska and some camera containers omit nb_frames and stream duration.
-    result=subprocess.run([find_media_tool('ffprobe'),'-v','error','-select_streams','v:0','-count_frames','-show_entries','stream=nb_read_frames','-of','json',path],capture_output=True,check=True,text=True)
+    result=subprocess.run([find_media_tool('ffprobe'),'-v','error',*LOCAL_VIDEO_INPUT,'-select_streams','v:0','-count_frames','-show_entries','stream=nb_read_frames','-of','json',path],capture_output=True,check=True,text=True)
     count=int(json.loads(result.stdout)['streams'][0].get('nb_read_frames',0))
     if count<1:raise ValueError('The video contains no decodable frames.')
     return count
@@ -91,14 +92,15 @@ def describe(path,cancel=None):
     if cancel is not None and cancel.is_set():raise ValueError('Media inspection was cancelled. The original is retained.')
     p=resolve_input(path)
     if p.is_dir():
-        files=sorted([x for x in p.iterdir() if x.suffix.lower() in ('.exr','.png','.tif','.tiff')],key=natural)
+        files=sorted([resolve_input(x) for x in p.iterdir()
+                      if x.suffix.lower() in ('.exr','.png','.tif','.tiff')],key=natural)
         if not files: raise ValueError(f'No EXR/PNG/TIFF frames in {p}')
         shape=read_image(files[0]).shape
         return dict(kind='sequence',files=[str(x) for x in files],width=shape[1],height=shape[0],count=len(files))
     if p.suffix.lower() in ('.exr','.png','.tif','.tiff','.jpg','.jpeg','.webp'):
         shape=read_image(p).shape
         return dict(kind='sequence',files=[str(p)],width=shape[1],height=shape[0],count=1)
-    payload=_media_probe([find_media_tool('ffprobe'),'-v','error','-select_streams','v:0','-show_streams','-show_format','-of','json',str(p)],cancel)
+    payload=_media_probe([find_media_tool('ffprobe'),'-v','error',*LOCAL_VIDEO_INPUT,'-select_streams','v:0','-show_streams','-show_format','-of','json',str(p)],cancel)
     probe=json.loads(payload);s=probe['streams'][0]
     comment=probe.get('format',{}).get('tags',{}).get('comment','')
     working_space=comment.removeprefix('Zura working RGB: ') if comment.startswith('Zura working RGB: ') and s.get('codec_name')=='prores' and s.get('codec_tag_string') in ('ap4h','ap4x') else None
@@ -113,18 +115,13 @@ def describe(path,cancel=None):
         if cancel is None:
             stat=p.stat();count=_decoded_video_count(str(p),stat.st_size,stat.st_mtime_ns)
         else:
-            payload=_media_probe([find_media_tool('ffprobe'),'-v','error','-select_streams','v:0','-count_frames','-show_entries','stream=nb_read_frames','-of','json',str(p)],cancel)
+            payload=_media_probe([find_media_tool('ffprobe'),'-v','error',*LOCAL_VIDEO_INPUT,'-select_streams','v:0','-count_frames','-show_entries','stream=nb_read_frames','-of','json',str(p)],cancel)
             count=int(json.loads(payload)['streams'][0].get('nb_read_frames',0))
             if count<1:raise ValueError('The video contains no decodable frames.')
     return dict(kind='video',path=str(p),width=int(s['width']),height=int(s['height']),fps=fps,fps_rational=str(Fraction(s['avg_frame_rate'])),transfer=s.get('color_transfer'),primaries=s.get('color_primaries'),matrix=s.get('color_space'),range=s.get('color_range'),pixel_format=s.get('pix_fmt'),video_codec=s.get('codec_name'),count=int(count),**({'working_space':working_space,'resolved_colour':working_space} if working_space else {}))
 
 def resolve_input(path):
-    p=Path(path).expanduser()
-    if not p.is_absolute():
-        import folder_paths
-        p=Path(folder_paths.get_input_directory())/p
-    if not p.exists():raise ValueError(f'Input does not exist: {p}')
-    return p
+    return resolve_media(path, allow_relative=True)
 
 def prune_frame_cache(directory, reserve=0, keep=None):
     """Bound this application's disposable decoded RGB cache to 12 GiB / 24 h."""
@@ -160,13 +157,14 @@ def frames(d,start,count):
     # Preserve encoded RGB values; colour conversion follows decoding.
     # FFmpeg 7 defaults rawvideo to 25 fps after this filter chain. Keep every
     # decoded source frame, including 59.94 fps footage, rather than drop/duplicate.
-    cmd=[find_media_tool('ffmpeg'),'-v','error','-i',d['path'],'-vf',vf,'-an','-sn','-fps_mode','passthrough','-f','rawvideo','-pix_fmt',raw_format,'-']
+    source = resolve_input(d['path'])
+    cmd=[find_media_tool('ffmpeg'),'-v','error',*LOCAL_VIDEO_INPUT,'-i',str(source),'-vf',vf,'-an','-sn','-fps_mode','passthrough','-f','rawvideo','-pix_fmt',raw_format,'-']
     # Windows anonymous pipes throttle large RGB streams. Reuse an uncompressed
     # temporary disk cache instead, while retaining 16-bit decoded RGB precision.
     frame_bytes=d['width']*d['height']*3*component_bytes
     size=frame_bytes*count
     cache_dir=Path(tempfile.gettempdir())/'zura_paintout_rgb';cache_dir.mkdir(exist_ok=True)
-    key=hashlib.sha256(('frame-exact-v3|'+raw_format+'|'+str(Path(d['path']).resolve())+str(Path(d['path']).stat().st_mtime_ns)+vf+str(count)).encode()).hexdigest()
+    key=hashlib.sha256(('frame-exact-v3|'+raw_format+'|'+str(source)+str(source.stat().st_mtime_ns)+vf+str(count)).encode()).hexdigest()
     cached=cache_dir/(key+'.rgb')
     prune_frame_cache(cache_dir, reserve=0 if cached.exists() else min(size, 8*1024**3), keep=cached)
     if size<=8*1024**3 and (cached.exists() or shutil.disk_usage(cache_dir).free>size*1.2):

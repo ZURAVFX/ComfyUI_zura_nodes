@@ -16,6 +16,7 @@ from unittest.mock import patch
 import numpy as np
 from scipy.signal import correlate, correlation_lags
 import v2_bootstrap
+import folder_paths
 
 for name, path in [('ComfyUI_zura_nodes.artist_studio', 'artist_studio'),
                    ('ComfyUI_zura_nodes.paintout', 'paintout')]:
@@ -53,7 +54,7 @@ class HDRSwatchFixtureTests(unittest.TestCase):
         samples_per_frame, start, count = 2002, 7, 9
         rng = np.random.default_rng(904)
         audio = (rng.standard_normal(30 * samples_per_frame) * .08).astype('<f4')
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.object(folder_paths,'get_input_directory',return_value=directory):
             root = Path(directory); sound = root / 'audio.f32'; video = root / 'hlg.mov'
             sound.write_bytes(audio.tobytes())
             subprocess.run([ffmpeg, '-v', 'error', '-f', 'lavfi', '-i',
@@ -82,7 +83,7 @@ class HDRSwatchFixtureTests(unittest.TestCase):
         if 'libx265' not in encoders:self.skipTest('libx265 is required')
         y,cb,cr=500,460,600
         frame=np.full((32,32),y,dtype='<u2').tobytes()+np.full((16,16),cb,dtype='<u2').tobytes()+np.full((16,16),cr,dtype='<u2').tobytes()
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.object(folder_paths,'get_input_directory',return_value=directory):
             raw=Path(directory)/'p3.yuv';raw.write_bytes(frame)
             output=Path(directory)/'p3.mp4'
             subprocess.run([ffmpeg,'-v','error','-f','rawvideo','-pix_fmt','yuv420p10le','-color_range','tv','-colorspace','bt709','-s','32x32','-r','24','-i',str(raw),'-frames:v','1','-c:v','libx265','-x265-params','lossless=1:log-level=error:pools=1:colorprim=smpte432:transfer=smpte2084:colormatrix=bt709','-pix_fmt','yuv420p10le','-color_primaries','smpte432','-color_trc','smpte2084','-colorspace','bt709','-color_range','tv','-y',str(output)],capture_output=True,check=True)
@@ -110,7 +111,7 @@ class HDRSwatchFixtureTests(unittest.TestCase):
         y = np.tile(np.repeat(np.array(codes, dtype='<u2'), 16), (32, 1))
         chroma = np.full((16, 48), 512, dtype='<u2')
         frame = y.tobytes() + chroma.tobytes() * 2
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.object(folder_paths,'get_input_directory',return_value=directory):
             raw = Path(directory) / 'swatches.yuv'
             raw.write_bytes(frame * 2)
             for transfer in ('smpte2084', 'arib-std-b67'):
@@ -133,7 +134,6 @@ class HDRSwatchFixtureTests(unittest.TestCase):
                         image,mask,plate,*_=paintout.ZuraPaintoutFullFrame().prepare(str(output),handoff['colour_space'],0,2,24,0,768,0,0,
                             processing_mode='HDR (ACEScct)',framing_mode='Source resolution (pad, no resize)',render_width=128,render_height=64)
                         self.assertEqual(plate['space'],'hlg_rec2020');self.assertEqual(plate['processing'],'HDR (ACEScct)')
-                        import folder_paths
                         with patch.object(folder_paths,'get_output_directory',return_value=str(directory),create=True):
                             result=paintout.ZuraPaintoutUncrop().save(image,plate,'handoff-check','float32',False,export_format='EXR + HLG video',motion_preview=False)
                         target=Path(result['result'][0]);self.assertEqual(len(list(target.glob('frame_*.exr'))),2)

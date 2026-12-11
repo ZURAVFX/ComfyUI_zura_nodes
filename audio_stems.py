@@ -22,9 +22,26 @@ MODEL_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1,
     multi_stft_hop_size=147, multi_stft_normalized=False)
 
 
+def _fixed_path(root, *parts):
+    canonical_root = Path(root).resolve()
+    expected = canonical_root.joinpath(*parts)
+    # The configured Comfy root may live on another drive, but this node
+    # never follows a redirected subfolder or checkpoint below that root.
+    if expected.resolve() != expected:
+        raise ValueError("Keep stem models and outputs in their configured ComfyUI folders.")
+    return expected
+
+
 def checkpoint_path():
     import folder_paths
-    return Path(folder_paths.models_dir) / "audio_separation" / CHECKPOINT
+    return _fixed_path(folder_paths.models_dir, "audio_separation", CHECKPOINT)
+
+
+def checkpoint_available():
+    try:
+        return checkpoint_path().is_file()
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 @lru_cache(maxsize=2)
@@ -33,7 +50,8 @@ def _valid_checkpoint(path, size, modified):
         return file_digest(stream, "sha256").hexdigest() == DIGEST
 
 
-def read_model(path):
+def read_model():
+    path = checkpoint_path()
     import torch
     try:
         from bs_roformer import MelBandRoformer
@@ -129,13 +147,16 @@ class ZuraSplitAudioStems:
 
     @classmethod
     def IS_CHANGED(cls, audio, overlap):
-        path = checkpoint_path()
-        return path.stat().st_mtime_ns if path.is_file() else -1
+        try:
+            path = checkpoint_path()
+            return path.stat().st_mtime_ns if path.is_file() else -1
+        except (OSError, RuntimeError, ValueError):
+            return -1
 
     def split(self, audio, overlap):
         import comfy.model_management as models
         from comfy.utils import ProgressBar
-        model = read_model(checkpoint_path())
+        model = read_model()
         bar = ProgressBar(1)
         return separate(audio, model, models.get_torch_device(), overlap,
                         models.throw_exception_if_processing_interrupted,
@@ -156,7 +177,7 @@ class ZuraSaveAudioStems:
         import folder_paths
         import soundfile
         subfolder = f"ZURA STUDIO/audio/stems/{uuid4().hex}"
-        folder = Path(folder_paths.get_output_directory()) / subfolder
+        folder = _fixed_path(folder_paths.get_output_directory(), *subfolder.split("/"))
         folder.mkdir(parents=True, exist_ok=False)
         tracks = []
         for name, audio in (("vocals", vocals), ("instrumental", instrumental)):
@@ -177,6 +198,6 @@ def register_routes(server):
 
     @server.routes.get("/zura/audio/stems/readiness")
     async def readiness(request):
-        return web.json_response({"checkpoint": checkpoint_path().is_file(),
+        return web.json_response({"checkpoint": checkpoint_available(),
                                   "dependencies": all(find_spec(p) is not None for p in ("bs_roformer", "beartype", "einops", "librosa", "rotary_embedding_torch", "soundfile", "torchaudio")),
                                   "source": MODEL_SOURCE})

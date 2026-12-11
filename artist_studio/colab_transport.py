@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 import zipfile
 from collections.abc import Callable
 
@@ -21,6 +20,15 @@ _SETUP = "Run python colab_transport.py setup from the artist_studio folder in a
 # The shell program is constant. All arguments (including paths) are passed separately.
 _WSL_COLAB = 'export PATH="$HOME/.local/bin:$PATH"; exec colab "$@"'
 _PART_BYTES = 8 * 1024 * 1024
+_SESSION_NAME = re.compile(r"switchx-[0-9a-f]{32}")
+_PREPARE = "Prepare a dedicated Colab session and set SWITCHX_COLAB_SESSION. See docs/SWITCHX.md."
+
+
+def _prepared_session():
+    name = os.environ.get("SWITCHX_COLAB_SESSION", "")
+    if not _SESSION_NAME.fullmatch(name):
+        raise ColabError(_PREPARE)
+    return name
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -180,6 +188,7 @@ def _record_usage(prefix, job_dir, before, on_progress, cancelled):
 def check_connection() -> dict:
     """Read account usage without allocating, interrupting or resuming any session."""
     try:
+        _prepared_session()
         return _connection(_cli())
     except ColabError as exc:
         return {"ready": False, "message": str(exc), "compute_units": None, "units_per_hour": None}
@@ -293,7 +302,7 @@ class _JobFiles:
 def _release(prefix, marker):
     """Retry a transient stop error without touching the account's other sessions."""
     name = marker.stem
-    if not re.fullmatch(r"switchx-[0-9a-f]{32}", name) or marker.is_symlink():
+    if not _SESSION_NAME.fullmatch(name) or marker.is_symlink():
         raise ColabError("Invalid SwitchX Colab session marker.")
     if marker.read_text(encoding="utf-8").strip() != name:
         raise ColabError("SwitchX Colab session marker and name disagree.")
@@ -319,7 +328,7 @@ def stop_abandoned(job_dir: Path) -> None:
 
 def render_switchx(job_dir: Path, worker: Path, on_progress: Progress,
                    cancelled: Cancelled, *, gpu="A100") -> Path:
-    """Upload one validated job, fetch verified media, and release only this job's VM."""
+    """Use and then release an operator-prepared, single-use session."""
     if gpu not in ("A100", None, "CPU"):
         raise ValueError("SwitchX accepts A100 or CPU.")
     archive = job_dir / "input.zip"
@@ -327,12 +336,11 @@ def render_switchx(job_dir: Path, worker: Path, on_progress: Progress,
         raise ColabError("SwitchX input.zip or its installed worker is missing.")
     if cancelled():
         raise ColabCancelled("Colab job cancelled.")
+    name = _prepared_session()
     prefix = _cli()
     account = _connection(prefix)
     if gpu == "A100" and account["compute_units"] == 0:
         raise ColabError("This Google account has no available Colab compute units.")
-    use_gpu = gpu == "A100"
-    name = "switchx-" + uuid.uuid4().hex
     marker = job_dir / (name + ".session")
     partial = job_dir / (name + ".zip.part")
     target = job_dir / "result.zip"
@@ -351,23 +359,19 @@ def render_switchx(job_dir: Path, worker: Path, on_progress: Progress,
                 raise ColabError("WSL needs read/write access to the Windows TEMP folder.") from exc
         if cancelled():
             raise ColabCancelled("Colab job cancelled.")
-        on_progress("Requesting a Colab " + ("A100" if use_gpu else "CPU") + " runtime.")
-        marker.write_text(name + "\n", encoding="utf-8")
-        return _render(prefix, name, marker, files, archive, partial, target, use_gpu, account)
+        on_progress("Checking the prepared, single-use Colab session.")
+        files.run_helper("verify_prepared_session()")
+        with marker.open("x", encoding="utf-8") as lease:
+            lease.write(name + "\n")
+        return _render(prefix, name, marker, files, archive, partial, target, account)
 
 
-def _render(prefix, name, marker, files, archive, partial, target, use_gpu, account):
+def _render(prefix, name, marker, files, archive, partial, target, account):
     job_dir = target.parent
     on_progress, cancelled = files.progress, files.cancelled
     downloaded = False
     try:
-        # Allow allocation to return on cancellation so stop can identify the named
-        # assignment even if the user cancelled while Google was provisioning it.
-        _command(prefix, ["new", "-s", name, *(["--gpu", "A100"] if use_gpu else [])], timeout=300)
         _record_usage(prefix, job_dir, account, on_progress, cancelled)
-        if use_gpu and os.environ.get("SWITCHX_COLAB_DRIVE") == "1":
-            on_progress("Mounting Google Drive for the model cache. Approve Google’s browser prompt if shown.")
-            _command(prefix, ["drivemount", "-s", name], timeout=120, cancelled=cancelled)
         on_progress("Uploading SwitchX inputs.")
         files.upload(archive)
         on_progress("Running the SwitchX worker in Colab.")
@@ -405,12 +409,14 @@ def _setup() -> int:
         return code
     # A second *noninteractive* invocation verifies the OAuth credential was saved
     # by the CLI keyring, including when the initial WSL sign-in appeared to succeed.
-    status = check_connection()
+    try:
+        status = _connection(prefix)
+    except ColabError as error:
+        print(str(error))
+        return 1
     print(status["message"])
-    if not status["ready"]:
-        print("Unlock the Linux keyring, or configure gcloud Application Default Credentials "
-              "with the Colab scope and set SWITCHX_COLAB_AUTH=adc for the artist studio.")
-    return 0 if status["ready"] else 1
+    print(_PREPARE)
+    return 0
 
 
 if __name__ == "__main__":

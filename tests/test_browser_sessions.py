@@ -102,6 +102,31 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(module.login_status('gemini')['browsers'][0]['id'], 'chrome')
             read.assert_not_called()
 
+    def test_missing_session_runtime_does_not_create_files_or_run_any_process(self):
+        module = session_module()
+        with tempfile.TemporaryDirectory() as directory, patch.object(module, '_root', Path(directory)), patch.object(module.subprocess, 'run') as run, patch.object(module.subprocess, 'Popen') as launch:
+            root = Path(directory)
+            for provider in ('gemini', 'chatgpt'):
+                with self.assertRaisesRegex(module.ProviderError, 'Prepare the optional'):
+                    module._runtime(provider)
+            run.assert_not_called()
+            launch.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_session_runtime_reuses_prepared_interpreter(self):
+        module = session_module()
+        with tempfile.TemporaryDirectory() as directory, patch.object(module, '_root', Path(directory)), patch.object(module.subprocess, 'run') as run:
+            runtime = Path(directory) / 'runtimes' / f'gemini-webapi-2.1.1-py{sys.version_info.major}{sys.version_info.minor}'
+            python = runtime / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+            python.parent.mkdir(parents=True)
+            python.touch()
+            (runtime / 'pyvenv.cfg').touch()
+            with self.assertRaises(module.ProviderError):
+                module._runtime('gemini')
+            (runtime / '.zura-ready').touch()
+            self.assertEqual(module._runtime('gemini'), python)
+            run.assert_not_called()
+
     def test_cancelled_attempt_cannot_connect_or_overwrite_new_browser(self):
         module = session_module()
         threads = []

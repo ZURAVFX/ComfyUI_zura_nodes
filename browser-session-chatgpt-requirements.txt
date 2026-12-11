@@ -1,0 +1,5 @@
+# Optional, manually installed website client. Not a ComfyUI dependency.
+https://github.com/xtekky/gpt4free/archive/91d9c82150b8d5032a0400591872cfc816cfa9af.tar.gz#sha256=9aed0c68acd3673b41cf95014e31510d97710d8694e2646bf0e94c77237bb6d4
+curl-cffi==0.17.0
+pillow==13.0.0
+platformdirs==4.14.0

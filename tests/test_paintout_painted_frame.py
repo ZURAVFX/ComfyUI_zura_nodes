@@ -44,7 +44,8 @@ class PaintedFrameTests(unittest.TestCase):
         self.source = self.root / 'source.mp4'
         self.source.write_bytes(b'fixture')
         self.description = dict(width=5, height=4, count=6)
-        self.patches = [patch.object(editor, 'project_root', return_value=self.root / 'projects'),
+        self.patches = [patch.dict(sys.modules, folder_paths=types.SimpleNamespace(get_input_directory=lambda: str(self.root))),
+                        patch.object(editor, 'project_root', return_value=self.root / 'projects'),
                         patch.object(routes, 'describe', return_value=self.description)]
         for item in self.patches:
             item.start()
@@ -207,7 +208,17 @@ class LocalEditedFrameTests(unittest.TestCase):
         self.source = self.root / 'plate.mp4';self.source.write_bytes(b'fixture')
         self.original = self.root / 'external-edit.png'
         Image.new('RGB', (5, 4), color=(12, 34, 56)).save(self.original)
-        self.root_patch = patch.object(editor, 'project_root', return_value=self.root / 'projects')
+        user_root = self.root / 'user'
+        self.root_patch = patch.object(editor, 'project_root', return_value=user_root / 'zura/paintout/projects')
+        folders = types.SimpleNamespace(get_input_directory=lambda: str(self.root / 'inputs'),
+                                        get_user_directory=lambda: str(user_root))
+        # Source is approved as a managed input, imports use the real scoped project structure.
+        inputs = self.root / 'inputs'
+        inputs.mkdir()
+        source_path=self.source
+        self.source = inputs / source_path.name
+        source_path.rename(self.source)
+        self.enterContext(patch.dict(sys.modules, folder_paths=folders))
         self.describe_patch = patch.object(routes, 'describe', return_value=dict(width=5, height=4, count=6))
         self.root_patch.start();self.describe_patch.start()
         document = editor.save_project(data={'draft': {'source': str(self.source)}})

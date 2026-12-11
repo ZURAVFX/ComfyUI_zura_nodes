@@ -45,6 +45,8 @@ def load_browser(native):
              PACKAGE+'.artist_studio':types.ModuleType(PACKAGE+'.artist_studio'),display.__name__:display,
              PACKAGE+'.paintout.paintout':native,PACKAGE+'.media_source':security,'server':server,**helpers}
     modules[PACKAGE+'.artist_studio'].__path__=[str(ROOT/'artist_studio')]
+    modules[PACKAGE+'.paintout'].__path__=[str(ROOT/'paintout')]
+    modules[PACKAGE].__path__=[str(ROOT)]
     spec=importlib.util.spec_from_file_location(PACKAGE+'.paintout.browser',ROOT/'paintout/browser.py')
     module=importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules,modules):spec.loader.exec_module(module)
@@ -64,6 +66,11 @@ class PaintoutBrowserTests(unittest.TestCase):
         self.native.working=lambda x,space,processing:x
         self.native.ZuraPaintoutExportFrames=Mock()
         self.browser,self.modules=load_browser(self.native)
+        self.modules['folder_paths'] = types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root),
+            get_output_directory=lambda: str(self.root),
+            get_temp_directory=lambda: str(self.root),
+        )
         self.module_patch=patch.dict(sys.modules,self.modules);self.module_patch.start();self.addCleanup(self.module_patch.stop)
 
     def request(self,query=None,origin=None,body=None):
@@ -99,6 +106,28 @@ class PaintoutBrowserTests(unittest.TestCase):
                                 (self.browser.preview,self.request({'file':str(self.video)},'https://other.example')),
                                 (self.browser.export_frame,self.request(origin='https://other.example',body={'file':str(self.video),'frame':0}))):
             with self.assertRaises(web.HTTPForbidden):asyncio.run(handler(request))
+
+    def test_native_picker_confines_grants_to_local_selection(self):
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        external = Path(fixture.name).resolve()/'selected.mov'
+        external.touch()
+        picked = self.request(body={'kind':'footage'})
+        picked.headers['Host'] = 'localhost:8188'
+        picked.scheme = 'http'
+        picked.transport = types.SimpleNamespace(get_extra_info=lambda key: ('127.0.0.1', 12345))
+        local_gate = self.request(body={'kind':'footage'})
+        local_gate.headers['Host'] = 'localhost:8188'
+        local_gate.scheme = 'http'
+        local_gate.transport = None
+        with patch.object(self.browser, 'pick', return_value=[str(external)]) as chooser:
+            with self.assertRaises(web.HTTPForbidden):
+                asyncio.run(self.browser.browse(local_gate))
+            chooser.assert_not_called()
+            answer = asyncio.run(self.browser.browse(picked))
+            self.assertEqual(json.loads(answer.body), {'paths':[str(external)]})
+            chooser.assert_called_once_with('footage')
+        self.assertEqual(self.browser.checked_path(str(external)), external)
 
     def test_source_export_keeps_exact_absolute_frame_and_native_precision(self):
         output=self.root/'paint_000123.exr';output.write_bytes(b'exr')
@@ -159,6 +188,7 @@ class PaintoutBrowserTests(unittest.TestCase):
         self.native.describe.return_value.update(width=40,height=20)
         self.native.frames=Mock(return_value=iter([original]))
         folder_paths=types.ModuleType('folder_paths');folder_paths.get_output_directory=lambda:str(self.root/'output')
+        folder_paths.get_input_directory=lambda:str(self.root)
         with patch.dict(sys.modules,{'folder_paths':folder_paths}):
             result=self.browser.export_source_frame(str(self.video),42,'srgb_display')
         self.assertEqual((result['frame'],result['colour_space']),(42,'srgb_display'))
