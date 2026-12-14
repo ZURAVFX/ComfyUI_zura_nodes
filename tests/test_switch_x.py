@@ -141,7 +141,9 @@ class OneGeneration(unittest.TestCase):
         self.assertEqual(native["plates"]["inputs"]["count"], 97)
         self.assertEqual(native["plates"]["inputs"]["reference_side"], 640)
         self.assertEqual(native["windowed_model"]["inputs"]["context_length"], 39)
-        self.assertEqual(native["windowed_model"]["inputs"]["context_overlap"], 5)
+        self.assertEqual(native["windowed_model"]["inputs"]["context_overlap"], 22)
+        short = self.graph(97, method="native", segmented=True, segmentSeconds=.6)
+        self.assertEqual(short["windowed_model"]["inputs"]["context_overlap"], 5)
         self.assertEqual(native["guide"]["inputs"]["model"], ["windowed_model", 0])
         self.assertEqual(native["vocal_guide"]["inputs"]["audio"], ["audio_window", 0])
         self.assertEqual(native["finish"]["inputs"]["audio_file"], "dialogue.wav")
@@ -181,6 +183,24 @@ class OneGeneration(unittest.TestCase):
         with patch.object(routes, "face_model_path", return_value="face.onnx"):
             finish = self.graph(97, refineSourceFace=True, **options)["finish"]["inputs"]
         self.assertTrue(finish["refine_source_face"])
+
+    def test_face_track_follows_motion_without_jumping_to_noisy_landmarks(self):
+        import cv2
+        import numpy as np
+
+        track = importlib.import_module(package.__name__ + ".switch_x_refinement").FaceTrack()
+        rng = np.random.default_rng(15)
+        texture = cv2.resize(rng.integers(0, 255, (55, 55), dtype=np.uint8), (220, 220))
+        detection = np.float32([[50, 40, 95, 125, 118, 84, 76, 83, 96, 103,
+                                 112, 124, 81, 123, .99]])
+        detector = types.SimpleNamespace(setInputSize=lambda size: None,
+                                         detect=lambda frame: (1, detection))
+        for i in range(6):
+            shift = np.float32([[1, 0, i * 1.25], [0, 1, i * -.5]])
+            frame = cv2.warpAffine(texture, shift, (220, 220))
+            self.assertTrue(track.update(detector, cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)))
+            center = np.array([96, 90, 1])
+            np.testing.assert_allclose((track.pose @ center)[:2], (shift @ center), atol=1.5)
 
     def test_opening_geometry_reduces_stretch_and_preserves_a_pan(self):
         import cv2

@@ -185,9 +185,12 @@ def native_context_graph(config, path, refs, instruction, width, height, side,
             "vae": ["vae", 0], "image": ["opening_look", 0], "frame_idx": 0,
         }}
         graph["guide"]["inputs"]["conditioning"] = ["opening_anchor", 0]
+    context_length = model_length(max(22, budget))
+    # Share a full H3 chunk so subjects have time to carry their motion through a window change.
+    context_overlap = 22 if context_length >= 39 else 5
     graph["windowed_model"] = {"class_type": "MiniMaxH3ContextWindows", "inputs": {
-        "model": ["shift", 0], "context_length": model_length(max(22, budget)),
-        "context_overlap": 5, "fuse_method": "pyramid", "freenoise": True,
+        "model": ["shift", 0], "context_length": context_length,
+        "context_overlap": context_overlap, "fuse_method": "pyramid", "freenoise": True,
         "split_conds_to_windows": False,
     }}
     graph["guide"]["inputs"]["model"] = ["windowed_model", 0]
