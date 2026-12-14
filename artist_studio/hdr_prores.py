@@ -149,14 +149,14 @@ class ZuraSaveProRes4444(ZuraHDRSaveProRes4444):
         return result
 
 
-def make_sdr_preview(master, *, full_size=False):
+def make_sdr_preview(master, *, full_size=False, executable=None):
     """A browser copy only; the ProRes file remains the downloadable master."""
     master=Path(master);preview=master.with_name(master.stem+('_full_preview.mp4' if full_size else '_preview.mp4'))
     if not preview.exists():
         scale="pad=ceil(iw/2)*2:ceil(ih/2)*2" if full_size else "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
         with tempfile.TemporaryDirectory(prefix='.zura-preview-', dir=preview.parent) as temporary:
             candidate = Path(temporary) / preview.name
-            command=[shutil.which('ffmpeg'),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
+            command=[executable or shutil.which('ffmpeg'),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
                      '-vf',scale,
                      '-c:v','libx264','-crf','17' if full_size else '20','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(candidate)]
             result=subprocess.run(command,capture_output=True,timeout=300)

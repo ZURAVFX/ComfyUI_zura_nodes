@@ -5,6 +5,7 @@ import {scopedStudioAPI} from './studio_ae_lifecycle.js';
 import {CharacterSwapFlow} from './studio_character_flow.js';
 import { stageProgress } from "./studio_progress.js";
 import { ContentDetection } from "./studio_content.js";
+import {runCloud} from "./studio_h3_cloud.js";
 import { clipLength, recoverClipLength } from "./studio_length.js";
 import { ShotComparison } from "./studio_compare.js";
 import { ClipTrimmer } from "./studio_trim.js";
@@ -353,6 +354,7 @@ export class ArtistStudio {
     return this.viewportFootage?.has_audio?"footage":this.source?.has_audio?"viewport":"generate";
   }
   directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
+  cloudViewport() {return this.directH3Viewport() && !!this.viewportCloud;}
   directH3Viewport() {return this.viewportH3() && this.directViewport();}
   appearanceReferenceLimit() {
     return this.headSwap() || this.openjutsu() ? 1 : this.config.workflow_mode === "camera" ? 5 : this.directViewport() ? 9 :
@@ -893,7 +895,7 @@ export class ArtistStudio {
     if(!files.length || !files[0]){this.message("No file was received. Click the upload area to choose it instead.",true);return;}
     if(this.project?.phase==="working"){this.message("Cancel the current run before replacing its media.",true);return;}
     if(this.busy || this.resetting){this.message("Wait for the current upload or update to finish, then try again.",true);return;}
-    if(type==="viewport-footage"&&(this.config.workflow_mode!=="viewport"||!(this.modelStatus?.h3_viewport_footage||this.modelStatus?.ltx_viewport_camera))){
+    if(type==="viewport-footage"&&(this.config.workflow_mode!=="viewport"||!(this.cloudViewport()||this.modelStatus?.h3_viewport_footage||this.modelStatus?.ltx_viewport_camera))){
       this.message("Original footage references need the updated Viewport to Final backend.",true);return;
     }
     if(files.some(file=>file.size>2*1024**3)){this.message("This file is larger than 2 GB. Export a smaller video or trim it before uploading.",true);return;}
@@ -1091,7 +1093,7 @@ export class ArtistStudio {
       if(this.$("audio-mode").value==="reference" && !this.audio)throw new Error("Choose or create a reference audio track first.");
       this.config=this.readConfig();
       if(this.project?.phase==="done"){
-        this.config.seed=Math.floor(Math.random()*2**48);this.syncForm();
+        this.config.seed=Math.floor(Math.random()*(this.cloudViewport()?2**32:2**48));this.syncForm();
       }
       if(!this.project){
         const created=await this.request("/projects",this.projectBody());if(epoch!==this.resetEpoch)return;this.project=created;
@@ -1100,6 +1102,12 @@ export class ArtistStudio {
         const id=this.project.id,updated=await this.request(`/projects/${id}/config`,this.configBody(this.config));if(epoch!==this.resetEpoch||this.project?.id!==id)return;this.project=updated;
       }
       const p=this.project;
+      if(this.cloudViewport()){
+        const current=()=>epoch===this.resetEpoch&&this.project?.id===p.id&&this.cloudViewport();
+        const result=await runCloud(this.api,{mode:"viewport",project:p.id},current);
+        if(current()&&result)this.project=result;
+        return;
+      }
       if(this.directH3Viewport())return this.run("h3");
       if(this.pairedViewport())return this.run("restyle");
       if(this.hdrSourceLook || p.look_mode==="source_hdr"){
@@ -1393,6 +1401,7 @@ export class ArtistStudio {
       }
     }
     if(epoch!==this.resetEpoch)return false;
+    this.viewportCloud=false;
     this.project=null;this.source=null;this.character=null;this.audio=null;this.viewportFootage=null;this.pendingReference=false;
     this.voiceJob=null;this.voiceSample=null;this.config={...defaults};this.viewportKeyframeAssets?.clear();this.viewportPoseAsset=null;this.preview="mask";
     this.references=[];this.readyAsset=null;this.lookMode="build";this.hdrSourceLook=false;this.referenceFingerprint=null;this.resultFingerprint=null;this.reviewPreviewKey=null;this.pointFrameStart=0;
@@ -1419,6 +1428,7 @@ export class ArtistStudio {
       this.viewportPoseAsset=this.project.viewport_pose_asset||null;
       this.source=this.project.source;this.character=this.project.character;this.audio=this.project.audio || this.project.reference_audio || null;this.pendingReference=false;this.config={...defaults,h3_character_method:"control",openjutsu_direct:false,...this.project.config};
       this.viewportFootage=this.project.viewport_footage||null;
+      this.viewportCloud=!!this.project.actions?.at(-1)?.cloud;
       this.references=this.project.references || (this.character?[this.character]:[]);this.readyAsset=this.project.starting_asset || null;this.hdrSourceLook=this.project.look_mode==="source_hdr";this.lookMode=this.hdrSourceLook?"build":this.project.look_mode || "build";
       if(!this.project.config.workflow_mode){
         this.config.workflow_mode=this.project.config.edit_area==="scene"||(!this.project.config.edit_area&&this.project.config.background==="restyle")?"motion":"swap";
@@ -1507,6 +1517,31 @@ export class ArtistStudio {
       if(model?.ready===false || this.references.length>maximum){
         this.$("primary").disabled=true;
         this.$("action-note").textContent=this.references.length>maximum?`This image model accepts ${maximum} references. Remove extras or choose another model.`:"Set up this image model, choose another, or upload a finished image.";
+      }
+    }
+    this.$("action-note").classList.remove("zh3-error");
+    if(!this.directH3Viewport())this.viewportCloud=false;
+    if(this.cloudViewport()){
+      for(const id of ["sampling-setting","h3-steps-setting","h3-attention-setting"])this.$(id).hidden=true;
+      this.$("duration").max="15";
+      this.$("hardware-note").textContent="Cloud · MiniMax H3 via Comfy Router";
+      this.$("limit-note").textContent="Up to 15 seconds. Short shots are billed from 4 seconds and trimmed to length.";
+      this.$("speed-note").textContent="Generation runs in the cloud. FFmpeg prepares your files on this computer.";
+      this.$("memory-note").textContent="No local H3 weights or dedicated GPU needed.";
+      const guide=this.usesViewportUnion(),action=this.$("primary");
+      if(!working){
+        action.textContent=this.busy?"Checking cloud price…":"Check cloud price";
+        if(guide){
+          action.disabled=true;
+          this.$("action-note").textContent="Select Flexible camera under Guide for Cloud. Clay and depth controls need Local.";
+        }else if(this.busy){
+          this.$("action-note").textContent="Preparing references and checking Comfy Router. No render has been submitted.";
+        }else if(!this.$("message").hidden&&this.$("message").classList.contains("is-error")){
+          this.$("action-note").classList.add("zh3-error");
+          this.$("action-note").textContent=this.$("message").textContent;
+        }else if(!action.disabled){
+          this.$("action-note").textContent="Comfy Router · Checking the price sends your prompt and references. You confirm before spending credits.";
+        }
       }
     }
     this.$("action-note").title=this.$("action-note").textContent;
@@ -1843,6 +1878,7 @@ export class ArtistStudio {
     this.$("starting-image").disabled=this.busy;
     this.$("working").hidden=!working;
     this.$("live-cancel").disabled=!working || this.busy;
+    if(working&&p?.actions?.at(-1)?.cancel_pending)this.$("live-cancel").disabled=this.$("cancel").disabled=true;
     const latestAction=p?.actions?.at(-1),stage=latestAction?.stage;
     const stageLabels={prepare:"Tracking your selection",design:"Creating your starting frame",video_text:"Preparing the video prompt",h3_references:"Preparing performance guidance",wan_speech:"Creating your facial performance",wan_prepare:"Preparing motion guidance",wan:"Generating video · Wan 2.2",background:"Generating video",restyle:"Generating video · LTX",h3:"Generating video · MiniMax H3",wan21_relight:"Relighting your shot · Wan 2.1",h3_enhance:"Enhancing to 1080p",wan2:"Generating video · Wan Animate 2",draft:"Generating the Seedance draft",final:"Rendering the accepted take at 1080p"};
     if(preservePeople)Object.assign(stageLabels,{prepare:"Protecting the original people",design:"Creating the new surroundings",h3:"Changing the surroundings"});
@@ -1851,8 +1887,8 @@ export class ArtistStudio {
     if(workflow==="camera"){stageLabels.prepare="Preparing the source performance";stageLabels.design="Creating your camera still";stageLabels.h3="Generating the new camera view";}
     stageLabels.wan_cleanup=latestAction?.next_stage==="h3_enhance"?"Releasing H3 models before enhancement":latestAction?.next_stage==="wan21_relight"?"Preparing memory for Wan 2.1":"Preparing Wan";
     const progress=stageProgress(p?.progress,{state:latestAction?.state,label:stageLabels[stage],actionId:latestAction?.id,stage,elapsedSeconds:latestAction?.created?(Date.now()/1000-latestAction.created):null});
-    this.$("working-title").textContent=progress.title;
-    this.$("working-detail").textContent=progress.detail;
+    this.$("working-title").textContent=latestAction?.cloud?(latestAction.cancel_pending?"Cloud cancellation requested":"Rendering in cloud · MiniMax H3"):progress.title;
+    this.$("working-detail").textContent=latestAction?.cloud?"Comfy Router · Keep ComfyUI open":progress.detail;
     this.$("working-meta").textContent=progress.meta;
     this.$("working-percent").textContent=progress.percent===null?"":`${Math.floor(progress.percent)}%`;
     const progressBar=this.$("working-progress");
@@ -1984,6 +2020,13 @@ export class ArtistStudio {
   }
   updateModelStatus() {
     this.hdrTool?.sourceChanged();
+    if(this.cloudViewport()){
+      this.$("models").textContent="H3 · Cloud credits";
+      this.$("models").classList.remove("needs-attention");
+      this.$("model-checklist").textContent="Cloud generation uses your Comfy account. No local H3 models required.";
+      if(!this.creative||this.creative.mode==="video")this.modelDownloads?.setContext(null);
+      return;
+    }
     if(!this.modelStatus)return;
     const engine=this.config.engine;
     const wan21Relight=this.config.workflow_mode==="relight" && this.config.relight_engine==="wan21";

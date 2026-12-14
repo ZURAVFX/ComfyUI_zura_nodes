@@ -1,3 +1,4 @@
+import {renderTarget} from './studio_h3_cloud.js';
 import {VideoResolutionControl} from './studio_resolution.js';
 import {OpeningLoraControl} from './studio_opening_loras.js';
 import {BrowserImageConnection} from './studio_browser_images.js';
@@ -130,6 +131,7 @@ export class VideoComposer {
           return {key:route,statusFiles:ms?.model_files?.[route],readyOverride:ms?.engine_ready?.[route]??(route==='local'&&ms?.ready)};
         }
         if(val==='h3'){
+          if(studio.cloudViewport?.())return {key:'h3_viewport',provider:true,readyOverride:true};
           const route=studio.openjutsu?.()?'openjutsu':studio.config.workflow_mode==='camera'?'h3_camera':studio.headSwap?.()?'h3_head_swap':studio.config.workflow_mode==='viewport'?'h3_viewport':'h3';
           const statusFiles=route==='h3_camera'?ms?.h3_camera?.video?.model_files:route==='h3_head_swap'?ms?.h3_head_swap?.model_files:ms?.model_files?.[route];
           return {key:route,statusFiles,readyOverride:ms?.engine_ready?.[route]};
@@ -156,6 +158,9 @@ export class VideoComposer {
     const settings=document.createElement('button');settings.type='button';settings.className='zc-tool';settings.innerHTML=composerIcons.settings;settings.setAttribute('aria-label','More video settings');settings.title='More video settings';
     settings.onclick=()=>{workspace.selectPanel('settings');this.openControls();};tools.append(settings);this.settings=settings;
     const action=document.createElement('div');action.className='zc-prompt-submit';action.append(studio.$('primary'));bottom.append(action);composer.append(bottom,studio.$('action-note'));
+    this.syncTarget=renderTarget(studio.$('primary'),cloud=>{
+      studio.viewportCloud=cloud;studio.message('');studio.render();
+    });
     this.root.querySelector('#zc-video-model').onchange=e=>{
       if(e.target.value.startsWith('relight-')){void workspace.selectRelightEngine(e.target.value.slice(8));return;}
       const input=this.root.querySelector(`input[name="gs-engine"][value="${e.target.value}"]`);
@@ -316,6 +321,8 @@ export class VideoComposer {
     const canUseLtxHDR=s.config.engine==='local'&&s.config.workflow_mode!=='relight';
     this.hdrChoice.hidden=!canUseLtxHDR;this.hdrChoiceSeparator.hidden=!canUseLtxHDR;
     this.composer.dataset.stage=stage;
+    const cloud=s.cloudViewport?.();
+    this.syncTarget(s.directH3Viewport?.(),cloud,working);
     const select=this.root.querySelector('#zc-video-model'),radios=Array.from(this.root.querySelectorAll('input[name="gs-engine"]')).filter(r=>!r.closest('label').hidden);
     const key=radios.map(r=>r.value+':'+r.disabled).join('|')+':'+s.config.workflow_mode;
     if(select.dataset.choices!==key){select.replaceChildren();for(const radio of radios){const option=document.createElement('option');option.value=radio.value;option.textContent={local:'LTX 2.5',h3:'MiniMax H3',wan:'Wan 2.2',wan2:'Wan Animate 2',wan21:'Wan 2.1',seedance:'Seedance'}[radio.value];option.disabled=radio.disabled;select.append(option);}if(s.config.workflow_mode==='relight')for(const [value,label]of [['relight-ltx','LTX 2.5'],['relight-h3','MiniMax H3']]){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.dataset.choices=key;}
@@ -340,7 +347,7 @@ export class VideoComposer {
     }
     this.openingLoras.sync(stage);
     this.syncWorkflow();
-    this.resolution.hidden=false;this.settings.hidden=stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
+    this.resolution.hidden=false;this.settings.hidden=cloud||stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
     const size=this.sizeControl.sync(),sizeContext=this.sizeControl.context();
     if(!this.openAIQuality){
       const field=this.root.ownerDocument.createElement('label');
@@ -364,7 +371,7 @@ export class VideoComposer {
     const audioSummary=s.$('audio-summary');audioSummary.textContent=s.viewportH3?.()?({generate:'Generate audio',viewport:'Viewport audio',footage:'Original footage audio',reference:'Soundtrack'}[s.$('audio-mode').value]||'Audio'):s.config.audio_id?'Reference audio':'Original audio';audioSummary.title='Audio and facial performance';
     const source=s.source;
     const viewport=s.config.workflow_mode==='viewport';
-    const canUseFootage=s.modelStatus?.ltx_viewport_camera||s.modelStatus?.h3_viewport_footage;
+    const canUseFootage=cloud||s.modelStatus?.ltx_viewport_camera||s.modelStatus?.h3_viewport_footage;
     const guide=s.viewportGuideApplies()?s.config.h3_viewport_guide:"reference";
     const guideLabel=({clay:"Clay render",depth:"Depth pass"})[guide]||"Reference video";
     this.viewportGuide.hidden=!s.viewportGuideApplies();
@@ -384,7 +391,7 @@ export class VideoComposer {
     this.attachment('frame',s.readyAsset,s.readyAsset?'Finished frame':'Use finished frame');
     const hideReferences=s.pairedViewport()||s.lookMode==='ready'&&!s.viewportH3();
     this.root.querySelector('#zc-attach-refs').parentElement.hidden=hideReferences;
-    this.root.querySelector('#zc-attach-frame').parentElement.hidden=s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
+    this.root.querySelector('#zc-attach-frame').parentElement.hidden=cloud||s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
     for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working&&!button.classList.contains('has-media');
     this.addReference.hidden=hideReferences||!s.viewportH3()||!s.references.length;
     if(!this.addReference.hidden){

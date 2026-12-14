@@ -507,6 +507,16 @@ assert.equal(ui.$('primary').disabled,true);
 assert.match(ui.$('primary').textContent,/Union 2.0 setup needed/);
 console.log('H3 viewport guidance persists per shot and checks Union availability.');
 
+ui.viewportCloud=true;ui.render();
+assert.match(ui.$('action-note').textContent,/Flexible camera/);
+assert.doesNotMatch(ui.$('models').textContent,/missing|setup/i);
+depthToggle.checked=false;guideSelect.value='reference';ui.config=ui.readConfig();
+ui.modelStatus={...status,engine_ready:{},missing_h3_viewport_nodes:['H3']};
+ui.render();
+assert.equal(ui.$('primary').disabled,false);
+assert.equal(ui.$('primary').textContent,'Check cloud price');
+assert.doesNotMatch(ui.$('model-checklist').textContent,/missing/i);
+ui.viewportCloud=false;ui.render();assert.match(ui.$('models').textContent,/setup/i);
 const previousRequest=ui.request;
 ui.project={id:'viewport-reconnect',phase:'working',actions:[],results:[]};
 let reads=0;

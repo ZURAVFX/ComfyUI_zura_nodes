@@ -2175,6 +2175,8 @@ class Studio:
 
     def _collect(self, p):
         actions = p.get("actions", [])
+        if actions and actions[-1].get("cloud"):
+            return self.h3_cloud.collect(p) if p["phase"] == "working" else p
         if actions and actions[-1]["state"] == "complete" and p["phase"] == "working":
             action = actions[-1]
             action_id = action.get("id")
@@ -2882,6 +2884,8 @@ def register():
 
     from .output_settings import register as register_outputs
     outputs = register_outputs(server, routes, response)
+    from .h3_cloud import register as register_h3_cloud
+    register_h3_cloud(studio, routes, response)
     from .display_view_routes import register as register_display_views
     register_display_views(studio, routes, response, check_asset)
     from .model_view import register as register_model_views
@@ -3372,6 +3376,11 @@ def register():
             if p["phase"] == "working":
                 action = p["actions"][-1]
                 identity = action["id"]
+                if action.get("cloud"):
+                    await studio.h3_cloud.cancel(identity)
+                    action["cancel_pending"] = True
+                    studio.store.save(p)
+                    return web.json_response(public_project(p))
                 queue = server.prompt_queue
                 if action["stage"] == "h3_enhance":
                     # VHS gives each continuation a new prompt id but preserves

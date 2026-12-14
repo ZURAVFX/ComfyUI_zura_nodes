@@ -322,6 +322,15 @@ export function validateDirectorGraph(graph){
   return graph;
 }
 
+export function directorCloudShot(c){
+  if(c.engine!=='h3')throw Error('Choose H3 Director for Cloud.');
+  // Retain the native timeline editor’s validation and prompt precedence on the delivery clock.
+  const engine=engineFor(c.engine);
+  directorCanvas(c,engine);
+  const {timeline}=timelineSegments(c,engine,c.frames,c.startFrame??0);
+  return {...c,directions:timeline.segments.map(({start,length,prompt})=>({start,length,prompt}))};
+}
+
 export function buildDirectorGraph(c,info){
   const engine=engineFor(c?.engine);
   const owner=wrongDirectorOwner(info,engine);

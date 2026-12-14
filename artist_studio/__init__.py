@@ -23,6 +23,11 @@ CATEGORY = "Zura/Artist Studio"
 def ffmpeg(*args):
     executable = shutil.which("ffmpeg")
     if executable is None:
+        import sys
+        if sys.platform == "darwin" and __package__:
+            from .h3_cloud_media import find_ffmpeg
+            executable = find_ffmpeg()
+    if executable is None:
         raise RuntimeError("Install FFmpeg and add it to PATH, then restart ComfyUI.")
     result = subprocess.run([executable, "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], capture_output=True, text=True)
     if result.returncode:

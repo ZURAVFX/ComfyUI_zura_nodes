@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
+import {cloudCredentials} from '../web/studio_h3_cloud.js';
 import {DirectorWorkspace} from '../web/studio_director.js';
 import {DIRECTOR_ENGINES,buildDirectorGraph,directorAvailability} from '../web/director_recipes.js';
 import {FRAME_VIDEO_MODELS} from '../web/frame_video_recipes.js';
@@ -167,5 +168,38 @@ assert.equal(ui.reset(),true);assert.equal(ui.$('result').hidden,true);assert.eq
 ui.job={id:'cancel-own',started:Date.now(),config:ui.config()};history={};queue={queue_running:[[0,'cancel-own']],queue_pending:[]};await ui.cancel();assert.equal(ui.job,null);assert.deepEqual(calls.find(call=>call.path==='/interrupt').body,{prompt_id:'cancel-own'});assert.equal(ui.items.length,1);
 // A late history response from an old job cannot become the new run's result.
 let finishHistory;const originalFetch=ui.fetch.bind(ui);ui.fetch=path=>path.startsWith('/history/')?new Promise(resolve=>finishHistory=resolve):originalFetch(path);ui.job={id:'stale',config:ui.config()};const polling=ui.poll();const current={id:'current',config:ui.config()};ui.job=current;finishHistory({stale:{status:{completed:true},outputs:{save:{videos:[{filename:'stale.mp4'}]}}}});await polling;assert.equal(ui.job,current);assert.equal(ui.items.length,1);
-ui.job=null;ui.dispose();assert.equal([...listeners.values()].reduce((sum,value)=>sum+value.size,0),0);
+ui.job=null;
+const desktopApi={authToken:'previous-run',getRequestAuthHeaders:async()=>({})};
+const workspace=async()=>({getWorkspaceAuthHeader:async()=>({Authorization:'Bearer current-workspace'})});
+assert.deepEqual(await cloudCredentials(desktopApi,workspace),{auth_token_comfy_org:'current-workspace'});
+assert.deepEqual(await cloudCredentials(desktopApi,async()=>({getWorkspaceAuthHeader:async()=>null})),{});
+ui.modelInfo={};ui.changeEngine('h3');
+const target=ui.page.querySelector('.zh3-target'),[local,cloud]=target.querySelectorAll('button');
+assert.equal(target.hidden,false);assert.equal(ui.$('generate').disabled,true);
+cloud.click();assert.equal(ui.cloud,true);
+assert.equal(ui.$('generate').disabled,false);assert.equal(ui.$('generate').textContent,'Check cloud price');
+assert.equal(ui.$('model-downloads').hidden,true);assert.equal(ui.$('quick').hidden,true);
+assert.doesNotMatch(ui.$('note').textContent,/missing|install|setup/i);
+ui.draft.prompt='A train.';ui.render();
+const events=[];let consent='cancel';
+window.HTMLElement.prototype.showModal=function(){this.returnValue=consent;this.dispatchEvent(new window.Event('close'));};
+api.fetchApi=async(path,options)=>{
+  events.push(path);
+  if(path.endsWith('/quote')){
+    const data=JSON.parse(options.body);assert.equal(data.config.engine,'h3');
+    assert.equal(data.config.prompt,'A train.');
+    return {ok:true,json:async()=>({id:'cloud-test',duration:4,seconds:3,usd:'0.4',size:'960 × 544',resolution:'768P',ratio:'16:9'})};
+  }
+  if(path.endsWith('/submit'))return {ok:true,json:async()=>({id:'cloud-test'})};
+  return {ok:true,json:async()=>({state:'complete',file:{filename:'cloud.mov',type:'output',preview:{filename:'preview.mp4',type:'output'}}})};
+};
+await ui.generate();
+assert.deepEqual(events,['/zura/studio/h3-cloud/quote']);assert.equal(ui.job,null);
+consent='send';await ui.generate();
+assert.equal(ui.job?.cloud,true,ui.$('note').textContent);
+await ui.poll();assert.equal(ui.items[0].file.filename,'cloud.mov');
+assert.equal(events.filter(p=>p.endsWith('/submit')).length,1);
+local.click();assert.equal(ui.$('generate').disabled,true);
+ui.changeEngine('ltx');assert.equal(target.hidden,true);
+ui.dispose();assert.equal([...listeners.values()].reduce((sum,value)=>sum+value.size,0),0);
 console.log('Director workspace regression checks passed (stubbed generation).');
