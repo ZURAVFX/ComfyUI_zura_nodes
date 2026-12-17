@@ -60,8 +60,13 @@ class OutpaintDeliveryTests(unittest.TestCase):
         self.generate(frames=6)
         self.assertEqual(jobs.inspect_sdr_delivery(self.job)['output_raster']['frames'], 6)
         self.job['long'] = True
+        self.assertEqual(jobs.inspect_sdr_delivery(self.job)['output_raster']['frames'], 6)
+        # Old long receipts omit the delivery flag and include the held tail.
+        del self.job['pad_delivery']
         with self.assertRaisesRegex(ValueError, r'output contains .* frames'):
             jobs.inspect_sdr_delivery(self.job)
+        self.generate(frames=9)
+        self.assertEqual(jobs.inspect_sdr_delivery(self.job)['output_raster']['frames'], 9)
 
     def test_windows_save_video_subfolder_is_accepted_without_changing_reference(self):
         self.job['artifact']['subfolder'] = 'genj\\outpaint'

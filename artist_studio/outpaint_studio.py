@@ -148,17 +148,20 @@ class ZuraOutpaintSelectClip:
             has_audio = bool(container.streams.audio)
         scale = min(1., long_edge / max(width, height))
         width, height = (max(2, round(side * scale / 2) * 2) for side in (width, height))
-        values = [digest_file(source), start_seconds, duration_seconds, long_edge, fps_num, fps_den, expected_frames, 'native-outpaint-v1']
+        values = [digest_file(source), start_seconds, duration_seconds, long_edge, fps_num, fps_den, expected_frames, 'native-outpaint-pcm-v2']
         identity = hashlib.sha256(json.dumps(values, separators=(',', ':')).encode()).hexdigest()[:24]
         folder = root() / 'clips';folder.mkdir(exist_ok=True)
-        target = folder / ('outpaint-' + identity + '.mp4')
+        target = folder / ('outpaint-' + identity + '.mov')
         if not target.exists():
             second = [] if has_audio else ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
             ffmpeg('-ss', start_seconds, '-i', source, *second, '-t', float(expected_frames / fps),
                 '-map', '0:v:0', '-map', '0:a:0' if has_audio else '1:a:0',
                 '-vf', f'setpts=PTS-STARTPTS,fps={fps},scale={width}:{height}:flags=lanczos,tpad=stop_mode=clone:stop=2',
-                '-frames:v', expected_frames, '-c:v', 'libx264', '-crf', 16, '-pix_fmt', 'yuv420p',
-                '-c:a', 'aac', '-b:a', '256k', '-af', 'apad', '-movflags', '+faststart', target)
+                '-c:v', 'libx264', '-crf', 16, '-pix_fmt', 'yuv420p',
+                # -t already bounds both streams. Avoid a second lossy audio
+                # encode and let the last PCM packet reach the selected cut.
+                '-c:a', 'pcm_s24le', '-af', f'atrim=duration={float(duration_seconds):.9f},apad',
+                '-map_metadata', '-1', '-map_chapters', '-1', '-movflags', '+faststart', target)
         with av.open(str(target)) as prepared:
             stream = prepared.streams.video[0]
             count = stream.frames or sum(1 for _ in prepared.decode(video=0))

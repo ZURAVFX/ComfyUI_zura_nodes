@@ -30,6 +30,13 @@ class OutpaintRetryTests(unittest.IsolatedAsyncioTestCase):
              patch.object(jobs_module,'long_dependencies',return_value=ready):
             request = SimpleNamespace(json=AsyncMock(return_value=body))
             reply = await generate(request)
+            self.assertIs(fake.submit.await_args.kwargs['pad_delivery'], False)
+            graph_request = next(r.handler for r in routes if r.path=='/zura/studio/outpaint/graph')
+            with patch.object(jobs_module, 'check_asset', return_value=None):
+                exported = json.loads((await graph_request(request)).text)['graph']
+            self.assertNotIn('hold_delivery', exported)
+            self.assertEqual(exported['trim_result']['inputs']['length'], 48)
+            self.assertEqual(exported['assemble']['inputs']['audio'], ['components', 1])
             self.assertEqual(json.loads(reply.body)['kind'], 'render')
             fake.submit.assert_awaited_once()
             kind, _, selected = fake.submit.await_args.args

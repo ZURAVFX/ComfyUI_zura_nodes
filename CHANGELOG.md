@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.4.9 - 17 December 2026
+
+- Frame Extension keeps the selected frame count and rate in SDR renders. Expanded canvases, black-area fills, exported graphs and joined sections no longer append duplicate end frames. Model padding stays inside the generation step.
+- Short SDR clips use uncompressed audio during preparation. Joined clips flush the final audio packet. Previously saved padded jobs retain their original delivery checks.
+- Verified two 24-frame shots and a two-section 126-frame shot at 24000/1001 fps on an RTX 4080.
+
 ## 1.4.8 - 17 December 2026
 
 - Fixed a ProRes export failure on fractional-rate video. ComfyUI could pass an oversized time base to FFmpeg after upscaling or assembling a video, causing a broken pipe at the last step. Studio now recovers a supported frame rate while preserving valid source clocks.
