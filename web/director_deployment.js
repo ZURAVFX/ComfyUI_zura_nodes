@@ -20,7 +20,7 @@ export async function checkDeployment(ui){
   const token=ui.deploymentCheck={};
   ui.deploymentStatus=null;
   try{
-    const config=await request(ui,'/config');
+    const config=await request(ui,'/config?engine='+encodeURIComponent(ui.draft.engine));
     if(token!==ui.deploymentCheck)return;
     ui.deploymentStatus={configured:config.configured===true,reason:config.reason};
   }catch(error){

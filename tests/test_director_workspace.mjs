@@ -190,6 +190,22 @@ assert.deepEqual(ui.draft.clips.map(c=>c.id),originalClips.filter(c=>c.id!==dire
 assert.equal(pressDelete(timeline),false,'A repeated keypress cannot remove another cue');
 const deletionReload=new DirectorWorkspace(owner);assert.deepEqual(deletionReload.draft.clips,ui.draft.clips);deletionReload.dispose();
 ui.draft.clips=originalClips;ui.render();
+// A late H3 readiness reply must never enable the LTX worker.
+{
+  const original=api.fetchApi,requests=[];
+  globalThis.location=new URL('http://127.0.0.1:8188/');
+  api.fetchApi=path=>new Promise(resolve=>requests.push({path,reply:configured=>resolve({ok:true,json:async()=>({configured})})}));
+  ui.changeEngine('h3');
+  ui.selectCloudRoute('full');
+  ui.changeEngine('ltx');
+  assert.deepEqual(requests.map(r=>r.path),['/zura/studio/director/cloud/config?engine=h3','/zura/studio/director/cloud/config?engine=ltx']);
+  requests[1].reply(false);await new Promise(resolve=>setImmediate(resolve));
+  requests[0].reply(true);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.deploymentStatus.configured,false);
+  ui.useLocal();
+  api.fetchApi=original;
+  delete globalThis.location;
+}
 const clips=structuredClone(ui.draft.clips),modelElement=ui.$('model');
 ui.$('engine').value='h3';ui.$('engine').onchange();assert.equal(ui.draft.engine,'h3');assert.deepEqual(ui.draft.clips,clips);assert.equal(ui.$('model'),modelElement);assert.equal(ui.draft.steps,8);assert.equal(ui.$('steps'),null);
 ui.$('engine').value='ltx';ui.$('engine').onchange();assert.deepEqual(ui.draft.clips,clips);

@@ -24,6 +24,13 @@ def _resource_id(value):
     return value
 
 
+def _output_id(value):
+    # The v2 proxy returns signed base64url payload.signature handles for outputs.
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{43}", value):
+        return value
+    return _resource_id(value)
+
+
 def _origin(endpoint):
     value = (endpoint or "").strip().rstrip("/")
     if not re.fullmatch(r"https://dep-[a-z0-9][a-z0-9-]{0,58}\.run\.comfy\.app", value):
@@ -124,7 +131,12 @@ class DirectorCloudAPI:
             if not isinstance(jobs, list):
                 raise CloudError("Comfy Cloud returned an unreadable job list.")
             for job in jobs:
-                if isinstance(job, dict) and (job.get("metadata") or {}).get("zura_job") == local_id:
+                if not isinstance(job, dict):
+                    continue
+                label = job.get("metadata")
+                if isinstance(label, dict):
+                    label = label.get("zura_job")
+                if label == local_id:
                     return _resource_id(job.get("id"))
             cursor = page.get("next_cursor")
             if not cursor:
@@ -145,7 +157,7 @@ class DirectorCloudAPI:
 
     async def download(self, output, destination):
         # Mint a fresh signed URL for this asset. The reported output URL can expire.
-        url = self.endpoint + "/api/v2/assets/" + _resource_id(output.get("id")) + "/content"
+        url = self.endpoint + "/api/v2/assets/" + _output_id(output.get("id")) + "/content"
         destination = Path(destination)
         headers = {"Authorization": "Bearer " + self._key}
         expected_size = output.get("size_bytes")
@@ -169,7 +181,8 @@ class DirectorCloudAPI:
                         async for chunk in response.content.iter_chunked(1024 * 1024):
                             file.write(chunk)
                         size = file.tell()
-                    if not size or (isinstance(expected_size, int) and size != expected_size):
+                    # The proxy uses zero for unknown length. Always reject empty data.
+                    if not size or (isinstance(expected_size, int) and expected_size != 0 and size != expected_size):
                         raise CloudError("Comfy Cloud returned an incomplete output file.")
                     os.replace(temp, destination)
                     return destination

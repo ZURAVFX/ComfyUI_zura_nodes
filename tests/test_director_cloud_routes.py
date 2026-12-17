@@ -118,6 +118,36 @@ class DirectorDeploymentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(bound["timeline_length"]["inputs"]["length"], 101)
                 self.assertIn("plate_0_guide_0_1", bound)
 
+    async def test_separate_workers_selected_from_the_graph_without_shared_default(self):
+        downloads = importlib.import_module(pkg.__name__ + ".model_downloads")
+        pins = {f["filename"]: f["sha256"] for pack in downloads.CATALOG.values()
+                for f in pack.get("files", [])}
+        pins[downloads._H3_VAE_NAME] = next(iter(downloads._H3_DIRECTOR_PINS))[1]
+        env = {"COMFY_CLOUD_API_KEY": "fixture"}
+        for engine in ("h3", "ltx"):
+            graph = self.examples[engine]
+            inventory = graphs.describe_graph(graph, self.root)
+            origin = f"https://dep-{engine}.run.comfy.app"
+            inventory.update(endpoint=origin, verified=True, prores=True,
+                             computeConfig={"min": 0, "max": 1, "keepWarmSeconds": 60},
+                             modelSha256={name: pins[name] for name in inventory["models"]})
+            file = self.root / (engine + ".json")
+            file.write_text(json.dumps(inventory))
+            prefix = "ZURA_DIRECTOR_" + engine.upper()
+            env[prefix + "_DEPLOYMENT_URL"] = origin
+            env[prefix + "_WORKER_INVENTORY"] = str(file)
+        with patch.dict("os.environ", env, clear=True):
+            for engine in ("h3", "ltx"):
+                config = await (await self.client.get(path + "/config?engine=" + engine)).json()
+                self.assertTrue(config["configured"], config)
+                report = await (await self.client.post(path + "/preflight",
+                                                       json={"graph": self.examples[engine]})).json()
+                self.assertTrue(report["configured"], report)
+                self.assertNotIn("run.comfy.app", str(report))
+                self.assertNotIn("fixture", str(config))
+            for suffix in ("", "?engine=unknown"):
+                self.assertFalse((await (await self.client.get(path + "/config" + suffix)).json())["configured"])
+
     async def test_no_cross_origin_or_implicit_spend(self):
         self.assertFalse((await (await self.client.get(path + "/config")).json())["configured"])
         cross = await self.client.post(path + "/preflight", json={"graph": self.examples["h3"]},

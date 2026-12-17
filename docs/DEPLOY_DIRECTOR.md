@@ -38,6 +38,19 @@ On this workstation, the KJNodes checkout has an unrelated local change to model
 5. Store an operator-verified inventory outside the checkout. Start from `inventory.template.json`, replace the empty endpoint with the exact HTTPS deployment origin, and retain only classes and model filenames actually verified against this release. Check every retained `modelSha256` value. Record the actual deployment settings in `computeConfig` using `min: 0`, `max: 1` and `keepWarmSeconds: 60` for a one-minute cooldown. Studio accepts a verified cooldown from 30 to 120 seconds. Changing a file does not change the actual cloud workers. Update the inventory if you change the deployment. Set `prores` and `verified` to true only after the corresponding checks pass. The template starts with both false. Repeat the checks when the release changes.
 6. Configure the local ComfyUI service using `COMFY_CLOUD_DEPLOYMENT_URL`, `COMFY_CLOUD_API_KEY` from its private secret store, and `ZURA_DIRECTOR_WORKER_INVENTORY` as the absolute path to that verified inventory. Do not include the key in a workflow, receipt or chat. Review the shot-specific upload and charge terms before submission.
 
+## Route H3 and LTX to separate deployments
+
+For one worker that supports both engines, use the shared settings in step 6. To keep the engines on separate workers, configure these pairs on the local ComfyUI service. Both use the same private `COMFY_CLOUD_API_KEY`.
+
+| Director engine | Deployment origin | Absolute inventory path |
+| --- | --- | --- |
+| MiniMax H3 | `ZURA_DIRECTOR_H3_DEPLOYMENT_URL` | `ZURA_DIRECTOR_H3_WORKER_INVENTORY` |
+| LTX 2.5 | `ZURA_DIRECTOR_LTX_DEPLOYMENT_URL` | `ZURA_DIRECTOR_LTX_WORKER_INVENTORY` |
+
+Restart ComfyUI after setting the variables. Switching engines in Director then selects the matching worker automatically. Each engine uses the shared settings only when both of its overrides are absent. An incomplete pair blocks that engine. With both pairs configured, the shared settings are optional.
+
+Each inventory must match its own endpoint, models, nodes and scaling limits. Separate deployments can each incur storage charges even when stopped. Changing the destination requires a fresh review before upload. Existing jobs can only be checked or cancelled while their original endpoint remains configured.
+
 ## Local evidence and limits
 
 The offline tests validate the two single-engine profiles and both combined decoder variants with Comfy CLI, import the generated node pack, rebind synthetic media and exercise local FFmpeg encoding. Public repository metadata matched the pinned model hashes and sizes. No release, deployment, remote download, remote inference or billing was tested. The inventory is a local operator attestation and must be kept current.

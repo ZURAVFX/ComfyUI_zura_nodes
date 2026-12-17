@@ -47,6 +47,23 @@ class ProResTests(unittest.TestCase):
             with av.open(str(preview)) as container:
                 self.assertEqual(container.streams.video[0].codec_context.name, 'h264')
 
+    def test_director_audio_reaches_the_last_frame(self):
+        # Ending the video encoder with -frames:v can drop the last PCM packet.
+        pixels = np.full((32, 32, 3), .3, dtype=np.float32)
+        for sample_rate in (32000, 48000):
+            count = round(sample_rate * 101 / 24)
+            samples = np.zeros((1, 2, count), dtype=np.float32)
+            samples[:, :, -100:] = .25
+            with self.subTest(sample_rate=sample_rate), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / 'director.mov'
+                prores.write_prores4444([pixels] * 101, output, width=32, height=32, count=101,
+                                        fps=24, audio={'waveform': samples, 'sample_rate': sample_rate})
+                with av.open(str(output)) as container:
+                    self.assertEqual(container.streams.video[0].frames, 101)
+                    pcm = list(container.decode(audio=0))
+                    self.assertLessEqual(abs(sum(frame.samples for frame in pcm) - count), 1)
+                    self.assertTrue(np.any(pcm[-1].to_ndarray()))
+
     def test_raw_rgb_and_fractional_cadence(self):
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'master.mov'

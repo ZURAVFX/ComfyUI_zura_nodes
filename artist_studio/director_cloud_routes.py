@@ -46,7 +46,7 @@ def register(routes):
     @routes.get(base + "/config")
     async def config(request):
         local_request(request)
-        return web.json_response(jobs().settings.status(), headers={"Cache-Control": "no-store"})
+        return web.json_response(jobs().settings.status(engine=request.query.get("engine")), headers={"Cache-Control": "no-store"})
 
     async def shot_body(request):
         local_request(request)

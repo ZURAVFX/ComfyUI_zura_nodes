@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.4.2 - 17 December 2026
+
+- Director can now use separate H3 and LTX deployments. Existing shared configurations keep working. Switching engines checks the selected deployment, and recovery stays with the original job.
+- Fixed a ProRes export issue that could cut off the last audio packet. Rebuild existing Director workers to apply the audio fix there.
+- Director can recover results with signed asset IDs and an unknown download size. It still rejects empty and incomplete downloads when a size is supplied.
+- Local tests ran both engines with a 101-frame timeline. A compatible Comfy deployment is still required for full cloud timelines. Selecting Cloud does not provision one.
+
 ## 1.4.1 - 17 December 2026
 
 - Viewport to Render shows a compact Clip length editor for still images. Video sources retain the trim timeline and precise start and duration fields.

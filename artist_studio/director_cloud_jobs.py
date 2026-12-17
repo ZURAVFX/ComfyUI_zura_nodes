@@ -60,8 +60,13 @@ class DirectorJobs:
 
     def preflight(self, graph):
         report = describe_graph(graph, self.inputs)
-        report.update(self.settings.status(report))
-        endpoint = self.settings.client().endpoint if report["configured"] else None
+        try:
+            endpoint = self.settings.check(report).endpoint
+        except CloudError as exc:
+            endpoint = None
+            report.update(configured=False, reason=str(exc))
+        else:
+            report.update(configured=True, reason="The verified worker inventory matches.")
         report["fingerprint"] = shot_fingerprint(graph, director_media(graph, self.inputs), endpoint)
         return report
 
@@ -124,7 +129,7 @@ class DirectorJobs:
                         if self.canceled_before_submit(identity):
                             return
                         graph = record["graph"]
-                        self.settings.check(describe_graph(graph, self.inputs))
+                        report = describe_graph(graph, self.inputs)
                         # Stage once, then verify the exact outgoing bytes against
                         # the artist's reviewed snapshot before opening any network request.
                         with TemporaryDirectory(dir=self.root, prefix="director-media-") as temp:
@@ -138,6 +143,10 @@ class DirectorJobs:
                                 raise ValueError("The shot or its media changed. Review it again before uploading.")
                             if self.canceled_before_submit(identity):
                                 return
+                            # The previous endpoint may still be configured for another
+                            # engine. Recheck the selected route immediately before upload.
+                            if self.settings.check(report).endpoint != client.endpoint:
+                                raise CloudError("The deployment changed. Review this shot again.")
                             handles = {}
                             for index, (name, path) in enumerate(media.items()):
                                 self.change(identity, message=f"Uploading timeline media {index + 1} of {len(media)}.")

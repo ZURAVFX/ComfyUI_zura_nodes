@@ -489,6 +489,7 @@ export class DirectorWorkspace{
     const priorEngine=this.draft.engine;
     this.draft.engine=DIRECTOR_ENGINES.some(item=>item.id===value)?value:this.draft.engine;
     this.updateModelRequirements();this.save();
+    if(this.deploymentMode&&priorEngine!==this.draft.engine)void this.checkDeployment();
     if(this.creditMode&&priorEngine!==this.draft.engine)this.selectCloudRoute('hosted');
     else this.render();
   }
