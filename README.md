@@ -4,7 +4,7 @@ Local video, image and audio tools, with a guided **Zura Studio** interface and 
 
 [Zura Nodes product page](https://zuravfx.com/products/zura-nodes/)
 
-**New here?** [Install or update Studio](INSTALL_STUDIO.md), open **Zura Studio**, choose your workflow and use **Setup**. Only download the files for the workflow you want to use.
+**New here?** [Install or update Studio](INSTALL_STUDIO.md) with ComfyUI Manager. If Manager does not show the current version, [get the Windows setup ZIP or the manual package](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest). Open **Zura Studio → Setup** to check what your workflow needs.
 
 For first-frame object edits, choose **Video > Object replacement · Ripple**. See the [Ripple guide](docs/RIPPLE_OBJECT_REPLACEMENT.md) for masking, image review and model setup.
 
