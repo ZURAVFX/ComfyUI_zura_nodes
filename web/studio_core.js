@@ -637,6 +637,13 @@ export class ArtistStudio {
       if(this.project){const id=this.project.id,updated=await this.request(`/projects/${id}/config`,this.configBody(config));if(epoch!==this.resetEpoch)return;if(this.project?.id===id)this.project=updated;}
       this.pendingReference=false;this.config=config;this.syncForm();this.render();
     });
+    // Moving focus off an edited prompt starts a settings save. That save
+    // disables the button between mousedown and click, swallowing the click.
+    // Keep focus until primary() snapshots the live prompt. Only click submits.
+    this.$("primary").addEventListener("mousedown",event=>{
+      if(event.button===0&&this.project&&this.container.ownerDocument.activeElement===this.$("prompt"))
+        event.preventDefault();
+    });
     this.$("primary").onclick=()=>this.primary();
     this.$("camera-regenerate").onclick=()=>this.$("redesign").click();
     this.$("camera_prompt").oninput=()=>{if(this.config.workflow_mode==="camera")this.render();};
