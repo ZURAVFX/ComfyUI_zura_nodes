@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.4.4 - 17 December 2026
+
+- Viewport to Render now offers LTX Layout to Render through Comfy Credits. Add a viewport video, a finished first frame and up to three extra stills. The source soundtrack stays local.
+- Review the upload and estimated price separately. When Comfy cannot quote the shot, Studio checks the published LTX rate and labels the range as an estimate. Completed paid jobs can be recovered from their original receipt.
+- LTX Viewport now labels the render action correctly after accepting a finished frame. The previous button could still say Review finished frame when the next click would generate video.
+- Both local LTX Viewport workflows rendered in testing. The cloud pricing request passed. A paid LTX Layout to Render result remains unverified.
+
 ## 1.4.3 - 17 December 2026
 
 - In Director, Cloud opens the hosted H3 or LTX model for compatible prompts and endpoint stills. Timed directions, video, sound and custom guide strengths stay on the full timeline.

@@ -18,6 +18,13 @@ def bundle(target, archives, version):
         assert f'__version__ = "{label}"' in contents["__init__.py"].decode()
         releases[tree_digest((n, sha(raw)) for n, raw in contents.items())] = label
         if label == version:
+            # Comfy CLI packages only tracked files. Fail before distribution
+            # if a newly imported runtime module was left out of the node ZIP.
+            pack = HERE.parents[1]
+            for source in (pack / "artist_studio").glob("*.py"):
+                key = source.relative_to(pack).as_posix()
+                if key not in contents or contents[key].replace(b"\r\n", b"\n") != source.read_bytes().replace(b"\r\n", b"\n"):
+                    raise ValueError(f"Missing or stale Studio module in the node ZIP: {key}")
             package = archive.read_bytes()
     if not package:
         raise ValueError("Pass the current official ZIP and any older ZIPs supported for upgrades.")

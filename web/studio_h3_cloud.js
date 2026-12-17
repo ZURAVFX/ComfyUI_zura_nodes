@@ -11,7 +11,7 @@ export function renderTarget(anchor,onChange){
   const buttons=['Local','Comfy Credits'].map((name,i)=>{
     const button=doc.createElement('button');
     button.type='button';button.textContent=name;
-    button.title=i?'Comfy Router · paid generation, no local H3 models':'Use models on this computer';
+    button.title=i?'Comfy Router · paid generation without local model downloads':'Use models on this computer';
     button.onclick=()=>{if(button.getAttribute('aria-pressed')!=='true')onChange(!!i);};
     group.append(button);return button;
   });
@@ -43,23 +43,29 @@ export async function recoverCloudVideo(api,identity,project,updated,current){
   return cloudRequest(api,path,{project,updated,...credentials});
 }
 
-function confirmPrice(q,director){
+function confirmPrice(q,director,layout){
   const dialog=document.createElement('dialog');
   dialog.className='zh3-confirm';
-  dialog.setAttribute('aria-label','Confirm H3 cloud render');
+  dialog.setAttribute('aria-label',layout?'Confirm LTX cloud render':'Confirm H3 cloud render');
   const dollars=value=>Number(value).toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:8});
   const range=q.min_usd!=null&&Number(q.min_usd)!==Number(q.usd);
   const cost=range?dollars(q.min_usd)+' – '+dollars(q.usd):dollars(q.usd);
   const line=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;dialog.append(el);return el;};
-  line('strong','MiniMax H3 · Comfy Credits');
+  line('strong',layout?'LTX Layout to Render · Comfy Credits':'MiniMax H3 · Comfy Credits');
   line('h2',cost+' estimated');
-  if(q.pricing==='published'){
+  if(layout&&q.pricing==='published'){
+    const credits=value=>Math.ceil(Number(value)*211);
+    line('p','About '+(range?credits(q.min_usd)+'–':'')+credits(q.usd)+' credits at 211 credits per US dollar.');
+    line('p','Estimate based on Comfy’s published LTX rate.');
+    line('small','Router could not quote this shot. The displayed range is not a spending cap.');
+  }else if(q.pricing==='published'){
     const credits=range?q.min_credits+' – '+q.max_credits:q.max_credits;
     line('p',credits+' credits · Comfy published rates');
     line('small',range?'Router could not quote this shot. Reference video length affects the final cost. This range is not a spending cap.':'Router could not quote this shot. This estimate uses the published H3 price.');
   }
-  line('p','Comfy Router · '+(q.provider||q.quoted_provider||'Default provider')+(q.compared>1?' · Lowest of '+q.compared+' quotes':''));
-  line('p','Cloud render · '+q.duration+' s at '+q.resolution+' · '+q.ratio);
+  line('p','Comfy Router · '+(layout?'LTX':q.provider||q.quoted_provider||'Default provider')+(q.compared>1?' · Lowest of '+q.compared+' quotes':''));
+  if(layout)line('p','24 fps · '+q.references+' look reference'+(q.references===1?'':'s')+' · the same seed can produce different results.');
+  else line('p','Cloud render · '+q.duration+' s at '+q.resolution+' · '+q.ratio);
   line('p','Saved shot · '+q.seconds.toFixed(2)+' s at '+q.size);
   if(director)line('p','Timeline cues guide the model. Exact timing and framing can vary.');
   line('small','Final charges may vary. A run already in progress may still be billed if cancelled.');
@@ -80,12 +86,15 @@ export async function runCloud(api,shot,current,onSubmit){
   const q=await cloudRequest(api,'/quote',{...shot,...credentials});
   if(!current())return null;
   const amount=value=>/^\d{1,8}(\.\d{1,8})?$/.test(String(value));
+  const layout=shot.mode==='ltx_viewport';
+  const validTiming=layout?q?.model==='ltx/ltx-video-layout-to-render'&&Number.isInteger(q.references)&&
+    q.references>=1&&q.references<=4&&q.seconds>=2/24&&q.seconds<=15&&Number.isFinite(q.duration)&&
+    Math.abs(q.duration-q.seconds)<.001:(!q?.model||q.model==='minimax/minimax-h3')&&Number.isInteger(q?.duration)&&q.duration>=4&&q.duration<=15;
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(q?.id||'')||!amount(q?.usd)||
     (q.min_usd!=null&&(!amount(q.min_usd)||Number(q.min_usd)>Number(q.usd)))||
-    !Number.isFinite(q.seconds)||q.seconds<=0||!Number.isInteger(q.duration)||
-    q.duration<4||q.duration>15||!q.resolution||!q.ratio||!q.size)
+    !Number.isFinite(q.seconds)||q.seconds<=0||!validTiming||!q.resolution||!q.ratio||!q.size)
     throw Error('Could not verify the Comfy quote. No render was submitted.');
-  if(!await confirmPrice(q,shot.mode==='director')||!current())return null;
+  if(!await confirmPrice(q,shot.mode==='director',layout)||!current())return null;
   // Router keeps the quoted account until confirmation. A workspace switch
   // or session refresh invalidates this quote before a paid POST can occur.
   const fresh=await requireCreditSession(api,root+'/'+q.id+'/submit');

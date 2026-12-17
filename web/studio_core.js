@@ -8,7 +8,7 @@ import { stageProgress } from "./studio_progress.js";
 import { ContentDetection } from "./studio_content.js";
 import {runCloud} from "./studio_h3_cloud.js";
 import {hasCreditSession} from "./studio_credit_session.js";
-import {viewportBlocker, pendingViewport, submitViewport, recoverViewport, recoverViewportVideo} from "./studio_viewport_credits.js";
+import {viewportBlocker, isLtxLayout, LTX_LAYOUT_MODEL, pendingViewport, submitViewport, recoverViewport, recoverViewportVideo} from "./studio_viewport_credits.js";
 import { clipLength, recoverClipLength } from "./studio_length.js";
 import { ShotComparison } from "./studio_compare.js";
 import { ClipTrimmer } from "./studio_trim.js";
@@ -345,7 +345,7 @@ export class ArtistStudio {
   openjutsu() {return this.config.engine==="h3" && this.config.workflow_mode==="swap" && this.config.h3_character_method==="openjutsu" && !this.headSwap();}
   pairedViewport() {return this.config.workflow_mode==="viewport" && this.config.engine==="local" && !!this.viewportFootage;}
   viewportStillAsset() {
-    if(this.config?.workflow_mode!=="viewport")return null;
+    if(this.config?.workflow_mode!=="viewport"||this.layoutCloud())return null;
     return this.source?.asset_kind==="image"?this.source:!this.source?(this.references?.[0]||this.readyAsset):null;
   }
   viewportGuideApplies() {return this.viewportH3() && !this.viewportStillAsset();}
@@ -357,11 +357,13 @@ export class ArtistStudio {
     if(mode && mode!=="auto")return "generate";
     return this.viewportFootage?.has_audio?"footage":this.source?.has_audio?"viewport":"generate";
   }
-  directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
-  cloudViewport() {return !!this.viewportCloud && this.directH3Viewport();}
+  directViewport() {return this.layoutCloud() || this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
+  layoutCloud() {return !!this.viewportCloud && isLtxLayout(this.config);}
+  cloudViewport() {return !!this.viewportCloud && (isLtxLayout(this.config)||this.directH3Viewport());}
+  viewportRouter(status=this.modelStatus){return isLtxLayout(this.config)?status?.ltx_layout_router:status?.h3_router;}
   viewportRecovery(){
     const p=this.project,action=p?.actions?.at(-1);
-    if(p?.phase!=="error"||!action?.cloud||!action.paid||action.stage!=="h3"||action.state!=="failed"||
+    if(p?.phase!=="error"||!action?.cloud||!action.paid||(isLtxLayout(this.config)?action.stage!=="restyle"||action.model!==LTX_LAYOUT_MODEL:action.stage!=="h3")||action.state!=="failed"||
        !action.id||action.cancel_pending||action.recoverable===false||this.skippedRecovery===action.id)return null;
     if(action.recoverable==null&&/cancel(?:led|ed)/i.test(String(p.error||"")))return null;
     // A 1.4.0 project has no recoverable flag. The server verifies that a
@@ -374,10 +376,17 @@ export class ArtistStudio {
     if(this.host.kind!=="comfy"||this.aeSession)return missing("Open this shot in ComfyUI to use Comfy Credits.");
     if(this.viewportSession==="checking")return {state:"unverified",reason:"Checking your Comfy sign-in…"};
     if(this.viewportSession==="disconnected")return missing("ComfyUI connection lost. Check setup to reconnect.");
-    if(!this.modelStatus?.h3_router?.available)return missing(this.modelStatus?.h3_router?.reason||"Comfy Router is unavailable. Check Setup in the current ComfyUI session.");
+    if(!this.viewportRouter()?.available)return missing(this.viewportRouter()?.reason||"Comfy Router is unavailable. Check Setup in the current ComfyUI session.");
     if(this.viewportRecovery()){
       if(this.viewportSession!=="active")return missing("Sign in to ComfyUI to recover the previous video.");
       return {state:"ready",action:"recover",reason:"Recover the previous video without uploading references or spending more credits."};
+    }
+    if(this.layoutCloud()){
+      const reason=viewportBlocker(this,c);
+      if(!this.source||this.source.asset_kind!=="video")return {...missing(reason),action:"layout-video"};
+      if(!this.viewportFootage&&!this.references?.length&&(!this.readyAsset||this.lookMode!=="ready"))
+        return {...missing(reason),action:"layout-look"};
+      if(reason)return {...missing(reason),action:reason.startsWith("Choose 720p")?"layout-size":""};
     }
     if(this.viewportGuideApplies()&&["clay","depth"].includes(c.h3_viewport_guide))
       return {...missing("Comfy Credits needs Flexible camera. Framing can change. Use Local to keep clay or depth guidance."),action:"flexible"};
@@ -394,7 +403,7 @@ export class ArtistStudio {
     try{
       const status=refresh?await this.request("/status"):this.modelStatus;
       if(token!==this.viewportCheck||!this.cloudViewport())return;
-      const signedIn=status?.h3_router?.available && await hasCreditSession(this.api);
+      const signedIn=this.viewportRouter(status)?.available && await hasCreditSession(this.api);
       if(token!==this.viewportCheck||!this.cloudViewport())return;
       this.modelStatus=status;
       this.viewportSession=signedIn?"active":"signed-out";
@@ -405,9 +414,9 @@ export class ArtistStudio {
     }
   }
   setViewportCloud(enabled){
-    if(!this.directH3Viewport()||this.busy||this.project?.phase==="working")return;
+    if((!isLtxLayout(this.config)&&!this.directH3Viewport())||this.busy||this.project?.phase==="working")return;
     this.viewportCheck=null;this.viewportSession=null;
-    this.viewportCloud=enabled;this.message("");this.renderCustomLoras();
+    this.viewportCloud=enabled;this.viewportCloudEngine=this.config.engine;this.message("");this.renderCustomLoras();
     if(enabled)return this.checkViewportCredits();
     this.render();
   }
@@ -1098,7 +1107,7 @@ export class ArtistStudio {
     this.$('exit')?.focus();
   }
   async graphView() {
-    if(this.cloudViewport())throw Error("Comfy Router has no editable graph. Switch to Local for the local H3 workflow.");
+    if(this.cloudViewport())throw Error("Comfy Router has no editable graph. Switch to Local to open an editable workflow.");
     if(this.creative?.mode==='paint_vfx')return this.creative.paint_vfx.graph();
     if(this.creative?.mode==='panorama')return this.creative.panorama.graph();
     if(!this.project && (!(this.source||this.viewportStillAsset()) || !this.hasLook()))throw Error('Add the source and starting look to prepare this stage’s graph.');
@@ -1118,9 +1127,16 @@ export class ArtistStudio {
       if(!this.graphViewCheck||this.graphViewCheck())this.showComfyGraph();
     });
   }
+  needsLayoutSetup() {
+    return isLtxLayout(this.config)&&!this.cloudViewport()&&!this.pairedViewport()&&
+      !this.config.viewport_character_pose&&!this.config.viewport_pose_video&&
+      this.composerStage()==="video"&&this.modelStatus?.engine_ready?.local_viewport===false&&
+      !!this.creative?.sharedSetup?.open;
+  }
   async primary() {
     if(!verifiedSetup(this.config,this.nativeHDRObjects())){this.message(verifiedNotice,true);return;}
     if(this.busy || this.project?.phase==="working")return;
+    if(this.needsLayoutSetup())return this.creative.sharedSetup.open();
     if(this.guidedFrame() && this.project?.opening_input){
       const stage=this.composerStage();
       if(stage==="image")return this.$("redesign").click();
@@ -1143,6 +1159,14 @@ export class ArtistStudio {
       if(this.viewportCreditStatus(selectedConfig).action==="recover"){
         return this.perform(epoch=>recoverViewportVideo(this,()=>epoch===this.resetEpoch&&this.project?.id===id&&this.cloudViewport()&&this.container.isConnected));
       }
+      const layoutAction=this.viewportCreditStatus(selectedConfig).action;
+      if(layoutAction==="layout-video"||layoutAction==="layout-look"){
+        this.$(layoutAction==="layout-video"?"source":"ready").click();return;
+      }
+      if(layoutAction==="layout-size"){
+        const resolution=this.$("resolution");
+        resolution.value="1280";resolution.dispatchEvent(new Event("change",{bubbles:true}));return;
+      }
       if(this.viewportCreditStatus(selectedConfig).action==="flexible"){
         // This click only changes the guide. Upload and spend still require
         // separate confirmation, even when a previous project already exists.
@@ -1152,9 +1176,9 @@ export class ArtistStudio {
         guide.dispatchEvent(new Event("change",{bubbles:true}));
         return;
       }
-      if(this.viewportSession==="signed-out"&&this.modelStatus?.h3_router?.available&&this.creative?.sharedSetup?.signInToComfy)
+      if(this.viewportSession==="signed-out"&&this.viewportRouter()?.available&&this.creative?.sharedSetup?.signInToComfy)
         return this.creative.sharedSetup.signInToComfy();
-      if(this.viewportSession!=="active"||!this.modelStatus?.h3_router?.available){this.message("");return this.checkViewportCredits();}
+      if(this.viewportSession!=="active"||!this.viewportRouter()?.available){this.message("");return this.checkViewportCredits();}
       const status=this.viewportCreditStatus(selectedConfig);
       if(status.state!=="ready"){this.message(status.reason,true);return;}
     }
@@ -1516,7 +1540,8 @@ export class ArtistStudio {
       this.source=this.project.source;this.character=this.project.character;this.audio=this.project.audio || this.project.reference_audio || null;this.pendingReference=false;this.config={...defaults,h3_character_method:"control",openjutsu_direct:false,...this.project.config};
       this.viewportFootage=this.project.viewport_footage||null;
       this.viewportCheck=null;this.viewportSession=null;
-      this.viewportCloud=!!this.project.actions?.at(-1)?.cloud||this.viewportH3()&&!!pendingViewport(this);
+      this.viewportCloud=!!this.project.actions?.at(-1)?.cloud||(this.viewportH3()||isLtxLayout(this.config))&&!!pendingViewport(this);
+      this.viewportCloudEngine=this.config.engine;
       this.references=this.project.references || (this.character?[this.character]:[]);this.readyAsset=this.project.starting_asset || null;this.hdrSourceLook=this.project.look_mode==="source_hdr";this.lookMode=this.hdrSourceLook?"build":this.project.look_mode || "build";
       if(!this.project.config.workflow_mode){
         this.config.workflow_mode=this.project.config.edit_area==="scene"||(!this.project.config.edit_area&&this.project.config.background==="restyle")?"motion":"swap";
@@ -1612,7 +1637,7 @@ export class ArtistStudio {
       this.$("action-note").textContent="Change the image direction above, then regenerate and review.";
     }else if(image && this.source && this.hasLook() && !working && !this.busy && !this.$("primary").disabled){
       this.$("action-note").textContent="Next: review and approve the image. Motion comes afterwards.";
-    }else if(stage==="video" && hasOpening && !working && !this.busy && !this.$("primary").disabled){
+    }else if(stage==="video" && hasOpening && this.project?.phase!=="done" && !working && !this.busy && !this.$("primary").disabled){
       this.$("action-note").textContent=relight?"Your lighting image is approved. Generate the video with Wan 2.1.":"Your image is approved. Add optional video direction, then generate.";
     }
     if(this.guidedFrame() && stage!=="video")this.$("video-options").hidden=true;
@@ -1624,8 +1649,15 @@ export class ArtistStudio {
       }
     }
     this.$("action-note").classList.remove("zh3-error");
+    if(!working&&!this.busy&&this.needsLayoutSetup()){
+      this.$("primary").textContent="Check local setup";
+      this.$("primary").disabled=false;
+      this.$("action-note").textContent="Check the LTX models and extensions for this computer, or choose Comfy Credits.";
+    }
     if(this.newQuoteButton)this.newQuoteButton.hidden=true;
-    if(!this.directH3Viewport()&&this.viewportCloud){this.viewportCloud=false;this.renderCustomLoras();}
+    if(this.viewportCloud&&(!this.cloudViewport()||this.viewportCloudEngine&&this.viewportCloudEngine!==this.config.engine)){
+      this.viewportCloud=false;this.viewportCheck=null;this.viewportSession=null;this.renderCustomLoras();
+    }
     this.$("seed").max=this.cloudViewport()?"4294967295":"9007199254740991";
     if(this.cloudViewport()){
       for(const id of ["sampling-setting","h3-steps-setting","h3-attention-setting"])this.$(id).hidden=true;
@@ -1636,13 +1668,19 @@ export class ArtistStudio {
       this.$("hardware-note").textContent="MiniMax H3 via Comfy Router";
       this.$("limit-note").textContent="Up to 15 seconds. Short shots are billed from 4 seconds and trimmed to length.";
       this.$("speed-note").textContent="Generation runs in the cloud. FFmpeg prepares your files on this computer.";
-      this.$("memory-note").textContent="No local H3 weights or dedicated GPU needed.";
+      this.$("memory-note").textContent="No local video weights or dedicated GPU needed.";
+      if(this.layoutCloud()){
+        this.$("hardware-note").textContent="LTX Layout to Render via Comfy Router";
+        this.$("limit-note").textContent="Up to 15 seconds at 24 fps. Add a finished first frame and up to three more keyframes.";
+        this.$("output-note").textContent="720p or 1080p SDR. Studio restores the viewport soundtrack locally.";
+      }
       if(!working){
         const status=this.viewportCreditStatus(),action=this.$("primary"),note=this.$("action-note");
         const pending=pendingViewport(this);
-        const unavailable=this.viewportSession==="disconnected"||!this.modelStatus?.h3_router?.available;
+        const unavailable=this.viewportSession==="disconnected"||!this.viewportRouter()?.available;
         const checking=this.viewportSession==="checking";
         const recheck=unavailable||this.viewportSession!=="active";
+        const layoutStep={"layout-video":"Add viewport video","layout-look":"Add finished frame","layout-size":"Use 720p"}[status.action];
         const flexible=status.action==="flexible",recover=status.action==="recover";
         if(recover){
           if(!this.newQuoteButton){
@@ -1659,9 +1697,9 @@ export class ArtistStudio {
           }
           this.newQuoteButton.hidden=false;this.newQuoteButton.disabled=!!this.busy;
         }
-        action.disabled=!!this.busy||(!pending&&(checking||(!flexible&&!recheck&&status.state!=="ready")));
+        action.disabled=!!this.busy||(!pending&&(checking||(!flexible&&!layoutStep&&!recheck&&status.state!=="ready")));
         action.textContent=pending?(this.busy?"Checking request…":"Check last request"):
-          checking?"Checking…":recover?(this.busy?"Recovering…":"Recover video"):flexible?"Use Flexible camera":recheck?(unavailable?"Check setup":this.creative?.sharedSetup?.signInToComfy?"Sign in to Comfy":"Check sign-in"):
+          checking?"Checking…":recover?(this.busy?"Recovering…":"Recover video"):layoutStep?layoutStep:flexible?"Use Flexible camera":recheck?(unavailable?"Check setup":this.creative?.sharedSetup?.signInToComfy?"Sign in to Comfy":"Check sign-in"):
           this.busy?"Checking price…":"Check price";
         if(pending)note.textContent=this.busy?"Waiting for the receipt from Comfy Router…":status.reason;
         else if(this.busy)note.textContent=recover?status.reason:"You can cancel before sending references or approving the price.";
@@ -1951,6 +1989,10 @@ export class ArtistStudio {
       label=p?.opening_input?(phase==="done"?"Generate another take":"Use this angle & generate"):(this.lookMode==="ready"?"Review camera still":"Create camera still");
       note=p?.opening_input?"Approve this view and generate video with the original acting and audio.":"Choose an angle or describe it. Review the still before generating video.";
     }
+    if(viewport&&p?.opening_input&&p.opening_needs_preparation&&this.frameAccepted()&&!working&&phase!=="done"){
+      label="Generate video";
+      note="Your finished frame is ready. Generation starts with the selected viewport clip.";
+    }
     if(working){label="Generating";note="You can cancel this run below the preview.";}
     if(reference && !this.audio && !working){label="Choose reference audio";note="Upload a track under Audio and performance.";}
     if(this.busy && !working)label="Please wait";
@@ -2014,7 +2056,7 @@ export class ArtistStudio {
     if(workflow==="camera"){stageLabels.prepare="Preparing the source performance";stageLabels.design="Creating your camera still";stageLabels.h3="Generating the new camera view";}
     stageLabels.wan_cleanup=latestAction?.next_stage==="h3_enhance"?"Releasing H3 models before enhancement":latestAction?.next_stage==="wan21_relight"?"Preparing memory for Wan 2.1":"Preparing Wan";
     const progress=stageProgress(latestAction?.cloud?null:p?.progress,{state:latestAction?.state,label:stageLabels[stage],actionId:latestAction?.id,stage,elapsedSeconds:latestAction?.created?(Date.now()/1000-latestAction.created):null});
-    this.$("working-title").textContent=latestAction?.cloud?(latestAction.cancel_pending?"Cloud cancellation requested":"Rendering in cloud · MiniMax H3"):progress.title;
+    this.$("working-title").textContent=latestAction?.cloud?(latestAction.cancel_pending?"Cloud cancellation requested":latestAction.model===LTX_LAYOUT_MODEL?"Rendering in cloud · LTX Layout to Render":"Rendering in cloud · MiniMax H3"):progress.title;
     this.$("working-detail").textContent=latestAction?.cloud?"Comfy Router · Keep ComfyUI open":progress.detail;
     this.$("working-meta").textContent=progress.meta;
     this.$("working-percent").textContent=progress.percent===null?"":`${Math.floor(progress.percent)}%`;
@@ -2036,11 +2078,15 @@ export class ArtistStudio {
     if(still){opening=still.url||still.thumbnail_url;title="Viewport image";description="Use the image as the layout and describe the camera move.";}
     if(this.source?.preview_file && !video){opening=this.source.thumbnail_url || null;description=this.source.preview_status==="error"?"Playback preview could not be prepared. The original video is still available for generation.":"Preparing a playback preview. Your original video is ready to use.";}
     if(p?.review&&!directH3){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
+    if(this.layoutCloud()&&this.source&&!working){
+      title="Viewport layout";
+      description=this.readyAsset?"The clip guides motion and framing. Your finished frame guides the look.":"Add the first frame as it should look in the finished shot.";
+    }
     if(p?.review && preservePeople){title="Review the surroundings";description="The orange area will change. People should stay outside the mask throughout the clip.";}
     if(p?.review && relight){title="Review the source";description="Keep this composition and performance. Next, create a lighting frame to review.";}
     if(p?.review && !wholeScene && p.tracking_coverage?.cut_reselection_requires_review)description+=" Check that the correct person or object stays selected after each camera cut.";
     if(p?.review && !wholeScene && p.tracking_coverage?.near_empty_frames)description+=" The selection is missing in part of the clip. Check whether the subject has left the picture or the mask needs correcting.";
-    if(!directH3 && p?.opening_url && this.preview==="look" && (!["done","draft"].includes(phase) || this.composerStage()!=="video")){opening=p.opening_url;video=null;title=working?"Your approved starting frame":this.lookMode==="ready"?"Review your finished frame":"Review your starting frame";description=relight?"Check the lighting. Subjects, objects and composition should match the source.":"Check the appearance and framing before animation.";if(relight)title=working?"Your approved lighting frame":"Review your lighting frame";}
+    if(!directH3 && p?.opening_url && this.preview==="look" && (!["done","draft"].includes(phase) || this.composerStage()!=="video")){opening=p.opening_url;video=null;title=working||this.frameAccepted()&&this.composerStage()==="video"?"Your approved starting frame":this.lookMode==="ready"?"Review your finished frame":"Review your starting frame";description=relight?"Check the lighting. Subjects, objects and composition should match the source.":"Check the appearance and framing before animation.";if(relight)title=working?"Your approved lighting frame":"Review your lighting frame";}
     if(relight && !p?.opening_input && this.lookMode==="ready" && this.readyAsset?.url){
       opening=this.readyAsset.url;video=null;title="Review your lighting frame";
       description="Check the lighting and framing before generating the video.";
@@ -2150,9 +2196,9 @@ export class ArtistStudio {
   updateModelStatus() {
     this.hdrTool?.sourceChanged();
     if(this.cloudViewport()){
-      this.$("models").textContent="H3 · Comfy Credits";
+      this.$("models").textContent=this.layoutCloud()?"LTX · Comfy Credits":"H3 · Comfy Credits";
       this.$("models").classList.remove("needs-attention");
-      this.$("model-checklist").textContent="Cloud generation uses your Comfy account. No local H3 models required.";
+      this.$("model-checklist").textContent="Cloud generation uses your Comfy account. No local video models required.";
       if(!this.creative||this.creative.mode==="video")this.modelDownloads?.setContext(null);
       return;
     }

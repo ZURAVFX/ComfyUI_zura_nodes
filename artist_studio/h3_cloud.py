@@ -1,4 +1,4 @@
-"""Paid H3 requests are opt-in. Only a confirmed, short-lived quote can be queued."""
+"""Paid Router requests are opt-in. Only a confirmed, short-lived quote can be queued."""
 import asyncio
 import hashlib
 import hmac
@@ -14,7 +14,32 @@ import aiohttp
 from aiohttp import web
 
 from . import h3_cloud_media as media
-from .h3_router import Router
+from . import ltx_layout_media as layout_media
+from .h3_router import LAYOUT_MODEL, LayoutRouter, Router
+
+
+LAYOUT_JOB = "ltx_layout_cloud"
+H3_JOB = "h3_cloud"
+
+
+def _layout_receipt(job):
+    if job.get("kind") == LAYOUT_JOB and job.get("model") == LAYOUT_MODEL:
+        return True
+    if job.get("kind") == H3_JOB and "model" not in job:
+        return False
+    raise ValueError("Unknown cloud run.")
+
+
+def _check_route(router, layout):
+    if (getattr(router, "model", None) == LAYOUT_MODEL) != layout:
+        raise ValueError("The cloud route changed. Check the original request in Comfy.")
+
+
+def _receipt_matches(job, action):
+    layout = _layout_receipt(job)
+    return (job.get("id") == action.get("id") and action.get("cloud") is True
+            and action.get("paid") is True and action.get("stage") == ("restyle" if layout else "h3")
+            and action.get("model") == job.get("model"))
 
 
 def readiness(request):
@@ -27,7 +52,7 @@ def readiness(request):
     if any(getattr(args, name, False) for name in ("offline", "disable_partner_nodes", "disable_api_nodes")):
         return {"available": False, "reason": "This ComfyUI session has partner nodes disabled. Use Local or reopen with partner nodes enabled."}
     if not media.find_ffmpeg():
-        return {"available": False, "reason": "Install FFmpeg and restart ComfyUI to prepare and save H3 shots."}
+        return {"available": False, "reason": "Install FFmpeg and restart ComfyUI to prepare and save cloud shots."}
     return {"available": True, "reason": ""}
 
 
@@ -42,18 +67,20 @@ def credentials(request, body):
     return {"Authorization": "Bearer " + token}
 
 
-def _viewport_key(project):
+def _viewport_key(project, layout=False):
     # Persist only the identity of the reviewed inputs. UI state, receipt state
     # and result history can change without changing the selected media.
     fields = ("id", "config", "source", "references", "character", "viewport_footage",
               "audio", "reference_audio", "viewport_keyframes", "viewport_pose_asset")
+    if layout:
+        # Keep historical H3 fingerprints stable. LTX uses a separate finished still.
+        fields += ("look_mode", "starting_asset", "opening_input", "opening_key")
     data = {k: project.get(k) for k in fields}
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _recoverable(job, action):
-    return bool(job.get("state") == "failed" and action.get("cloud") is True
-                and action.get("paid") is True and action.get("stage") == "h3"
+    return bool(job.get("state") == "failed" and _receipt_matches(job, action)
                 and not action.get("cancel_pending")
                 and not re.search(r"cancel(?:led|ed)", str(job.get("error", "")), re.I)
                 and isinstance(job.get("request_id"), str)
@@ -71,22 +98,29 @@ class CloudJobs:
         if not media.find_ffmpeg():
             raise ValueError("Install FFmpeg and restart ComfyUI. On macOS, run brew install ffmpeg in Terminal.")
         project = None
+        layout = body["mode"] == "ltx_viewport"
+        _check_route(router, layout)
+        codec = layout_media if layout else media
         async with self.preparing:
-            if body["mode"] == "viewport":
+            if body["mode"] == "viewport" or layout:
                 project = self.studio.store.load(body["project"])
                 if project.get("kind") != "project" or project["phase"] == "working":
                     raise ValueError("Finish the current shot first.")
                 if "updated" in body and body["updated"] != project["updated"]:
                     raise ValueError("This shot changed in another window. Reopen it before sending references.")
-                plan = await asyncio.to_thread(media.viewport_plan, project)
+                plan = await asyncio.to_thread(codec.viewport_plan, project)
             elif body["mode"] == "director":
                 plan = await asyncio.to_thread(media.director_plan, body["config"], self.studio.store)
             else:
-                raise ValueError("Cloud is available for H3 Director and Viewport only.")
-            payload, summary = await asyncio.to_thread(media.prepare, plan)
+                raise ValueError("Choose a supported Director or Viewport cloud route.")
+            payload, summary = await asyncio.to_thread(codec.prepare, plan)
             if project and self.studio.store.load(project["id"]) != project:
                 raise ValueError("This shot changed while preparing references. Check it again before sending.")
-            price = await router.quote(payload)
+            if layout:
+                price = await router.quote(payload, frames=plan["frames"], fps=plan["fps"])
+                price = {**price, "model": LAYOUT_MODEL}
+            else:
+                price = await router.quote(payload)
         identity = uuid.uuid4().hex
         if len(self.quotes) >= 3:
             self.quotes.pop(next(iter(self.quotes)))
@@ -101,6 +135,8 @@ class CloudJobs:
         if not quote:
             raise ValueError("This quote expired or was already used. Check your runs before quoting again.")
         router, payload, price, plan, project = quote
+        layout = price.get("model") == LAYOUT_MODEL
+        _check_route(router, layout)
         if not hmac.compare_digest(router.auth["Authorization"], auth["Authorization"]):
             raise ValueError("Your Comfy session changed. Check the price again before rendering.")
         # Consume once inside the Studio lock, before scheduling any paid request.
@@ -109,13 +145,14 @@ class CloudJobs:
             current = self.studio.store.load(project["id"])
             if current != project:
                 raise ValueError("The shot changed. Check its new cloud price.")
-            project["actions"].append({"id": identity, "stage": "h3", "cloud": True, "paid": True,
+            project["actions"].append({"id": identity, "stage": "restyle" if layout else "h3",
+                                       "cloud": True, "paid": True,
                                        "state": "queued", "created": time.time(), **price})
             project.update(phase="working", error=None)
-        job = {"id": identity, "kind": "h3_cloud", "state": "sending", **price,
+        job = {"id": identity, "kind": LAYOUT_JOB if layout else H3_JOB, "state": "sending", **price,
                "duration": plan["frames"] / plan["fps"], "width": plan["width"], "height": plan["height"]}
         if project:
-            job["viewport_key"] = _viewport_key(project)
+            job["viewport_key"] = _viewport_key(project, layout)
         self.studio.store.save(job)
         # A failed receipt write must never strand a project in "working".
         if project:
@@ -125,7 +162,7 @@ class CloudJobs:
         task.add_done_callback(lambda _: self.running.pop(identity, None))
         return public_project(project) if project else {"id": identity}
 
-    async def recover(self, identity, body, router):
+    async def recover(self, identity, body, router=None, *, auth=None):
         """Restore one previously paid result. The browser never supplies a remote id."""
         from .studio import public_project
         project_id = body.get("project")
@@ -137,14 +174,17 @@ class CloudJobs:
             if (project.get("kind") != "project" or project.get("id") != project_id
                     or project.get("phase") != "error" or action.get("id") != identity
                     or action.get("state") != "failed" or job.get("id") != identity
-                    or job.get("kind") != "h3_cloud" or not _recoverable(job, action)
+                    or not _recoverable(job, action)
                     or identity in self.running):
                 raise ValueError("No failed paid Viewport render is available for this shot.")
             if "updated" in body and body["updated"] != project["updated"]:
                 raise ValueError("This shot changed in another window. Reopen it before recovering.")
             # Pre-1.4.1 receipts did not fingerprint project inputs. Require the
             # original matching project failure and its stored request reference.
-            key = _viewport_key(project)
+            layout = _layout_receipt(job)
+            key = _viewport_key(project, layout)
+            if layout and "viewport_key" not in job:
+                raise ValueError("Cannot verify the original LTX Viewport receipt.")
             if "viewport_key" in job:
                 if job["viewport_key"] != key:
                     raise ValueError("The original Viewport settings or references changed.")
@@ -152,10 +192,15 @@ class CloudJobs:
                   job["request_id"] not in str(project.get("error") or "")):
                 raise ValueError("Cannot verify the original Viewport receipt.")
 
+        # A browser cannot redirect a recovery to a different model.
+        if router is None:
+            router = (LayoutRouter if layout else Router)(auth)
+        _check_route(router, layout)
+        codec = layout_media if layout else media
         # Recheck source hashes and the soundtrack selection outside the lock.
         # No encoding of media, pricing, upload or submission happens here.
         async with self.preparing:
-            plan = await asyncio.to_thread(media.viewport_plan, project)
+            plan = await asyncio.to_thread(codec.viewport_plan, project)
         if (plan["width"] != job.get("width") or plan["height"] != job.get("height")
                 or plan["frames"] / plan["fps"] != job.get("duration")):
             raise ValueError("The shot size or duration differs from the original paid render.")
@@ -197,6 +242,9 @@ class CloudJobs:
         import folder_paths
         request_id = job["request_id"]
         try:
+            layout = _layout_receipt(job)
+            _check_route(router, layout)
+            codec = layout_media if layout else media
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
                 with tempfile.TemporaryDirectory() as tmp:
                     source = Path(tmp) / "result.mp4"
@@ -216,7 +264,7 @@ class CloudJobs:
                         raise ValueError("Timed out waiting for the cloud render.")
                     job["state"] = "finishing"
                     self.studio.store.save(job)
-                    file = await asyncio.to_thread(media.deliver, source, plan, job["id"], folder_paths.get_output_directory())
+                    file = await asyncio.to_thread(codec.deliver, source, plan, job["id"], folder_paths.get_output_directory())
                     job.update(state="complete", file=file)
         except Exception as exc:
             self._failed(job, exc)
@@ -224,8 +272,7 @@ class CloudJobs:
 
     def status(self, identity):
         job = self.studio.store.load(identity)
-        if job.get("kind") != "h3_cloud":
-            raise ValueError("Unknown cloud run.")
+        _layout_receipt(job)
         if job["state"] not in ("complete", "failed") and identity not in self.running:
             job.update(state="failed", error="Studio restarted. Check Comfy for this request before retrying: "
                        + job.get("request_id", identity))
@@ -236,9 +283,12 @@ class CloudJobs:
         from .studio import media_url, append_result_once
         action = project["actions"][-1]
         job = self.status(action["id"])
+        if not _receipt_matches(job, action):
+            raise ValueError("The cloud receipt does not match this action.")
         if job["state"] == "complete":
             file = job["file"]
-            append_result_once(project, {"stage": "h3", "label": "H3 · Cloud", "asset": file,
+            label = "LTX · Cloud" if _layout_receipt(job) else "H3 · Cloud"
+            append_result_once(project, {"stage": action["stage"], "label": label, "asset": file,
                 "url": media_url(file), "created": time.time(), "action_id": job["id"],
                 "duration": round(job["duration"], 3), "output_raster": {"width": job["width"], "height": job["height"]}})
             project.update(phase="done", error=None)
@@ -256,6 +306,7 @@ class CloudJobs:
         if job["state"] != "rendering" or identity not in self.running:
             raise ValueError("Cancellation is available while the cloud request is queued or rendering.")
         _, router = self.running[identity]
+        _check_route(router, _layout_receipt(job))
         try:
             await router.cancel(job["request_id"])
         except (aiohttp.ClientError, asyncio.TimeoutError):
@@ -269,7 +320,8 @@ def register(studio, routes, response):
     @response
     async def quote(request):
         body = await request.json()
-        router = Router(credentials(request, body))
+        auth = credentials(request, body)
+        router = (LayoutRouter if body.get("mode") == "ltx_viewport" else Router)(auth)
         try:
             return web.json_response(await jobs.quote(body, router))
         except subprocess.TimeoutExpired:
@@ -288,8 +340,8 @@ def register(studio, routes, response):
     @response
     async def recover(request):
         body = await request.json()
-        router = Router(credentials(request, body))
-        return web.json_response(await jobs.recover(request.match_info["identity"], body, router))
+        auth = credentials(request, body)
+        return web.json_response(await jobs.recover(request.match_info["identity"], body, auth=auth))
 
     @routes.get("/zura/studio/h3-cloud/{identity}")
     @response

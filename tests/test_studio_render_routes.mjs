@@ -64,6 +64,8 @@ test('the selected Director route cannot inherit Viewport, AE or stale deploymen
 test('viewport, relight, legacy camera and replacement modes follow the selected engine',()=>{
   const c={...owner,studio:{...studio,config:{workflow_mode:'viewport',engine:'local'},cloudViewport:()=>true}};
   assert.equal(id(c),'viewport:ltx');assert.equal(describe(c).label,'Local');
+  c.studio.layoutCloud=()=>true;
+  assert.equal(describe(c).label,'Comfy Credits');
   c.studio.config.engine='h3';assert.equal(id(c),'viewport:h3');assert.equal(describe(c).label,'Comfy Credits');
   c.studio.aeSession={};assert.equal(describe(c).label,'Credits unavailable');
   delete c.studio.aeSession;

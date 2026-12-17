@@ -1,7 +1,37 @@
 import {recoverCloudVideo} from './studio_h3_cloud.js';
 
 /** Viewport uses Comfy Router. Asking for a price already transfers the references. */
+export const LTX_LAYOUT_MODEL='ltx/ltx-video-layout-to-render';
+export const isLtxLayout=c=>c?.workflow_mode==='viewport'&&c.engine==='local';
+
+export function layoutBlocker(studio,c){
+  const source=studio.source;
+  if(!source||source.asset_kind!=='video')return 'Add your viewport video first.';
+  if(studio.viewportFootage||c.viewport_footage_id)return 'Use Local for original footage, or remove it and add a finished first frame.';
+  if(studio.references?.length)return 'Remove extra references or use Local. LTX Cloud uses a finished first frame.';
+  if(!studio.readyAsset||studio.lookMode!=='ready')return 'Add a finished first frame to guide the look.';
+  if(c.finished_frame_position==='last'||c.finished_frame_position==='frame'&&c.finished_frame_number!==1)
+    return 'Set your finished image to the first frame, or choose Local.';
+  if(c.ltx_output&&c.ltx_output!=='sdr'||source.native_hdr_video||studio.readyAsset.native_hdr)
+    return 'Use Local for HDR or choose SDR media and output.';
+  if(c.ae_frame_contract||c.viewport_character_pose||c.viewport_pose_video||c.custom_loras?.length||
+      c.audio_id||studio.audio||c.lip_sync||c.mask_video)
+    return 'Use Local for frame matching, pose controls, audio overrides, masks or LoRAs.';
+  if(![1280,1920].includes(c.resolution))return 'Choose 720p or 1080p for LTX Cloud.';
+  const {width:w,height:h}=source;
+  if(!w||!h)return 'Reimport the viewport video to check its dimensions.';
+  if(2*Math.round(Math.min(w,h)*c.resolution/Math.max(w,h)/2)<512)
+    return 'LTX Cloud needs a short side of at least 512 pixels. Choose 1080p or use Local.';
+  const seconds=c.length_mode==='original'?source.duration:Math.min(c.duration,source.duration-c.start);
+  const frames=Math.ceil(seconds*24-1e-6);
+  if(!Number.isInteger(frames)||frames<2||frames>360)return 'Choose 2 to 360 frames at 24 fps, up to 15 seconds.';
+  if((c.viewport_keyframes||[]).length>3)return 'Choose up to three additional finished frames or use Local.';
+  if(c.prompt?.trim().length>5000)return 'Shorten the prompt to 5,000 characters or fewer.';
+  return studio.viewportKeyframeError?.(c.viewport_keyframes,c)||'';
+}
+
 export function viewportBlocker(studio,c=studio.config){
+  if(isLtxLayout(c))return layoutBlocker(studio,c);
   const still=studio.viewportStillAsset();
   if(!still && c.h3_viewport_guide!=='reference')
     return 'Choose Flexible camera under Guide or use Local for clay and depth.';
@@ -46,12 +76,12 @@ export function viewportBlocker(studio,c=studio.config){
   return '';
 }
 
-function review(doc,title,description,note,action){
+function review(doc,title,description,note,action,layout=false){
   const dialog=doc.createElement('dialog');
   dialog.className='zh3-confirm';
   dialog.setAttribute('aria-label',title);
   const add=(tag,text)=>{const el=doc.createElement(tag);el.textContent=text;dialog.append(el);return el;};
-  add('strong','MiniMax H3 · Comfy Credits');
+  add('strong',layout?'LTX Layout to Render · Comfy Credits':'MiniMax H3 · Comfy Credits');
   add('h2',title);
   add('p',description);
   add('small',note);
@@ -69,6 +99,14 @@ function review(doc,title,description,note,action){
 }
 
 export function confirmViewportQuote(studio){
+  if(isLtxLayout(studio.config)){
+    const extra=studio.config.viewport_keyframes?.length||0;
+    return review(studio.container.ownerDocument,'Send the layout for pricing?',
+      'Comfy Router will receive your selected viewport clip at 24 fps, your prompt and your finished first frame'+
+      (extra?' and '+extra+' additional still'+(extra===1?'':'s'):'')+'. The first image may be centre-cropped to fit.',
+      'Source audio stays on this computer. You approve the render separately. The final charge can vary.',
+      'Send and check price',true);
+  }
   const still=!!studio.viewportStillAsset();
   const media=[still?'viewport image':'selected viewport clip'];
   if(studio.references.some(ref=>ref!==studio.viewportStillAsset()))media.push('appearance images');
@@ -104,7 +142,7 @@ export async function submitViewport(studio,runCloud,current){
   if(!await confirmViewportQuote(studio)||!current())return;
   if(!sameShot())throw Error('The shot changed. Review your references again before sending.');
   let receipt;
-  const result=await runCloud(studio.api,{mode:'viewport',project:id,updated},sameShot,quote=>{
+  const result=await runCloud(studio.api,{mode:isLtxLayout(studio.config)?'ltx_viewport':'viewport',project:id,updated},sameShot,quote=>{
     if(!sameShot()||!quote||pendingViewport(studio,id))throw Error('The shot changed. Check the existing request.');
     try{
       studio.storage.setItem(receiptKey(id),quote);
@@ -164,6 +202,6 @@ export async function recoverViewport(studio,current,manual=false){
   const clear=await review(studio.container.ownerDocument,'Check Comfy usage first',
     'Studio could not confirm request '+receipt+'. Check your Comfy account before starting another render.',
     'Clearing this notice will not cancel a running render. A second request could charge you again.',
-    'I checked usage');
+    'I checked usage',isLtxLayout(studio.config));
   if(clear&&current())clearReceipt(studio,id,receipt);
 }
