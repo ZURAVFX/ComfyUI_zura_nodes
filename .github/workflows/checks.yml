@@ -83,6 +83,7 @@ jobs:
           node tests/test_studio_cloud_build.mjs
           node tests/test_studio_shared_setup.mjs
           node tests/test_studio_render_routes.mjs
+          node tests/test_studio_setup_finish.mjs
           node tests/test_studio_upload_dom.mjs
           python -m unittest discover -s tests -p 'test_studio_upload.py'
           python -m unittest discover -s tests -p 'test_h3_result_storage.py'

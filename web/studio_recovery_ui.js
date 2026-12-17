@@ -1,3 +1,4 @@
+import {confirmSwitchLight} from './studio_switchlight_graph.js';
 import {coreModes} from './studio_core_profile.js';
 import {checkGraph} from './studio_core_setup.js';
 import {buildCoreImage, imageRecipe, handoffGraph, submitOnce, receiptKey} from './studio_recovery_plan.js';
@@ -231,9 +232,11 @@ export function mountCore({api, app, openVideo, openFlux, openFullVideo, storage
         const service=app.extensionManager?.workflow,original=service?.activeWorkflow;
         if(!original?.path||!service?.openWorkflows?.some(item=>item.path===original.path)||typeof app.handleFile!=='function')
           throw Error('Open or create a ComfyUI workflow tab first. Core will not replace an untracked graph.');
+        if(!await confirmSwitchLight(panel))return;
         const response=await fetch(new URL('./assets/switchlight-passes-template.json',import.meta.url),{credentials:'same-origin',redirect:'error'});
         if(!response.ok)throw Error('The SwitchLight graph file is missing.');
         const workflow=await response.blob();
+        if(service.activeWorkflow?.path!==original.path)throw Error('The active workflow changed. Open SwitchLight again from the current tab.');
         const label='SwitchLight passes '+crypto.randomUUID().slice(0,8)+'.json';
         panel.hidden=true;back.hidden=false;
         try{
