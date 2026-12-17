@@ -719,7 +719,7 @@ export class DirectorWorkspace{
     this.sizePicker.sync({shape,megapixels:this.draft.megapixels,width:this.draft.width,height:this.draft.height},output,{busy,hint});
     this.$('fps').value=String(this.draft.fps);this.$('frames').min=1;this.$('frames').max=Math.floor(engine.maxFrames*this.draft.fps/FPS);this.$('frame-count').textContent=`${this.draft.frames}f · ${(this.draft.frames/this.draft.fps).toFixed(2)}s`;this.$('engine').value=engine.id;this.renderReadiness();if(busy)this.$('generate').textContent=this.job?'Generating…':this.uploading?'Importing…':'Submitting…';this.$('progress').hidden=!(this.job||this.pendingSubmission||this.submitting);this.$('progress-title').textContent=this.job?.cancelPending?'Cancelling…':this.pendingSubmission?'Checking the run':'Preparing your shot';this.$('progress-detail').textContent=this.job?.cancelPending?'Waiting for ComfyUI to stop this run':this.pendingSubmission?'Reconnecting without submitting again':this.elapsed();this.$('cancel').disabled=!this.job||!!(this.job.cancelPending&&!this.job.cancelRetryAvailable);for(const id of ['engine','prompt','frames','seed','random','fps','original','clip-start','clip-end','clip-text','clip-strength','delete-clip'])this.$(id).disabled=busy;for(const button of this.page.querySelectorAll('[data-add]'))button.disabled=busy;this.renderTimeline();this.renderStage();}
   async generate(){
-    if(this.deploymentMode)return reviewDeployment(this,localDirectorGraph);
+    if(this.deploymentMode)return reviewDeployment(this,buildDirectorGraph);
     if(!this.creditMode&&!this.busy()&&!this.loadingModels&&this.availability?.ready===false&&this.owner.sharedSetup?.open)
       return this.owner.sharedSetup.open();
     if(this.creditMode){
@@ -739,7 +739,7 @@ export class DirectorWorkspace{
     if(this.busy())return;
     try{
       if(this.deploymentMode){
-        const graph=localDirectorGraph(this.config(),this.modelInfo);
+        const graph=buildDirectorGraph(this.config());
         return await openStudioGraph(this.studio,graph,'Director · Full timeline','director',{exact:true});
       }
       if(this.creditMode){

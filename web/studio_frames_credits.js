@@ -1,6 +1,6 @@
 /** Native partner nodes run in the current ComfyUI queue. No deployment or API key. */
 import {creditPlan,recoverCredits} from './director_cloud.js';
-import {ltxCreditSizes} from './director_ltx_credits.js';
+import {ltxCreditSizes,ltxSizeForShot} from './director_ltx_credits.js';
 import {hasCreditSession,requireCreditSession,queueCreditPrompt} from './studio_credit_session.js';
 import {hasHDREndpoint} from './studio_ltx_hdr_endpoints.js';
 
@@ -41,16 +41,18 @@ function setOptions(el,values,preferred,label=String){
 function syncOptions(ui){
   const engine=ui.recipe().id,ltx=engine==='ltx';
   const saved=ui.creditDraft[engine]||{};
-  const sizes=ltx?ltxCreditSizes(ui.creditNodes):['480p','720p'];
-  const portrait=ui.assets.first?.width<ui.assets.first?.height;
-  const suggested=ltx&&portrait?'Fast · 720x1280':sizes[0];
+  const sizes=ltx?ltxCreditSizes(ui.creditNodes,true,ui.assets.first):['480p','720p'];
+  const suggested=ltx?ltxSizeForShot(sizes,saved.resolution):saved.resolution;
   const size=ui.$('cloud-size'),length=ui.$('cloud-length');
-  setOptions(size,sizes,saved.resolution||suggested);
+  setOptions(size,sizes,suggested);
   const seconds=durations(engine);
   setOptions(length,seconds,saved.seconds||5,s=>s+' s');
   if(ltx){
-    const shorter=!/^Fast · (1280x720|720x1280|1920x1080|1080x1920)$/.test(size.value);
+    const longShot=/^Fast · (1280x720|720x1280|1920x1080|1080x1920)$/;
+    const shorter=!longShot.test(size.value);
     for(const option of length.options)option.disabled=shorter&&Number(option.value)>10;
+    // Keep the artist's duration visible. A longer shot cannot use Pro or 4K.
+    for(const option of size.options)option.disabled=Number(length.value)>10&&!longShot.test(option.value);
   }else for(const option of length.options)option.disabled=false;
 }
 

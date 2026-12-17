@@ -13,18 +13,18 @@ Zura Studio comes with **Zura Nodes** for ComfyUI. Keep one copy in the ComfyUI 
 
 ## Windows setup if Manager does not offer the release
 
-1. Download **Zura-Studio-Setup-Windows-1.4.2.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.4.2). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
+1. Download **Zura-Studio-Setup-Windows-1.4.3.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.4.3). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
 2. Close ComfyUI after your queue finishes. Double-click **Install Zura Studio.cmd** and choose your trusted **ComfyUI** folder or its Windows portable parent folder. You can also drag that folder onto the launcher.
 3. Check the folder, Python and proposed changes. Type **Y** and press Enter to continue. If Python packages are missing, setup uses the selected environment's pip and needs internet access. Setup does not download models or start cloud services.
 4. Start ComfyUI, refresh your browser and choose **Zura Studio → Setup**.
 
-If ComfyUI Desktop keeps your data and backend in different folders, use Manager. This helper supports one local Python environment in `.venv`, `venv` or a portable Python folder. It can upgrade an unchanged official 1.4.0 or 1.4.1 ZIP. It leaves Git, Manager, linked or edited copies alone. If you use one of those, update through your original installation method. If Windows blocks the launcher, use Manager or the manual steps below.
+If ComfyUI Desktop keeps your data and backend in different folders, use Manager. This helper supports one local Python environment in `.venv`, `venv` or a portable Python folder. It can upgrade an unchanged official 1.4.0, 1.4.1 or 1.4.2 ZIP. It leaves Git, Manager, linked or edited copies alone. If you use one of those, update through your original installation method. If Windows blocks the launcher, use Manager or the manual steps below.
 
 For an upgrade, setup shows the backup location beside `custom_nodes`. To roll back, close ComfyUI, move the new pack out of `custom_nodes`, then move the backup back into `custom_nodes` under the previous pack name. The backup covers the node files only. Python package changes are separate.
 
 ## Manual installation
 
-Download **ComfyUI_zura_nodes-1.4.2.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.4.2). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
+Download **ComfyUI_zura_nodes-1.4.3.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.4.3). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
 
 For Windows portable, open Command Prompt in the portable folder and run
 

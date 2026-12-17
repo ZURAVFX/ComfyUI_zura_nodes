@@ -40,7 +40,7 @@ for(const clips of [[],[first],[last,first]]){
 }
 assert.equal(creditPlan({...shot,frames:360},info,'720p').graph.render.inputs.duration_seconds,15);
 for(const patch of [
-  {engine:'ltx'},{ae_frame_contract:true},{sizePreset:'custom'},{fps:30},{frames:119},{frames:361},
+  {engine:'ltx'},{ae_frame_contract:true},{sizePreset:'custom'},{fps:30},{frames:119},{frames:121},{frames:361},
   {seed:-1},{prompt:'  '},{clips:[last]},{clips:[first,{...last,startFrame:60,endFrame:61}]},
   ...[{kind:'video'},{kind:'audio'},{strength:0.5},{useOriginal:true},{text:'Cue'},{endFrame:2},
     {asset:{file:'zura_director/../outside.png'}}].map(change=>({clips:[{...first,...change}]})),
@@ -97,6 +97,44 @@ function choose(ui,index){
   assert.ok(dialog.open);
   dialog.children.at(-1).children[index].onclick();
 }
+// Valid first/last shots should use partner nodes without a deployment.
+for(const clips of [[first],[last,first]]){
+  const endpoints=workspace();
+  endpoints.draft.clips=structuredClone(clips);
+  const snapshot=structuredClone(endpoints.draft);
+  endpoints.$('cloud-switch').onclick();await settle();
+  assert.equal(endpoints.creditMode,true);
+  assert.equal(endpoints.$('cloud-method').value,'hosted');
+  assert.equal(endpoints.$('fit').hidden,true);
+  assert.deepEqual(endpoints.draft,snapshot);
+  assert.equal(endpoints.posts.length,0);
+}
+const missingPartner=workspace();
+missingPartner.modelInfo={...info,[types[2]]:undefined};
+missingPartner.draft.clips=[first,last];
+missingPartner.$('cloud-switch').onclick();await settle();
+assert.equal(missingPartner.deploymentMode,true);
+assert.equal(missingPartner.$('fit').hidden,true);
+
+const offGrid=workspace();
+offGrid.draft.frames=121;
+offGrid.draft.clips=[{...last,startFrame:120,endFrame:121},first];
+const prior=structuredClone(offGrid.draft);
+offGrid.$('cloud-switch').onclick();await settle();
+assert.equal(offGrid.deploymentMode,true);
+assert.equal(offGrid.$('fit').hidden,false);
+assert.deepEqual(offGrid.draft,prior);
+globalThis.confirm=message=>{assert.match(message,/move the last still to frame 119/);return false;};
+offGrid.$('fit').onclick();
+assert.deepEqual(offGrid.draft,prior);
+assert.equal(offGrid.deploymentMode,true);
+globalThis.confirm=()=>true;
+offGrid.$('fit').onclick();await settle();
+delete globalThis.confirm;
+assert.equal(offGrid.creditMode,true);
+assert.equal(offGrid.draft.frames,120);
+assert.deepEqual(offGrid.draft.clips,[last,first]);
+assert.equal(offGrid.posts.length,0);
 const blocked=workspace();
 blocked.draft.frames=101;
 blocked.draft.clips=[first,{kind:'prompt',startFrame:1,endFrame:70},{kind:'video',startFrame:70,endFrame:101}];
@@ -105,6 +143,9 @@ blocked.$('cloud-switch').onclick();await settle();
 assert.equal(blocked.$('generate').disabled,false);
 assert.equal(blocked.deploymentMode,true);
 assert.equal(blocked.$('generate').textContent,'Check deployment');
+assert.equal(blocked.$('fit').hidden,true);
+blocked.$('fit').onclick();
+assert.deepEqual(blocked.draft,before);
 assert.match(blocked.$('readiness').textContent,/101 frames.*3 cues/);
 blocked.selectCloudRoute('hosted');
 assert.match(blocked.$('readiness').textContent,/video and direction cues.*4.21 seconds/);
