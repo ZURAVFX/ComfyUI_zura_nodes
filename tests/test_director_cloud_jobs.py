@@ -98,6 +98,54 @@ class DirectorJobTests(unittest.IsolatedAsyncioTestCase):
             self.manager.start(self.id, self.graph)
         self.client.submit.assert_not_awaited()
 
+    async def test_changed_engine_route_blocks_upload_even_when_old_endpoint_still_configured(self):
+        moved = MagicMock(endpoint="https://dep-moved.run.comfy.app")
+        self.settings.check.side_effect = [self.client, moved]
+        self.client.upload = AsyncMock()
+        self.manager.start(self.id, self.graph, approved="approved")
+        await self.manager.tasks[self.id]
+        record = self.manager.read(self.id)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("deployment changed", record["message"])
+        self.client.upload.assert_not_awaited()
+        self.client.submit.assert_not_awaited()
+
+    def test_review_fingerprint_uses_selected_worker(self):
+        self.settings.client.return_value = MagicMock(endpoint="https://dep-shared.run.comfy.app")
+        self.manager.preflight(self.graph)
+        jobs.shot_fingerprint.assert_called_once_with(self.graph, {}, self.client.endpoint)
+
+    def test_route_override_never_falls_back_when_partial_and_recovery_stays_pinned(self):
+        import json
+        settings = settings_mod.CloudSettings()
+        common = self.client.endpoint
+        h3 = "https://dep-h3.run.comfy.app"
+        def inventory(url, node):
+            path = self.root / (node + ".json")
+            path.write_text(json.dumps({"endpoint": url, "nodes": [node], "models": ["test"],
+                            "prores": True, "verified": True,
+                            "computeConfig": {"min": 0, "max": 1, "keepWarmSeconds": 60}}))
+            return str(path)
+        shared = {"COMFY_CLOUD_DEPLOYMENT_URL": common, "COMFY_CLOUD_API_KEY": "fixture",
+                  "ZURA_DIRECTOR_WORKER_INVENTORY": inventory(common, "LTXDirector")}
+        overrides = {"ZURA_DIRECTOR_H3_DEPLOYMENT_URL": h3,
+                     "ZURA_DIRECTOR_H3_WORKER_INVENTORY": inventory(h3, "MiniMaxH3DirectorCS")}
+        with patch.dict("os.environ", {**shared, **overrides}, clear=True):
+            self.assertEqual(settings.check(engine="h3").endpoint, h3)
+            self.assertEqual(settings.check(engine="ltx").endpoint, common)
+            for origin in (h3, common):
+                self.assertEqual(settings.client(origin).endpoint, origin)
+            with self.assertRaises(jobs.CloudError):
+                settings.client("https://dep-from-disk.run.comfy.app")
+        with patch.dict("os.environ", shared, clear=True):
+            with self.assertRaisesRegex(jobs.CloudError, "original deployment"):
+                settings.client(h3)
+            self.assertFalse(settings.status(engine="h3")["configured"])
+        for variable, value in overrides.items():
+            with patch.dict("os.environ", {**shared, variable: value}, clear=True):
+                self.assertIn("Configure both", settings.status(engine="h3")["reason"])
+                self.assertTrue(settings.status(engine="ltx")["configured"])
+
     def test_only_explicit_verified_server_connection(self):
         import json
         settings = settings_mod.CloudSettings()

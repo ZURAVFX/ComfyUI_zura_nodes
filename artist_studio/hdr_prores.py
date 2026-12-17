@@ -70,7 +70,9 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
         # The YCbCr matrix is a reversible codec representation, not a creative
         # gamut conversion. Do not label ACES working samples as Rec.2020 HLG.
         signal='bt709' if source_space in ('rec709_oetf','rec709_gamma24') else 'unspecified'
-        command+=['-frames:v',str(count),'-t',str(duration),'-vf','scale=in_range=full:out_range=tv:out_color_matrix=bt709',
+        # The pipe below supplies exactly count frames. A separate -frames:v
+        # limit stops the muxer before it flushes the last PCM audio packet.
+        command+=['-t',str(duration),'-vf','scale=in_range=full:out_range=tv:out_color_matrix=bt709',
                   '-c:v','prores_ks','-profile:v','4','-pix_fmt','yuva444p10le' if channels==4 else 'yuv444p10le','-alpha_bits','16','-vendor','apl0','-tag:v','ap4h',
                   '-color_range','tv','-colorspace','bt709','-color_primaries',signal,'-color_trc',signal,
                   '-video_track_timescale',str(rate.numerator),'-metadata','comment=Zura working RGB: '+source_space,

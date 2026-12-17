@@ -6,23 +6,48 @@ from pathlib import Path
 from .director_cloud_api import CloudError, DirectorCloudAPI
 
 
+_DIRECTOR_NODES = {"h3": "MiniMaxH3DirectorCS", "ltx": "LTXDirector"}
+
+
+def _connection(engine=None):
+    if engine is not None:
+        if engine not in _DIRECTOR_NODES:
+            raise CloudError("Choose H3 or LTX Director.")
+        prefix = "ZURA_DIRECTOR_" + engine.upper()
+        url = os.getenv(prefix + "_DEPLOYMENT_URL")
+        inventory = os.getenv(prefix + "_WORKER_INVENTORY")
+        if url is not None or inventory is not None:
+            if not (url and url.strip() and inventory and inventory.strip()):
+                raise CloudError(f"Configure both the {engine.upper()} deployment URL and its worker inventory.")
+            return DirectorCloudAPI(url, os.getenv("COMFY_CLOUD_API_KEY")), inventory
+    return DirectorCloudAPI.from_env(), os.getenv("ZURA_DIRECTOR_WORKER_INVENTORY", "")
+
+
 class CloudSettings:
     def client(self, expected_endpoint=None):
-        client = DirectorCloudAPI.from_env()
-        if expected_endpoint and client.endpoint != expected_endpoint:
-            raise CloudError("Reconnect the original deployment to retrieve this shot.")
-        return client
+        if expected_endpoint is None:
+            return _connection()[0]
+        # Only use an operator-configured origin for recovery, never a URL from disk.
+        for engine in (None, *_DIRECTOR_NODES):
+            try:
+                client, _ = _connection(engine)
+            except CloudError:
+                continue
+            if client.endpoint == expected_endpoint:
+                return client
+        raise CloudError("Reconnect the original deployment to retrieve this shot.")
 
-    def check(self, report=None):
+    def check(self, report=None, *, engine=None):
         try:
             from comfy.cli_args import args
         except ImportError:
             args = None
         if getattr(args, "offline", False):
             raise CloudError("This ComfyUI session is offline.")
-        client = self.client()
+        engine = report.get("engine") if report else engine
+        client, inventory = _connection(engine)
         try:
-            path = Path(os.environ["ZURA_DIRECTOR_WORKER_INVENTORY"])
+            path = Path(inventory)
             if not path.is_absolute() or path.stat().st_size > 4 * 1024 * 1024:
                 raise ValueError()
             manifest = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -43,6 +68,8 @@ class CloudSettings:
                     raise ValueError()
         except (OSError, KeyError, ValueError, RecursionError) as exc:
             raise CloudError("Connect a verified inventory of this deployment’s nodes, models and ProRes exporter.") from exc
+        if engine and _DIRECTOR_NODES[engine] not in manifest["nodes"]:
+            raise CloudError(f"This deployment does not include {engine.upper()} Director.")
         if report:
             for key in ("nodes", "models"):
                 missing = set(report[key]) - set(manifest[key])
@@ -61,9 +88,9 @@ class CloudSettings:
                     raise CloudError("Unverified worker model: " + model + ".")
         return client
 
-    def status(self, report=None):
+    def status(self, report=None, *, engine=None):
         try:
-            self.check(report)
+            self.check(report, engine=engine)
         except CloudError as exc:
             return {"configured": False, "reason": str(exc)}
         return {"configured": True, "reason": "The verified worker inventory matches."}

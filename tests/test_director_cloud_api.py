@@ -72,6 +72,16 @@ class CloudAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.client.find("local-a"), "job-a")
         self.assertEqual(req.call_args.kwargs["params"], {"metadata[zura_job]": "local-a", "cursor": "next"})
 
+    async def test_recovery_handles_text_labels_and_ignores_malformed_entries(self):
+        req = self.client._session.request
+        req.return_value = response(200, {"jobs": [
+            None, {"metadata": ["local-a"]}, {"id": "bad", "metadata": "local-ab"},
+            {"id": "original", "metadata": "local-a"},
+        ]})
+        self.assertEqual(await self.client.find("local-a"), "original")
+        self.assertEqual(req.call_count, 1)
+        self.assertEqual(req.call_args.args[0], "GET")
+
     async def test_ambiguous_submit_is_distinct_from_a_validation_failure(self):
         for code, status, ambiguous in (("invalid_workflow", 422, False), ("idempotency_key_reuse", 422, True),
                                         ("upstream_timeout", 504, True), ("insufficient_credits", 402, False)):
@@ -109,6 +119,27 @@ class CloudAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(signed.kwargs["headers"], {})
         self.assertFalse(original.kwargs["allow_redirects"])
         self.assertFalse(signed.kwargs["allow_redirects"])
+
+    async def test_signed_output_handle_and_unreported_length(self):
+        handle = "a" * 160 + "." + "b" * 43
+        get = self.client._session.get
+        get.return_value = response(200, data=b"video")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "shot.mov"
+            await self.client.download({"id": handle, "size_bytes": 0}, path)
+            self.assertEqual(path.read_bytes(), b"video")
+            self.assertEqual(get.call_args.args[0], ENDPOINT + "/api/v2/assets/" + handle + "/content")
+            get.return_value = response(200)
+            with self.assertRaisesRegex(api.CloudError, "incomplete"):
+                await self.client.download({"id": handle, "size_bytes": 0}, path)
+            self.assertEqual(path.read_bytes(), b"video")
+
+    async def test_signed_output_does_not_allow_path_or_query_injection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for value in ("..", "a/b", "a?b", "a%2Fb", "a.b.c", "a" * 4097):
+                with self.subTest(value=value[:5]), self.assertRaises(api.CloudError):
+                    await self.client.download({"id": value + "." + "x" * 43}, Path(temp) / "shot.mov")
+        self.client._session.get.assert_not_called()
 
     async def test_partial_download_leaves_existing_master_and_no_temporary_file(self):
         self.client._session.get.return_value = response(200, data=b"bad")
