@@ -51,6 +51,33 @@ class NativeRateSelectionTests(unittest.TestCase):
                 prepared = sound(result)
                 self.assertEqual(prepared, sound(source)[:len(prepared)])
 
+    def test_real_300_frame_join_keeps_the_last_audio_packet(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            sources = []
+            parts = chunks.windows(0, 300, width=128, height=128, overlap=9)
+            self.assertGreater(len(parts), 1)
+            for index, part in enumerate(parts):
+                path = directory / f'part-{index}.mp4'
+                subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                    'color=c=blue:s=128x128:r=30000/1001', '-frames:v', str(part.count),
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True, capture_output=True)
+                sources.append(path)
+            track = directory / 'tone.wav'
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                'sine=frequency=440:sample_rate=48000:duration=11', str(track)], check=True, capture_output=True)
+            output = directory / 'joined.mp4'
+            rate = Fraction(30000, 1001)
+            length = 300 / rate
+            command = chunks.ffmpeg_assembly('ffmpeg', parts, sources, output,
+                source=track, audio_duration=float(length), fps=rate, cut=True)
+            subprocess.run(command, check=True, capture_output=True)
+            with av.open(str(output)) as movie:
+                self.assertEqual(movie.streams.video[0].average_rate, rate)
+                audio = movie.streams.audio[0]
+                self.assertLessEqual(abs(audio.duration * audio.time_base - length), Fraction(1, 1000))
+                self.assertEqual(sum(1 for _ in movie.decode(video=0)), 300)
+
     def test_join_retains_fractional_rate_and_exact_section_count(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

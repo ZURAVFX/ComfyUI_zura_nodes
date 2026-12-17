@@ -403,7 +403,10 @@ class FrameContractTests(unittest.TestCase):
         self.assertTrue(all('ae_frame_contract' not in plan for plan in subplans))
         command=module.ffmpeg_assembly('ffmpeg',parts,[f'part{i}.mp4' for i in range(len(parts))],
             'result.mp4',source='source.mov',pad_tail=False,audio_duration=300*1001/30000,fps=Fraction(30000,1001))
-        self.assertEqual(command[command.index('-frames:v')+1],'300')
+        # A video-only limit can close the muxer before the final audio packet.
+        self.assertNotIn('-frames:v', command)
+        duration = Fraction(command[command.index('-t')+1])
+        self.assertEqual(duration * Fraction(30000,1001), 300)
         self.assertEqual(command[command.index('-r')+1],'30000/1001')
         self.assertNotIn('tpad=',command[command.index('-filter_complex')+1])
 
