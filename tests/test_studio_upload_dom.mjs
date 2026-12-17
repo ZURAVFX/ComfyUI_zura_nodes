@@ -414,6 +414,23 @@ ui.config={...ui.config,engine:'local',workflow_mode:'viewport',edit_area:'scene
 ui.source={...ui.source,duration:3,fps:24};ui.lookMode='ready';ui.promptStage=null;
 ui.project={id:'ltx-viewport',phase:'opening',opening_input:{file:'start.png'},opening_key:'start',opening_approval:'start',config:ui.config,actions:[]};
 ui.modelStatus={...status,ltx_viewport_pose:{ready:true,manual_ready:true,missing:[],manual_missing:[]}};
+// A finished frame can be ready before local motion preparation runs.
+// The next click actually renders and must say so.
+{
+  const previous=ui.project;
+  ui.project={...previous,opening_needs_preparation:true,opening_approval:null,opening_url:'/review.png'};
+  ui.storage.setItem('zura-studio-approved-frame',ui.frameReviewKey());
+  ui.syncForm();ui.render();
+  assert.match(ui.$('primary').textContent,/Generate video/);
+  const creative=ui.creative, priorStatus=ui.modelStatus;
+  let opened=0;
+  ui.creative={...creative,sharedSetup:{open(){opened++;},sync(){}}};
+  ui.modelStatus={...priorStatus,engine_ready:{local_viewport:false}};
+  ui.render();assert.equal(ui.$('primary').textContent,'Check local setup');
+  await ui.primary();assert.equal(opened,1);
+  ui.creative=creative;ui.modelStatus=priorStatus;
+  ui.project=previous;
+}
 const viewportRequests=[];
 api.fetchApi=async(path,options)=>{
   viewportRequests.push(path);

@@ -147,11 +147,12 @@ export class VideoComposer {
         if(val==='wan2')return {key:'wan2',statusFiles:ms?.model_files?.wan2,readyOverride:ms?.engine_ready?.wan2};
         if(val==='wan')return {key:'wan',statusFiles:ms?.model_files?.wan,readyOverride:ms?.engine_ready?.wan};
         if(val==='local'){
+          if(studio.layoutCloud?.())return {key:'local_viewport',provider:true,readyOverride:studio.viewportCreditStatus().state==='ready'};
           const route=studio.config.workflow_mode==='viewport'?'local_viewport':studio.config.edit_area==='scene'?'local_scene':'local';
           return {key:route,statusFiles:ms?.model_files?.[route],readyOverride:ms?.engine_ready?.[route]??(route==='local'&&ms?.ready)};
         }
         if(val==='h3'){
-          if(studio.cloudViewport?.())return {key:'h3_viewport',provider:true,readyOverride:studio.viewportCreditStatus().state==='ready'};
+          if(studio.cloudViewport?.()&&!studio.layoutCloud?.())return {key:'h3_viewport',provider:true,readyOverride:studio.viewportCreditStatus().state==='ready'};
           const route=studio.openjutsu?.()?'openjutsu':studio.config.workflow_mode==='camera'?'h3_camera':studio.headSwap?.()?'h3_head_swap':studio.config.workflow_mode==='viewport'?'h3_viewport':'h3';
           const statusFiles=route==='h3_camera'?ms?.h3_camera?.video?.model_files:route==='h3_head_swap'?ms?.h3_head_swap?.model_files:ms?.model_files?.[route];
           return {key:route,statusFiles,readyOverride:ms?.engine_ready?.[route]};
@@ -342,11 +343,13 @@ export class VideoComposer {
   sync(){
     const s=this.studio,working=s.busy||s.project?.phase==='working',stage=s.composerStage();
     // HDR is an LTX conversion path, not an input mode for H3 or Wan.
-    const canUseLtxHDR=s.config.engine==='local'&&s.config.workflow_mode!=='relight';
+    const canUseLtxHDR=s.config.engine==='local'&&s.config.workflow_mode!=='relight'&&!s.layoutCloud?.();
     this.hdrChoice.hidden=!canUseLtxHDR;this.hdrChoiceSeparator.hidden=!canUseLtxHDR;
     this.composer.dataset.stage=stage;
     const cloud=s.cloudViewport?.();
-    this.syncTarget(s.directH3Viewport?.()&&s.host?.kind==='comfy'&&!s.aeSession,cloud,working);
+    const layout=!!s.layoutCloud?.();
+    const ltxViewport=s.config.workflow_mode==='viewport'&&s.config.engine==='local';
+    this.syncTarget((s.directH3Viewport?.()||ltxViewport)&&s.host?.kind==='comfy'&&!s.aeSession,cloud,working);
     const select=this.root.querySelector('#zc-video-model'),radios=Array.from(this.root.querySelectorAll('input[name="gs-engine"]')).filter(r=>!r.closest('label').hidden);
     const key=radios.map(r=>r.value+':'+r.disabled).join('|')+':'+s.config.workflow_mode;
     if(select.dataset.choices!==key){select.replaceChildren();for(const radio of radios){const option=document.createElement('option');option.value=radio.value;option.textContent={local:'LTX 2.5',h3:'MiniMax H3',wan:'Wan 2.2',wan2:'Wan Animate 2',wan21:'Wan 2.1',seedance:'Seedance'}[radio.value];option.disabled=radio.disabled;select.append(option);}if(s.config.workflow_mode==='relight')for(const [value,label]of [['relight-ltx','LTX 2.5'],['relight-h3','MiniMax H3']]){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.dataset.choices=key;}
@@ -416,16 +419,16 @@ export class VideoComposer {
     const footage=s.viewportFootage;
     this.attachment('footage',footage,footage?'Original footage':'Add original footage');
     const footageButton=this.root.querySelector('#zc-attach-footage');
-    footageButton.parentElement.hidden=!viewport;
+    footageButton.parentElement.hidden=!viewport||layout&&!footage;
     footageButton.title=canUseFootage
       ?footage?.name||'Optional appearance reference. The viewport guides camera and motion.'
       :'Restart ComfyUI to enable original footage references.';
     this.attachment('refs',s.references?.[0],s.references?.length?`${s.references.length} reference${s.references.length===1?'':'s'}`:'References');
     this.root.querySelector('#zc-remove-refs').setAttribute('aria-label',s.references?.length>1?'Remove all references':'Remove reference');this.root.querySelector('#zc-remove-refs').title=s.references?.length>1?'Remove all references':'Remove reference';
     this.attachment('frame',s.readyAsset,s.readyAsset?'Finished frame':'Use finished frame');
-    const hideReferences=s.pairedViewport()||s.lookMode==='ready'&&!s.viewportH3();
+    const hideReferences=layout?!s.references?.length:s.pairedViewport()||s.lookMode==='ready'&&!s.viewportH3();
     this.root.querySelector('#zc-attach-refs').parentElement.hidden=hideReferences;
-    this.root.querySelector('#zc-attach-frame').parentElement.hidden=cloud||s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled;
+    this.root.querySelector('#zc-attach-frame').parentElement.hidden=!layout&&(cloud||s.pairedViewport()||(stage==='video'&&!s.directViewport())||s.headSwap()||s.config.engine==='seedance'||!!this.root.querySelector('input[name="gs-look"][value="ready"]')?.disabled);
     for(const button of this.composer.querySelectorAll('.zc-attachment'))button.disabled=working&&!button.classList.contains('has-media');
     this.addReference.hidden=hideReferences||!s.viewportH3()||!s.references.length;
     if(!this.addReference.hidden){

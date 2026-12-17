@@ -3041,6 +3041,7 @@ def register():
         from .ltx25_hdr_input import enabled as hdr_performance_enabled
         return web.json_response({**hardware_snapshot(), "models": models, "h3_models": h3_models, "wan_models": wan_models, "speech": readiness(),
             "h3_router": h3_router_readiness(request),
+            "ltx_layout_router": h3_router_readiness(request),
             "h3_text_cleanup": text_cleanup_readiness(),
             "h3_head_swap": head_swap, "wan2": wan2, "h3_camera": camera, "h3_viewport_footage": True,
             "ltx_viewport_camera": True,

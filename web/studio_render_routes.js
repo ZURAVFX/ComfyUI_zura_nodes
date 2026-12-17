@@ -58,7 +58,7 @@ record('video:references','Reference order, strengths and sound need the selecte
 
 record('viewport:h3','Comfy Router can price a direct H3 shot. Keep clay, depth and locked frames on Local.',
   {credits:'router'});
-record('viewport:ltx','The local LTX layout workflow preserves viewport footage and camera guidance.');
+record('viewport:ltx','LTX Layout to Render uses a viewport clip, a finished first frame and up to three extra stills.',{credits:'router'});
 for(const [engine,nodes] of [['h3',h3Nodes],['ltx',ltxNodes]]) {
   record('director:'+engine,'Use Local for the full timeline. Comfy Credits checks compatible inputs before submission.',
     {credits:'native',deployment:'adapter',nodes});
@@ -172,6 +172,7 @@ export function studioRenderRoute(creative) {
     }
     return describe('Local',localHost?detail:'This workspace uses the local Director graph.');
   }
+  if(id==='viewport:ltx'&&studio?.layoutCloud?.())return localHost?describe('Comfy Credits',detail):describe('Credits unavailable','Open this shot in local ComfyUI.');
   if(id==='viewport:h3') {
     if(studio?.cloudViewport?.())return !localHost?describe('Credits unavailable','Open this shot in local ComfyUI.'):
       describe('Comfy Credits','The price check sends references to Comfy Router. You approve the render separately.');

@@ -161,3 +161,50 @@ await assert.rejects(fetchVideo(),/cannot be recovered/);
 assert.equal(rescue.project,failed);
 assert.equal(localStorage.length,0);
 console.log('Viewport paid result recovery verifies receipt identity, fresh sign-in and zero resubmissions.');
+
+// Layout to Render uses its own Router model, not the H3 four-second minimum.
+// This fixture never contacts a provider.
+{
+  const shot={...fresh,id:'ltx-shot',actions:[]};
+  const layout={...studio,project:shot,source:{asset_kind:'video',width:1280,height:720,duration:2},
+    references:[],readyAsset:{asset_kind:'image',width:1280,height:720},lookMode:'ready',audio:null,
+    config:{engine:'local',workflow_mode:'viewport',start:0,duration:2,resolution:1280,viewport_keyframes:[]}};
+  assert.equal(viewportBlocker(layout),'');
+  for(const patch of [{viewport_character_pose:true},{ltx_output:'hdr'},{viewport_keyframes:[1,2,3,4]},
+    {custom_loras:[{}]},{finished_frame_position:'last'},{duration:0},{resolution:512},{viewport_footage_id:'extra'}])
+    assert.ok(viewportBlocker(layout,{...layout.config,...patch}),JSON.stringify(patch));
+  for(const patch of [{audio:{}},{readyAsset:null},{source:null},{references:[{}]},{viewportFootage:{}}])
+    assert.ok(viewportBlocker({...layout,...patch}));
+  const calls=[];
+  const model='ltx/ltx-video-layout-to-render';
+  let quote={id:'layout1',model,provider:'',quoted_provider:'ltx',references:1,
+    seconds:2,duration:2,ratio:'16:9',size:'1280 × 720',resolution:'1280×720',
+    min_usd:'0.4290',usd:'0.858',pricing:'published'};
+  layout.api={...api,async fetchApi(path,opts){
+    calls.push(path);
+    if(path.endsWith('/quote')){
+      assert.equal(JSON.parse(opts.body).mode,'ltx_viewport');
+      return Response.json(quote);
+    }
+    assert.equal(path,'/zura/studio/h3-cloud/layout1/submit');
+    assert.equal(pendingViewport(layout),'layout1');
+    return Response.json({...shot,phase:'working',actions:[{id:'layout1',stage:'restyle',model,cloud:true}]});
+  }};
+  const submit=()=>submitViewport(layout,runCloud,active);
+  choices.push('Cancel');await submit();assert.deepEqual(calls,[]);
+  choices.push(send,'Cancel');await submit();
+  assert.deepEqual(calls.splice(0),['/zura/studio/h3-cloud/quote']);
+  assert.match(reviews.at(-2),/finished first frame/);
+  assert.match(reviews.at(-1),/LTX Layout to Render/);
+  assert.match(reviews.at(-1),/not a spending cap/);
+  assert.match(reviews.at(-1),/91–182 credits/);
+  assert.doesNotMatch(reviews.at(-1),/MiniMax|undefined|4 seconds/);
+  quote.model='minimax/minimax-h3';
+  choices.push(send);await assert.rejects(submit(),/verify the Comfy quote/);
+  assert.deepEqual(calls.splice(0),['/zura/studio/h3-cloud/quote']);
+  quote.model=model;choices.push(send,spend);await submit();
+  assert.deepEqual(calls,['/zura/studio/h3-cloud/quote','/zura/studio/h3-cloud/layout1/submit']);
+  assert.equal(layout.project.phase,'working');
+  assert.equal(pendingViewport(layout),null);
+  console.log('LTX layout validates inputs, confirms uncapped pricing and binds submission to one model and receipt.');
+}
