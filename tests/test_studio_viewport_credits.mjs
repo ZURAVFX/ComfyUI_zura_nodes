@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {runCloud} from '../web/studio_h3_cloud.js';
 import {memoryStorage} from '../web/studio_storage.js';
-import {pendingViewport,recoverViewport,submitViewport,viewportBlocker} from '../web/studio_viewport_credits.js';
+import {pendingViewport,recoverViewport,recoverViewportVideo,submitViewport,viewportBlocker} from '../web/studio_viewport_credits.js';
 
 const {document,window}=parseHTML('<html><body></body></html>');
 globalThis.document=document;
@@ -112,3 +112,52 @@ assert.deepEqual(studio.project,accepted);
 assert.equal(localStorage.length,0);
 assert.equal(document.querySelectorAll('dialog').length,0);
 console.log('Viewport verified with simulated requests: transfer consent, price review, durable receipt, recovery and duplicate prevention.');
+
+// A failed download is separate from a lost submit reply. It is never
+// permitted to send a quote, references or a second render.
+const failed={id:'b'.repeat(32),updated:798,phase:'error',error:'Unexpected cloud video host.',
+  actions:[{id:'a'.repeat(32),stage:'h3',state:'failed',paid:true,cloud:true}]};
+const recovering={...failed,phase:'working',error:null,actions:[{...failed.actions[0],state:'running'}]};
+const attempts=[];
+let react=()=>Response.json(recovering),signedIn=true;
+const rescue={...studio,project:failed,viewportSession:'active',message(){},
+  viewportRecovery(){return this.project?.phase==='error'?this.project.actions.at(-1):null;},
+  api:{apiURL:path=>'/api'+path,getRequestAuthHeaders:async()=>signedIn?{Authorization:'Bearer active'}:{},
+    async fetchApi(path,options){
+      attempts.push(path);
+      assert.equal(path,'/zura/studio/h3-cloud/'+failed.actions[0].id+'/recover');
+      assert.equal(options.method,'POST');
+      assert.equal(options.skipStatusRetry,true);
+      assert.equal(options.redirect,'error');
+      assert.deepEqual(JSON.parse(options.body),{project:failed.id,updated:798,auth_token_comfy_org:'active'});
+      return react();
+    }}
+};
+const fetchVideo=()=>recoverViewportVideo(rescue,active);
+await fetchVideo();
+assert.deepEqual(rescue.project,recovering);
+await fetchVideo();
+assert.equal(attempts.length,1,'a working project is never recovered twice');
+rescue.project=failed;
+signedIn=false;
+await assert.rejects(fetchVideo(),/Sign in/);
+assert.equal(rescue.viewportSession,'signed-out');
+assert.equal(attempts.length,1);
+signedIn=true;
+rescue.viewportSession='active';
+await recoverViewportVideo(rescue,()=>false);
+assert.equal(attempts.length,1,'a switched shot cancels recovery before sending');
+react=()=>Response.json({...recovering,id:'c'.repeat(32)});
+await assert.rejects(fetchVideo(),/saved shot changed/);
+assert.equal(rescue.project,failed);
+react=()=>{throw Error('lost recovery reply');};
+rescue.request=async path=>{assert.equal(path,'/projects/'+failed.id);return recovering;};
+await fetchVideo();
+assert.deepEqual(rescue.project,recovering);
+assert.equal(attempts.length,3,'lost replies are resolved with one local status check');
+rescue.project=failed;
+react=()=>Response.json({error:'This job cannot be recovered.'},{status:400});
+await assert.rejects(fetchVideo(),/cannot be recovered/);
+assert.equal(rescue.project,failed);
+assert.equal(localStorage.length,0);
+console.log('Viewport paid result recovery verifies receipt identity, fresh sign-in and zero resubmissions.');

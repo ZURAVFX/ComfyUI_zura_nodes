@@ -30,6 +30,10 @@ For a virtual-environment install, use that installation's Python in place of `p
 - If a node pack is already installed, enable it in this ComfyUI instance and restart before trying another download.
 - For video work, make sure FFmpeg and FFprobe are available. For local Director with a video cue, enable Video Helper Suite and KJNodes. LTX Director uses WhatDreamsCost-ComfyUI. H3 Director uses the MiniMax H3 Director extension. Studio checks the actual loaded nodes.
 
+## Video Helper Suite warning
+
+If ComfyUI warns about Unbatch disconnecting links between workflows, save all open workflows and update Video Helper Suite through Manager when an approved version with the [MatchType fix](https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite/commit/02dfc5ee26ceaaabd4c4dbff53e2075e258a626f) is available. Restart the affected ComfyUI instance and refresh the window. Zura does not suppress this warning or change other extensions during installation.
+
 ## Install models for your selected mode
 
 Choose the mode you want to use. Its setup card shows the files still needed and the download size. Select **Install missing models** to install that selection. Studio reuses existing files and shared models; selecting a mode does not start a download.

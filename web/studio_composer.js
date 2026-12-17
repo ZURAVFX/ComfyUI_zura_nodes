@@ -434,6 +434,13 @@ export class VideoComposer {
       this.addReference.title=full?`Maximum of ${limit} references`:'';
     }
     footageButton.disabled=!footage&&(working||!canUseFootage);
+    if(s.viewportStillAsset?.()){
+      const seconds=Number(s.config.duration);
+      if(Number.isFinite(seconds)&&seconds>0){
+        lengthLabel.textContent=Number(seconds.toFixed(3))+'s';
+        lengthLabel.title='Set clip duration in seconds';
+      }
+    }
     this.length.querySelector('summary').setAttribute('aria-label','Clip length: '+this.root.querySelector('#zc-tool-length').textContent);
     this.ltxOutput?.sync(stage);
   }

@@ -18,6 +18,10 @@ Choose MiniMax H3 and direct rendering. For a video, choose Flexible camera. Add
 
 ## Recovery
 
+If Studio shows **Recover video**, keep the same shot and Comfy account and select it. Studio retrieves the existing result and finishes the local export. This action cannot start another generation. An expired result or changed source may prevent recovery. Review usage before choosing to start a new paid shot.
+
+The time and frame count in History come from the delivered file when available. A two-second LTX request at 24 fps may return 49 frames, including both endpoints. Check the delivered count before cutting the result into an exact frame range.
+
 Keep ComfyUI running. An interrupted or cancelled request may still incur a charge. Check the queue, history and Comfy usage before clearing a pending receipt. Studio checks for an existing receipt without resending the paid request. If the account or project changes, review a fresh request.
 
 ## Verification status

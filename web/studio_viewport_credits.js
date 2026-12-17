@@ -1,3 +1,5 @@
+import {recoverCloudVideo} from './studio_h3_cloud.js';
+
 /** Viewport uses Comfy Router. Asking for a price already transfers the references. */
 export function viewportBlocker(studio,c=studio.config){
   const still=studio.viewportStillAsset();
@@ -115,6 +117,36 @@ export async function submitViewport(studio,runCloud,current){
   if(!matches(result,id,receipt))throw Error('Check the previous request before submitting another shot.');
   studio.project=result;
   clearReceipt(studio,id,receipt);
+}
+
+// A paid job can outlive its download. Recovery never changes the project
+// configuration, uploads references, asks for a quote or submits another job.
+export async function recoverViewportVideo(studio,current){
+  const receipt=studio.viewportRecovery();
+  if(!receipt||pendingViewport(studio))return;
+  const {id,updated}=studio.project;
+  const sameShot=()=>current()&&studio.project?.id===id&&studio.project.updated===updated&&
+    studio.viewportRecovery()?.id===receipt.id;
+  let project;
+  try{
+    project=await recoverCloudVideo(studio.api,receipt.id,id,updated,sameShot);
+  }catch(error){
+    if(!sameShot())return;
+    if(error.status===401||error.status===403)studio.viewportSession='signed-out';
+    // A lost reply can leave the existing download running. Only read the
+    // project here. Do not repeat even the recovery request automatically.
+    if(!error.status||error.status>=500){
+      try{project=await studio.request('/projects/'+encodeURIComponent(id));}catch{}
+      if(!project||project.phase==='error')
+        throw Error('Could not confirm the download. Check Comfy or try Recover video again. No new render was sent.');
+    }else throw error;
+  }
+  if(!sameShot())return;
+  const last=project?.actions?.at(-1);
+  if(project?.id!==id||!last?.cloud||last.id!==receipt.id||!['working','done'].includes(project.phase))
+    throw Error('The saved shot changed. Reopen it before recovering the video.');
+  studio.project=project;
+  studio.message('');
 }
 
 // Re-read the saved shot instead of replaying a POST after a dropped reply.

@@ -234,7 +234,7 @@ function reviewShot(ui,plan){
   add('h2','Review this shot');
   add('p',plan.summary);
   add('p','Comfy Cloud will receive your '+plan.media+'. The final duration and dimensions may vary.');
-  add('small',ui.draft.engine==='ltx'?'The estimate uses the installed LTX rate. The same seed can produce different results. Cancellation may still incur charges.':'The rate is per second of GPU processing, not video length. The total is unknown. Stopping a job may still incur a charge.');
+  add('small',ui.draft.engine==='ltx'?'The estimate uses the installed LTX rate. An extra endpoint frame may be returned. The same seed can produce different results. Cancellation may still incur charges.':'The rate is per second of GPU processing, not video length. The total is unknown. Stopping a job may still incur a charge.');
   const actions=add('div','');
   for(const [value,label] of [['cancel','Cancel'],['send','Render with credits']]){
     const b=document.createElement('button');b.type='button';b.textContent=label;

@@ -8,7 +8,7 @@ import { stageProgress } from "./studio_progress.js";
 import { ContentDetection } from "./studio_content.js";
 import {runCloud} from "./studio_h3_cloud.js";
 import {hasCreditSession} from "./studio_credit_session.js";
-import {viewportBlocker, pendingViewport, submitViewport, recoverViewport} from "./studio_viewport_credits.js";
+import {viewportBlocker, pendingViewport, submitViewport, recoverViewport, recoverViewportVideo} from "./studio_viewport_credits.js";
 import { clipLength, recoverClipLength } from "./studio_length.js";
 import { ShotComparison } from "./studio_compare.js";
 import { ClipTrimmer } from "./studio_trim.js";
@@ -359,6 +359,15 @@ export class ArtistStudio {
   }
   directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
   cloudViewport() {return !!this.viewportCloud && this.directH3Viewport();}
+  viewportRecovery(){
+    const p=this.project,action=p?.actions?.at(-1);
+    if(p?.phase!=="error"||!action?.cloud||!action.paid||action.stage!=="h3"||action.state!=="failed"||
+       !action.id||action.cancel_pending||action.recoverable===false||this.skippedRecovery===action.id)return null;
+    if(action.recoverable==null&&/cancel(?:led|ed)/i.test(String(p.error||"")))return null;
+    // A 1.4.0 project has no recoverable flag. The server verifies that a
+    // receipt really exists and belongs to this shot before fetching it.
+    return action;
+  }
   viewportCreditStatus(c=this.config) {
     const missing=reason=>({state:"missing",reason});
     if(pendingViewport(this))return missing("Check the last request before sending another paid shot.");
@@ -366,6 +375,10 @@ export class ArtistStudio {
     if(this.viewportSession==="checking")return {state:"unverified",reason:"Checking your Comfy sign-in…"};
     if(this.viewportSession==="disconnected")return missing("ComfyUI connection lost. Check setup to reconnect.");
     if(!this.modelStatus?.h3_router?.available)return missing(this.modelStatus?.h3_router?.reason||"Comfy Router is unavailable. Check Setup in the current ComfyUI session.");
+    if(this.viewportRecovery()){
+      if(this.viewportSession!=="active")return missing("Sign in to ComfyUI to recover the previous video.");
+      return {state:"ready",action:"recover",reason:"Recover the previous video without uploading references or spending more credits."};
+    }
     if(this.viewportGuideApplies()&&["clay","depth"].includes(c.h3_viewport_guide))
       return {...missing("Comfy Credits needs Flexible camera. Framing can change. Use Local to keep clay or depth guidance."),action:"flexible"};
     if(this.viewportSession!=="active")return missing("Sign in to ComfyUI to review a price. Your shot stays here.");
@@ -1127,6 +1140,9 @@ export class ArtistStudio {
     if(credits){
       const id=this.project?.id;
       if(pendingViewport(this))return this.perform(epoch=>recoverViewport(this,()=>epoch===this.resetEpoch&&this.project?.id===id,true));
+      if(this.viewportCreditStatus(selectedConfig).action==="recover"){
+        return this.perform(epoch=>recoverViewportVideo(this,()=>epoch===this.resetEpoch&&this.project?.id===id&&this.cloudViewport()&&this.container.isConnected));
+      }
       if(this.viewportCreditStatus(selectedConfig).action==="flexible"){
         // This click only changes the guide. Upload and spend still require
         // separate confirmation, even when a previous project already exists.
@@ -1494,7 +1510,7 @@ export class ArtistStudio {
     await this.perform(async()=>{
       const epoch=this.resetEpoch,project=await this.request("/projects/"+id);
       if(epoch!==this.resetEpoch)return;
-      this.project=project;
+      this.project=project;this.skippedRecovery=null;
       this.viewportKeyframeAssets?.clear();
       this.viewportPoseAsset=this.project.viewport_pose_asset||null;
       this.source=this.project.source;this.character=this.project.character;this.audio=this.project.audio || this.project.reference_audio || null;this.pendingReference=false;this.config={...defaults,h3_character_method:"control",openjutsu_direct:false,...this.project.config};
@@ -1573,7 +1589,19 @@ export class ArtistStudio {
     this.trimTimeline?.update(this.source&&!still?{...this.source,url:this.sourcePlayback()}:null,this.config,{disabled:this.busy||working,maximum:info.maximum});
     this.$("trim-controls").hidden=!this.source || !!still;
     this.$("trim-precision").hidden=!still && (!this.source || this.config.length_mode==="original");
-    if(still)this.$("trim-precision").open=true;
+    // A still has a duration but no source range. Keep the same numeric
+    // input and event bindings when switching between stills and footage.
+    const precision=this.$("trim-precision"), trimPopup=precision.closest(".zc-trim-popup");
+    const rangeGroup=this.$("length_mode").closest(".gs-clip-length")?.querySelector(".gs-length-choice");
+    if(rangeGroup)rangeGroup.hidden=!!still;
+    const disclosure=precision.querySelector("summary");
+    if(disclosure)disclosure.hidden=!!still;
+    if(trimPopup){
+      const wasStill=trimPopup.hasAttribute("data-still-duration");
+      trimPopup.toggleAttribute("data-still-duration",!!still);
+      if(wasStill&&!still)precision.open=false;
+    }
+    if(still)precision.open=true;
     if(review && !working && !this.busy){
       this.$("primary").innerHTML="Use image & continue"+icon("arrow");
       this.$("primary").disabled=false;
@@ -1596,6 +1624,7 @@ export class ArtistStudio {
       }
     }
     this.$("action-note").classList.remove("zh3-error");
+    if(this.newQuoteButton)this.newQuoteButton.hidden=true;
     if(!this.directH3Viewport()&&this.viewportCloud){this.viewportCloud=false;this.renderCustomLoras();}
     this.$("seed").max=this.cloudViewport()?"4294967295":"9007199254740991";
     if(this.cloudViewport()){
@@ -1614,17 +1643,32 @@ export class ArtistStudio {
         const unavailable=this.viewportSession==="disconnected"||!this.modelStatus?.h3_router?.available;
         const checking=this.viewportSession==="checking";
         const recheck=unavailable||this.viewportSession!=="active";
-        const flexible=status.action==="flexible";
+        const flexible=status.action==="flexible",recover=status.action==="recover";
+        if(recover){
+          if(!this.newQuoteButton){
+            const other=this.container.ownerDocument.createElement("button");
+            other.type="button";other.className="gs-quiet";other.textContent="New render…";
+            other.onclick=()=>{
+              const last=this.viewportRecovery();
+              if(!last||!this.cloudViewport()||this.busy)return;
+              if(!globalThis.confirm("Check Comfy usage first. A new render could charge you again. Continue to pricing instead of recovering the previous video?"))return;
+              this.skippedRecovery=last.id;
+              this.message("");this.render();
+            };
+            action.before(other);this.newQuoteButton=other;
+          }
+          this.newQuoteButton.hidden=false;this.newQuoteButton.disabled=!!this.busy;
+        }
         action.disabled=!!this.busy||(!pending&&(checking||(!flexible&&!recheck&&status.state!=="ready")));
         action.textContent=pending?(this.busy?"Checking request…":"Check last request"):
-          checking?"Checking…":flexible?"Use Flexible camera":recheck?(unavailable?"Check setup":this.creative?.sharedSetup?.signInToComfy?"Sign in to Comfy":"Check sign-in"):
+          checking?"Checking…":recover?(this.busy?"Recovering…":"Recover video"):flexible?"Use Flexible camera":recheck?(unavailable?"Check setup":this.creative?.sharedSetup?.signInToComfy?"Sign in to Comfy":"Check sign-in"):
           this.busy?"Checking price…":"Check price";
         if(pending)note.textContent=this.busy?"Waiting for the receipt from Comfy Router…":status.reason;
-        else if(this.busy)note.textContent="You can cancel before sending references or approving the price.";
+        else if(this.busy)note.textContent=recover?status.reason:"You can cancel before sending references or approving the price.";
         else if(!this.$("message").hidden&&this.$("message").classList.contains("is-error")){
           note.classList.add("zh3-error");
           note.textContent=this.$("message").textContent;
-        }else note.textContent=status.state==="ready"?"Checking the price sends your prompt and references. You approve the cost separately.":status.reason;
+        }else note.textContent=recover?status.reason:status.state==="ready"?"Checking the price sends your prompt and references. You approve the cost separately.":status.reason;
       }
     }
     this.$("action-note").title=this.$("action-note").textContent;
@@ -2044,7 +2088,9 @@ export class ArtistStudio {
     const stageNames=workflow==="camera"?["Source","Camera still","Review & render","Result"]:["Source","Starting frame","Video","Result"],stageNotes=workflow==="camera"?["Add your video","Choose a new angle","Approve the view","Compare & download"]:["Video & references","Create & review","Settings & generation","Compare & download"];
     this.container.querySelectorAll("[data-step]").forEach(e=>{const index=Number(e.dataset.step);e.querySelector("strong").textContent=stageNames[index];e.querySelector("small").textContent=stageNotes[index];e.hidden=direct&&index===1;});
     this.container.querySelectorAll("[data-step]").forEach(e=>{const current=Number(e.dataset.step)===step;e.classList.toggle("active",current);e.classList.toggle("complete",Number(e.dataset.step)<step);e.disabled=working||this.busy||Number(e.dataset.step)>=step;if(current)e.setAttribute("aria-current","step");else e.removeAttribute("aria-current");});
-    if(p?.error && p.error!==this.dismissedError)this.message(p.error,true);
+    const handlingCloudError=this.cloudViewport()&&(this.viewportRecovery()||
+      (this.skippedRecovery&&this.skippedRecovery===p?.actions?.at(-1)?.id));
+    if(p?.error&&p.error!==this.dismissedError&&!handlingCloudError)this.message(p.error,true);
     const results=p?.results || [];this.$("results").hidden=!results.length;
     const fingerprint=JSON.stringify(results);
     if(this.resultFingerprint!==fingerprint){

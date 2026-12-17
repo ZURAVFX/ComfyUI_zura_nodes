@@ -1,4 +1,5 @@
 import {runStudioVMInContext} from './studio_vm_fixture.mjs';
+import {recoverViewportVideo} from '../web/studio_viewport_credits.js';
 // Exercise the real Studio HTML and render lifecycle. A mocked render misses
 // removed DOM elements that can lock the UI before an upload even starts.
 // Uses the same external, test-only linkedom install as test_wan_graph.mjs.
@@ -462,6 +463,17 @@ assert.equal(ui.$('audio-settings').hidden,false);
 assert.equal(ui.$('audio-mode').value,'generate');
 assert.equal(ui.$('primary').disabled,false);
 assert.equal(ui.$('duration-setting').hidden,false);
+assert.equal(ui.$('trim-precision').open,true);
+assert.equal(ui.$('trim-precision').querySelector('summary').hidden,true);
+assert.equal(ui.container.querySelector('.gs-length-choice').hidden,true,'still has no empty source range toggle');
+assert.equal(ui.$('trim-start').hidden,true);
+const savedStill=ui.source;
+ui.source={...savedStill,asset_kind:'video',duration:8,fps:24};
+ui.render();
+assert.equal(ui.container.querySelector('.gs-length-choice').hidden,false);
+assert.equal(ui.$('trim-precision').querySelector('summary').hidden,false);
+ui.source=savedStill;
+ui.render();
 assert.equal(ui.projectBody().source,'e'.repeat(32));
 ui.viewportFootage={id:'f'.repeat(32),has_audio:true};
 ui.render();
@@ -548,6 +560,63 @@ for(const [override,hint] of [[{seed:2**32},/seed/i],[{custom_loras:[{}]},/LoRA/
 }
 ui.config=originalConfig;ui.render();
 assert.equal(ui.$('primary').disabled,false);
+
+const failedShot={id:'b'.repeat(32),updated:312,phase:'error',error:'Unexpected cloud video host.',
+  actions:[{id:'a'.repeat(32),state:'failed',cloud:true,paid:true,stage:'h3'}],results:[]};
+const previousShot=ui.project;
+ui.project=failedShot;ui.render();
+assert.equal(ui.$('primary').textContent,'Recover video');
+assert.equal(ui.$('primary').disabled,false);
+assert.match(ui.$('action-note').textContent,/without uploading/);
+assert.equal(ui.newQuoteButton.hidden,false);
+const beforeRecovery=calls.length;
+context.confirm=()=>false;
+ui.newQuoteButton.click();
+assert.equal(ui.$('primary').textContent,'Recover video');
+context.confirm=()=>true;
+ui.newQuoteButton.click();
+assert.equal(ui.$('primary').textContent,'Check price');
+assert.equal(ui.newQuoteButton.hidden,true);
+assert.equal(calls.length,beforeRecovery,'leaving recovery never requests a price or charges credits');
+const savedRequest=ui.request;
+ui.request=async path=>{
+  assert.equal(path,'/projects/'+failedShot.id);
+  return {...failedShot,source:ui.source,config:ui.config,references:ui.references,look_mode:ui.lookMode};
+};
+await ui.loadProject(failedShot.id);
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(ui.cloudViewport(),true);
+assert.equal(ui.$('primary').textContent,'Recover video','reopening a failed shot restores recovery without uploading');
+assert.equal(ui.newQuoteButton.hidden,false);
+ui.request=savedRequest;
+for(const override of [{cancel_pending:true},{stage:'draft'},{cloud:false},{paid:false},{state:'complete'}]){
+  ui.project={...failedShot,actions:[{...failedShot.actions[0],...override}]};
+  assert.equal(ui.viewportRecovery(),null);
+}
+ui.project={...failedShot,actions:[{...failedShot.actions[0],recoverable:false}]};
+ui.render();
+assert.equal(ui.$('primary').textContent,'Check price','an explicit backend refusal overrides legacy recovery');
+ui.message('');
+ui.project={...failedShot,actions:[{...failedShot.actions[0],recoverable:true}]};
+ui.render();
+assert.equal(ui.$('primary').textContent,'Recover video');
+const oldFetch=api.fetchApi;
+let recovered=0;
+api.getRequestAuthHeaders=async()=>({Authorization:'Bearer dom-fixture'});
+api.fetchApi=async (path,options)=>{
+  assert.equal(path,'/zura/studio/h3-cloud/'+failedShot.actions[0].id+'/recover');
+  assert.deepEqual(JSON.parse(options.body),{project:failedShot.id,updated:312,auth_token_comfy_org:'dom-fixture'});
+  recovered++;
+  return Response.json({...failedShot,phase:'working',error:null,actions:[{...failedShot.actions[0],state:'running'}]});
+};
+context.recoverViewportVideo=recoverViewportVideo;
+await Promise.all([ui.primary(),ui.primary()]);
+assert.equal(recovered,1,ui.$('message').textContent);
+assert.equal(ui.project.phase,'working');
+assert.equal(calls.length,beforeRecovery,'recovery does not touch configuration or request a new price');
+api.fetchApi=oldFetch;delete api.getRequestAuthHeaders;
+ui.project=previousShot;ui.render();
+console.log('Paid Viewport downloads support recovery, deliberate escape, stale drafts and double-click prevention.');
 let check;
 context.hasCreditSession=()=>new Promise(resolve=>check=resolve);
 const checking=ui.checkViewportCredits(false);ui.setViewportCloud(false);check(true);await checking;
