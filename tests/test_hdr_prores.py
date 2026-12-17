@@ -64,6 +64,22 @@ class ProResTests(unittest.TestCase):
                     self.assertLessEqual(abs(sum(frame.samples for frame in pcm) - count), 1)
                     self.assertTrue(np.any(pcm[-1].to_ndarray()))
 
+    def test_comfy_video_component_clock_survives_prores_export(self):
+        # GetVideoComponents emits a float. CreateVideo wraps it with
+        # Fraction(fps), which can exceed the MOV track timescale limit.
+        pixels = np.full((64, 64, 3), .3, dtype=np.float32)
+        for expected in (Fraction(24000, 1001), Fraction(30000, 1001), Fraction(60000, 1001),
+                         Fraction(2997, 125), Fraction(25)):
+            with self.subTest(rate=expected), tempfile.TemporaryDirectory() as folder:
+                clock = Fraction(float(expected))
+                dest = Path(folder) / 'upscaled.mov'
+                prores.write_prores4444([pixels] * 9, dest, width=64, height=64, count=9, fps=clock)
+                with av.open(str(dest)) as movie:
+                    self.assertEqual(movie.streams.video[0].average_rate, expected)
+                    self.assertEqual(movie.streams.video[0].frames, 9)
+                stored = json.loads(dest.with_suffix('.mov.json').read_text())['frameRate']
+                self.assertEqual(Fraction(stored['numerator'], stored['denominator']), expected)
+
     def test_raw_rgb_and_fractional_cadence(self):
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'master.mov'

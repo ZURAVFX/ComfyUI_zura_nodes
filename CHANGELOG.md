@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.4.8 - 17 December 2026
+
+- Fixed a ProRes export failure on fractional-rate video. ComfyUI could pass an oversized time base to FFmpeg after upscaling or assembling a video, causing a broken pipe at the last step. Studio now recovers a supported frame rate while preserving valid source clocks.
+- Tested RelayVSR INT8 and BF16, SeedVR2, LTX latent upscale and LTX refinement on a 24000/1001 fps source with stereo audio. Each result kept the original frame count and rate.
+
 ## 1.4.7 - 17 December 2026
 
 - Fixed the disabled Setup button after opening Paint VFX. It now follows canvas loading, saving and model checks. A failed check clears the old availability result.
