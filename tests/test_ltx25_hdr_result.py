@@ -17,6 +17,10 @@ if NAME not in sys.modules:
     package = types.ModuleType(NAME)
     package.__path__ = [str(v2_bootstrap.ROOT/'artist_studio')]
     sys.modules[NAME] = package
+# Import the real EXR reader without registering the UI server routes.
+paintout_package = types.ModuleType('ComfyUI_zura_nodes.paintout')
+paintout_package.__path__ = [str(v2_bootstrap.ROOT / 'paintout')]
+sys.modules.setdefault(paintout_package.__name__,paintout_package)
 builder = importlib.import_module(NAME+'.ltx25_hdr_plan')
 module = importlib.import_module(NAME+'.ltx25_hdr_result')
 enhancement = importlib.import_module(NAME+'.enhancement')

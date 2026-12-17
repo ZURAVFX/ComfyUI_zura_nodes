@@ -30,7 +30,11 @@ class OriginalDisplayTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.base = Path(self.temp.name)
         self.roots = {kind: self.base/kind for kind in ('input', 'output', 'temp')}
-        for root in self.roots.values(): root.mkdir()
+        for kind,root in self.roots.items():
+            root.mkdir()
+            folder = patch('folder_paths.get_'+kind+'_directory',return_value=str(root),create=True)
+            folder.start()
+            self.addCleanup(folder.stop)
         self.store = types.SimpleNamespace(load=lambda _identity: (_ for _ in ()).throw(ValueError('No fixture asset')))
         self.check = lambda asset: Path(asset['file'])
 
@@ -191,7 +195,7 @@ class OriginalDisplayTests(unittest.TestCase):
         np.testing.assert_array_equal(associated,before)
 
     def test_sequence_grant_keeps_native_order_and_full_revalidation(self):
-        directory = self.base/'native'; directory.mkdir()
+        directory = self.roots['input']/'native'; directory.mkdir()
         for name, level in [('frame10.png', 200), ('frame2.png', 100)]:
             Image.fromarray(np.full((2, 2, 3), level, dtype=np.uint8), 'RGB').save(directory/name)
         token = views.grant_source(directory, 'srgb_display'); selector={'source_token':token}

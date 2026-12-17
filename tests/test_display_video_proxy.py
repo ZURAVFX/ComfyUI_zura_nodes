@@ -10,6 +10,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest.mock import patch
 
 import av
 import numpy as np
@@ -42,7 +43,7 @@ class Store:
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg tools are required')
 class DisplayVideoTests(unittest.TestCase):
     def test_actual_ocio_pixels_timing_audio_cache_and_original_identity(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('folder_paths.get_input_directory',return_value=folder):
             root = Path(folder)
             source = root / 'original.mp4'
             command = [shutil.which('ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',

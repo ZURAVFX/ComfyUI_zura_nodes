@@ -22,6 +22,10 @@ class EditedFrameImportFormats(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
+        folders = patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root))})
+        folders.start()
+        self.addCleanup(folders.stop)
         self.project = self.root / 'project'
         self.project.mkdir()
         self.source = self.root / 'source.mov'

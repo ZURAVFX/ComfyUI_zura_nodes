@@ -1,3 +1,4 @@
+import asyncio
 import importlib
 from pathlib import Path
 import shutil
@@ -33,7 +34,16 @@ class ConversionTests(unittest.TestCase):
                 self.assertEqual(details['frames'],25);self.assertTrue(details['has_audio']);self.assertEqual(details['sections'],len(parts))
                 graph=job.render.__self__.make_graph(parts[1])
                 self.assertEqual(graph['zura_hdr_source']['inputs']['start_frame'],parts[1].start)
-                self.assertAlmostEqual(graph['native_original']['inputs']['start_seconds'],.517+parts[1].start/24)
+                # The final assembly restores audio once, after all windows.
+                self.assertNotIn('native_original',graph)
+                with patch.object(conversion,'export_long_hdr_outpaint') as export:
+                    asyncio.run(job.export(job.store))
+                    export.assert_awaited_once()
+                    options=export.await_args.kwargs
+                    self.assertEqual(options['source_path'],str(audio))
+                    self.assertTrue(options['has_audio'])
+                    self.assertAlmostEqual(options['start_seconds'],.517)
+                    self.assertAlmostEqual(options['source_duration'],1.)
                 job.store.cleanup()
                 with self.assertRaisesRegex(ValueError,'selection changed'):
                     conversion.create_long_hdr_conversion(types.SimpleNamespace(),source,selection,intermediate,

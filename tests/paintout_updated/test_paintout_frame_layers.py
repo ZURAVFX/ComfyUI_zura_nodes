@@ -230,7 +230,8 @@ class PaintLayerTests(unittest.TestCase):
 
     def test_frame_crop_uses_current_base_without_changing_original_source_identity(self):
         mask=np.zeros((73,125),np.float32);mask[25:38,50:66]=1
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {
+                'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             source=pathlib.Path(directory)/'source.png';Image.new('RGB',(125,73),(64,64,64)).save(source)
             base=np.full((73,125,3),.75,np.float32)
             browser=types.SimpleNamespace(checked_path=lambda path: pathlib.Path(path))
@@ -249,7 +250,7 @@ class PaintLayerTests(unittest.TestCase):
             store=types.SimpleNamespace(load_project=lambda project:document, source_identity=lambda *args:{'source':'same'},
                                        mask_descriptor=lambda *args:(_ for _ in ()).throw(ValueError('Create a removal mask before rendering.')),RevisionConflict=Conflict)
             browser=types.SimpleNamespace(checked_path=lambda path:pathlib.Path(path),grant=lambda path:str(path))
-            folders=types.SimpleNamespace(get_output_directory=lambda:str(root/'output'))
+            folders=types.SimpleNamespace(get_input_directory=lambda:str(root),get_output_directory=lambda:str(root/'output'))
             mask=np.zeros((12,16),np.float32);mask[3:6,4:8]=1
             body=dict(project='test',source=str(source),frame=0,colour_space='srgb_display',expected_revision=4,
                       layers=[dict(file=str(candidate),colour_space='srgb_display',mask=png_mask(mask))])
@@ -292,7 +293,8 @@ class PaintLayerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'original shot'):layers.compose_layers(dict(body,source=str(other)))
 
     def test_base_dimension_validation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {
+                'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             file=pathlib.Path(directory)/'base.png';Image.new('RGB',(10,8)).save(file)
             browser=types.SimpleNamespace(checked_path=lambda path:pathlib.Path(path))
             with patch.dict(sys.modules,{'zura_frame_test.browser':browser}):

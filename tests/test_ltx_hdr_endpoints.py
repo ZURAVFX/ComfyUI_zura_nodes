@@ -34,7 +34,9 @@ class NativeEndpointTests(unittest.TestCase):
         self.assertEqual(graph['fit_first1']['inputs']['width'],256)
         self.assertEqual(graph['fit_first2']['inputs']['width'],512)
         self.assertEqual(graph['anchor_first2']['inputs']['latent'],['upsample',0])
-        self.assertEqual(graph['zura_hdr_video']['inputs']['bit_depth'],10)
+        self.assertEqual(graph['zura_hdr_save_video']['class_type'],'ZuraHDRSaveProRes4444')
+        self.assertEqual(graph['zura_hdr_save_video']['inputs']['source_space'],'acescct')
+        self.assertNotIn('zura_hdr_hlg',graph)
         self.assertEqual(graph['zura_hdr_archive']['inputs']['images'],['decode',0])
 
     def test_first_only_and_optional_audio_have_independent_paths(self):
@@ -43,12 +45,12 @@ class NativeEndpointTests(unittest.TestCase):
         self.assertEqual(first['av2']['inputs']['video_latent'],['anchor_first2',0])
         self.assertEqual(first['av2']['inputs']['audio_latent'],['separate1',1])
         self.assertEqual(first['audio_duration']['inputs'],{'audio':['decode_audio',0],'frames':9,'fps':24.})
-        self.assertEqual(first['zura_hdr_video']['inputs']['audio'],['audio_duration',0])
+        self.assertEqual(first['zura_hdr_save_video']['inputs']['audio'],['audio_duration',0])
         audio=module.build_native_endpoint_graph(**self.config(),audio_file='speech.wav',audio_start=.25)
         self.assertEqual(audio['audio_window']['inputs']['start_index'],.25)
         self.assertEqual(audio['trim_audio']['inputs']['duration'],9/24)
         for stage in ('1','2'):self.assertEqual(audio['av'+stage]['inputs']['audio_latent'],['frozen_audio',0])
-        self.assertEqual(audio['zura_hdr_video']['inputs']['audio'],['trim_audio',0])
+        self.assertEqual(audio['zura_hdr_save_video']['inputs']['audio'],['trim_audio',0])
         self.assertNotIn('decode_audio',audio)
 
     def test_exact_1080_delivery_restores_after_the_model_grid(self):
@@ -69,11 +71,11 @@ class NativeEndpointTests(unittest.TestCase):
         self.assertEqual(graph['restore_output']['inputs'],{
             'image':['decode',0],'upscale_method':'lanczos',
             'width':1920,'height':1080,'crop':'disabled'})
-        self.assertEqual(graph['zura_hdr_hlg']['inputs']['image'],['restore_output',0])
+        self.assertEqual(graph['zura_hdr_save_video']['inputs']['images'],['restore_output',0])
         self.assertEqual(graph['zura_hdr_exr']['inputs']['image'],['restore_output',0])
         self.assertEqual(graph['zura_hdr_archive']['inputs']['images'],['restore_output',0])
 
-    def test_portrait_delivery_preserves_an_odd_source_dimension_as_even_mp4(self):
+    def test_portrait_delivery_restores_exact_dimensions_before_prores(self):
         graph=module.build_native_endpoint_graph(**{
             **self.config(),'width':1088,'height':1920,'frames':17,
             'output_width':1080,'output_height':1920})
@@ -81,12 +83,12 @@ class NativeEndpointTests(unittest.TestCase):
         self.assertEqual(graph['delivery_first']['inputs']['height'],1920)
         self.assertEqual(graph['restore_output']['inputs']['width'],1080)
         self.assertEqual(graph['restore_output']['inputs']['height'],1920)
-        self.assertEqual(graph['zura_hdr_video']['inputs']['images'],['zura_hdr_hlg',0])
+        self.assertEqual(graph['zura_hdr_save_video']['inputs']['images'],['restore_output',0])
 
     def test_every_hdr_output_uses_the_restored_images(self):
         expected={
             'hlg_video':{
-                'zura_hdr_hlg':('image',['restore_output',0]),
+                'zura_hdr_save_video':('images',['restore_output',0]),
                 'tonemap':('image',['restore_output',0]),
             },
             'acescg_exr':{
@@ -94,7 +96,7 @@ class NativeEndpointTests(unittest.TestCase):
                 'zura_hdr_archive':('images',['restore_output',0]),
             },
             'hlg_and_exr':{
-                'zura_hdr_hlg':('image',['restore_output',0]),
+                'zura_hdr_save_video':('images',['restore_output',0]),
                 'zura_hdr_exr':('image',['restore_output',0]),
                 'zura_hdr_archive':('images',['restore_output',0]),
             },
@@ -104,6 +106,8 @@ class NativeEndpointTests(unittest.TestCase):
                 graph=module.build_native_endpoint_graph(**{
                     **self.config(),'width':1920,'height':1088,'frames':17,
                     'output_width':1920,'output_height':1080,'output':output})
+                self.assertNotIn('zura_hdr_hlg', graph)
+                self.assertEqual('zura_hdr_save_video' in graph, output!='acescg_exr')
                 for node,(field,link) in links.items():
                     self.assertEqual(graph[node]['inputs'][field],link)
                 if output=='hlg_video':
@@ -125,7 +129,7 @@ class NativeEndpointTests(unittest.TestCase):
         self.assertEqual(graph['fit_first2']['inputs']['crop'],'center')
         self.assertEqual(graph['fit_last1']['inputs']['crop'],'center')
         self.assertEqual(graph['fit_last2']['inputs']['crop'],'center')
-        self.assertEqual(graph['zura_hdr_hlg']['inputs']['image'],['decode',0])
+        self.assertEqual(graph['zura_hdr_save_video']['inputs']['images'],['decode',0])
         self.assertEqual(graph['zura_hdr_exr']['inputs']['image'],['decode',0])
         self.assertEqual(graph['zura_hdr_archive']['inputs']['images'],['decode',0])
 
