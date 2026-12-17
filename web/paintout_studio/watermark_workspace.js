@@ -1,8 +1,8 @@
+import {PaintoutMediaWorkspace} from './paintout_media_workspace.js';
 import {openStudioGraph,rememberStudioGraph,studioGraphScope} from '../studio_graph_view.js';
 import {paintoutOutputRoles} from './paintout_outputs.js';
 import {captureResultExports,createResultExportRow,renderPaintoutResultExports} from '../studio_result_exports.js';
-import {playbackFile} from '../studio_delivery_formats.js';
-import {deliveryFormatLabel} from '../studio_delivery_formats.js';
+import {deliveryFormatLabel,workingRgbDelivery,workingRgbNote} from '../studio_delivery_formats.js';
 import {prepareAEFrameGraph} from '../studio_ae_frame_contract.js';
 import {PaintoutWorkspace} from './studio_paintout.js';
 import {workspaceStorage} from '../studio_storage.js';
@@ -11,7 +11,7 @@ import {LTXLoras} from '../studio_ltx_loras.js';
 import {PaintoutModels} from './watermark_models.js';
 import {groupMissingNodes} from '../studio_node_setup.js';
 import {updateGenerationSteps} from './paintout_generation_steps.js';
-import {buildPaintoutGraph,buildPaintoutRepairGraph,buildPaintoutHDRGraph,paintoutValidation,paintoutAvailability,PAINTOUT_DEFAULT_PROMPTS,PAINTOUT_OUTPUT_MODES,PAINTOUT_SIZE_PRESETS,paintoutPresetSize,paintoutRangeFix,paintoutColourPipeline} from './watermark_recipes.js';
+import {buildPaintoutGraph,buildPaintoutRepairGraph,buildPaintoutHDRGraph,paintoutValidation,paintoutAvailability,PAINTOUT_DEFAULT_PROMPTS,PAINTOUT_OUTPUT_MODES,paintoutRangeFix,paintoutColourPipeline} from './watermark_recipes.js';
 import {buildInpaintRepairGraph,inpaintValidation,inpaintAvailability,INPAINT_PROMPT} from './inpaint_recipes.js';
 import {buildRippleGraph,rippleValidation,rippleAvailability,RIPPLE_PROMPT} from './ripple_recipes.js';
 import {buildSubtitleGraph,subtitleValidation,subtitleAvailability,SUBTITLE_PROMPT} from './subtitle_recipes.js';
@@ -19,11 +19,7 @@ import {syncRippleWorkspace} from './ripple_editor.js';
 
 import {composerIcons as icons} from './studio_composer.js';
 
-import {attachWorkspaceSamplePreview} from './studio_live_preview.js';
-
 import {durationLabel} from './studio_progress.js';
-
-import {ShotComparison} from './studio_compare.js';
 
 
 import {PaintoutEditor,paintoutDraft} from './watermark_editor.js';
@@ -66,9 +62,9 @@ export async function findPaintoutSubmission(fetch, requestId){
 
 /** Whole-shot native paintout. Painted anchors always use original source frame IDs. */
 
-export class WatermarkWorkspace{
+export class WatermarkWorkspace extends PaintoutMediaWorkspace{
 
-  constructor(owner,workspaceOptions={}){this.storage=workspaceStorage(owner);
+  constructor(owner,workspaceOptions={}){super();this.storage=workspaceStorage(owner);
 
     this.owner=owner;this.api=owner.api;this.app=owner.app;this.studio=owner.studio;
 
@@ -124,13 +120,18 @@ export class WatermarkWorkspace{
 
         <div class="zc-prompt-bottom"><div class="zc-prompt-tools">
 
-          <div class="zc-tool-group"><label class="zc-tool zf-model" id="zps-method-control">${icons.model}<span class="zc-sr-only">Removal method</span><select id="zps-removal-method" aria-label="Removal method"><option value="watermark">LTX 2.5 · Watermark</option><option value="subtitles">LTX 2.5 · Subtitles</option></select></label><label class="zc-tool zf-model" id="zps-subtitle-variant-control" hidden><span class="zc-sr-only">Subtitle model</span><select id="zps-subtitle-variant" aria-label="Subtitle model"><option value="zarxrax">Zarxrax</option><option value="joyfox">JoyFox</option></select></label><label class="zc-tool zf-model" id="zps-subtitle-scale-control" hidden><span class="zc-sr-only">Crop processing scale</span><select id="zps-subtitle-scale" aria-label="Crop processing scale"><option value="1">Crop · 100%</option><option value="0.75">Crop · 75%</option><option value="0.5">Crop · 50%</option><option value="0.25">Crop · 25%</option></select></label></div>
+          <div class="zc-tool-group"><label class="zc-tool zf-model" id="zps-method-control">${icons.model}<span class="zc-sr-only">Removal method</span><select id="zps-removal-method" aria-label="Removal method"><option value="watermark">LTX 2.5 · Watermark</option><option value="subtitles">LTX 2.5 · Subtitles</option></select></label><label class="zc-tool zf-model" id="zps-subtitle-variant-control" hidden><span class="zc-sr-only">Subtitle model</span><select id="zps-subtitle-variant" aria-label="Subtitle model"><option value="zarxrax">Zarxrax</option><option value="joyfox">JoyFox</option></select></label></div>
 
-          <details class="zc-tool-popup" id="zps-resolution"><summary class="zc-tool" aria-label="Processing resolution">${icons.size}<span id="zps-resolution-label">1152 × 640</span>${icons.chevron}</summary><div class="zc-tool-panel"><strong>Processing resolution</strong><label>Size<select id="zps-size-mode">${options([['default','Default · 1152 × 640'],['source','Use source'],...PAINTOUT_SIZE_PRESETS.map(([id,label])=>[id,label]),['custom','Custom dimensions']],this.state.resolutionMode)}</select></label><label id="zps-megapixels-control">Detail<select id="zps-megapixels">${options([['0.25','0.25 MP · fastest'],['0.5','0.5 MP'],['0.75','0.75 MP'],['1','1 MP'],['2','2 MP · more memory']],String(this.state.megapixels))}</select></label><div class="zf-dimensions" id="zps-custom-size"><label>Width<input id="zps-width" type="text" inputmode="numeric" min="64" max="4096" step="64" value="1152"/></label><label>Height<input id="zps-height" type="text" inputmode="numeric" min="64" max="4096" step="64" value="640"/></label></div><p id="zps-size-help"></p><p id="zps-framing-help"></p></div></details>
+          <details class="zc-tool-popup" id="zps-resolution"><summary class="zc-tool" aria-label="Processing resolution">${icons.size}<span id="zps-resolution-label">Resolution</span>${icons.chevron}</summary>
+            <div class="zc-tool-panel zc-crop-resolution">
+              <div class="zc-resolution-header"><strong>Processing resolution</strong></div>
+              <label class="zc-resolution-field"><span>Crop scale</span><select id="zps-hdr-scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select></label>
+              <p class="zc-resolution-hint" id="zps-framing-help"></p><p class="zc-resolution-delivery" id="zps-size-help"></p>
+            </div></details>
 
           <details class="zc-tool-popup" id="zps-range"><summary class="zc-tool">${icons.clock}<span id="zps-range-label">81 frames</span>${icons.chevron}</summary><div class="zc-tool-panel"><strong>Export clip</strong><button type="button" id="zps-edit-trim">Trim clip…</button><div class="zf-dimensions" id="zps-range-fields"><label>First source frame<input id="zps-start" type="text" inputmode="numeric" min="0" step="1" value="0"/></label><label>Frame count<input id="zps-count" type="text" inputmode="numeric" min="1" max="993" step="1" value="81"/></label></div><button type="button" id="zps-full-range">Use entire source</button><p id="zps-range-help">One continuous shot per run. Longer ranges need more memory.</p><label id="zps-fps-control" hidden>Sequence frame rate<input id="zps-fps" type="number" min="1" max="120" step="0.001" value="25"/></label></div></details>
 
-          <details class="zc-tool-popup" id="zps-render-settings"><summary class="zc-tool" aria-label="Paintout settings">${icons.settings}<span>Settings</span></summary><div class="zc-tool-panel"><strong>Processing & delivery</strong><p id="zps-method-summary">INT8 · 8 steps · original-resolution delivery</p><label>Source colour space<select id="zps-colour">${options(colours,this.state.sourceColour)}</select></label><label hidden>Process as<select id="zps-processing"><option>SDR (sRGB)</option><option>HDR (ACEScct)</option></select></label><label id="zps-hdr-scale-control" hidden>AI processing scale<select id="zps-hdr-scale"><option value="1">Full</option><option value="0.75">Three-quarter</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select><small>The crop is capped at 768 pixels, then restored to the original frame size.</small></label><label>Save as<select id="zps-output">${PAINTOUT_OUTPUT_MODES.map(mode=>`<option>${mode}</option>`).join('')}</select></label><label id="zps-block-control">Mask block size<select id="zps-mask-block"><option value="0">Off</option><option value="8">8 px · fine</option><option value="16">16 px</option><option value="32">32 px · default</option><option value="64">64 px</option><option value="128">128 px</option><option value="256">256 px</option><option value="512">512 px · coarse</option></select><small>Guidance only; keeps final mask edges.</small></label><label>Seed<input id="zps-seed" type="number" min="0" max="9007199254740991" step="1" value="42"/></label><div id="zps-setup"></div><button type="button" id="zps-refresh">Refresh models</button></div></details>
+          <details class="zc-tool-popup" id="zps-render-settings"><summary class="zc-tool" aria-label="Paintout settings">${icons.settings}<span>Settings</span></summary><div class="zc-tool-panel"><strong>Processing & delivery</strong><p id="zps-method-summary">INT8 · 8 steps · original-resolution delivery</p><label>Source colour space<select id="zps-colour">${options(colours,this.state.sourceColour)}</select></label><label hidden>Process as<select id="zps-processing"><option>SDR (sRGB)</option><option>HDR (ACEScct)</option></select></label><label>Save as<select id="zps-output">${options(PAINTOUT_OUTPUT_MODES.map(mode=>[mode,mode]),this.state.outputMode)}</select></label><label id="zps-block-control">Mask block size<select id="zps-mask-block"><option value="0">Off</option><option value="8">8 px · fine</option><option value="16">16 px</option><option value="32">32 px · default</option><option value="64">64 px</option><option value="128">128 px</option><option value="256">256 px</option><option value="512">512 px · coarse</option></select><small>Guidance only; keeps final mask edges.</small></label><label>Seed<input id="zps-seed" type="number" min="0" max="9007199254740991" step="1" value="42"/></label><div id="zps-setup"></div><button type="button" id="zps-refresh">Refresh models</button></div></details>
 
           <details class="zc-tool-popup" id="zps-anchor-settings" hidden><summary class="zc-tool">Painted frame ${icons.chevron}</summary><div class="zc-tool-panel"><strong id="zps-selected-name"></strong><div class="zps-anchor-shortcuts"><button type="button" data-anchor-frame="first">First selected</button><button type="button" data-anchor-frame="current">Use playhead</button><button type="button" data-anchor-frame="last">Last selected</button></div><label>Guide strength<input id="zps-anchor-strength" type="number" min="0.01" max="1" step="0.01" value="0.75"/></label><label>Image colour space<select id="zps-anchor-colour">${options(colours.filter(([id])=>id!=='auto'),'srgb_display')}</select></label><label class="zf-check"><input type="checkbox" id="zps-anchor-enabled" checked/>Use this painted frame</label><button type="button" id="zps-replace-anchor">Replace image</button></div></details>
 
@@ -154,7 +155,7 @@ export class WatermarkWorkspace{
     if(this.ripple&&typeof saved.cleanupPrompt!=='string')this.cleanupPrompt='Replace the selected object with the object shown in the reference image';
     if(this.state.mode==='inpaint'&&typeof saved.cleanupPrompt!=='string'&&!this.state.anchors[this.selected]?.editPrompt)this.cleanupPrompt='Add the object shown in the reference image';
 
-    for(const [id,key] of Object.entries({start:'startFrame',count:'frameCount',fps:'sequenceFps',colour:'sourceColour',processing:'processingSpace',width:'width',height:'height',output:'outputMode',seed:'seed'}))this.$(id).value=this.state[key];
+    for(const [id,key] of Object.entries({start:'startFrame',count:'frameCount',fps:'sequenceFps',colour:'sourceColour',processing:'processingSpace',output:'outputMode',seed:'seed'}))this.$(id).value=this.state[key];
 
     this.$('source').onclick=()=>this.state.source?this.preview('source'):this.pickSource('footage');this.$('begin').onclick=()=>this.pickSource('footage');this.$('begin-sequence').onclick=()=>this.pickSource('sequence');this.$('sequence').onclick=()=>this.pickSource('sequence');this.$('mask').onclick=()=>this.state.mask?this.preview('mask'):this.pickMask();this.$('add-anchor').onclick=()=>this.pickAnchors();
 
@@ -165,9 +166,7 @@ export class WatermarkWorkspace{
 
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();this.generate();};
 
-    this.$('size-mode').onchange=()=>{this.state.resolutionMode=this.$('size-mode').value;this.applySize();this.changed();};
 
-    this.$('megapixels').onchange=()=>{this.state.megapixels=Number(this.$('megapixels').value);this.applySize();this.changed();};
 
     for(const button of this.page.querySelectorAll('[data-mode]'))button.onclick=()=>this.setMode(button.dataset.mode);
 
@@ -212,7 +211,6 @@ export class WatermarkWorkspace{
     this.$('remove-reference').onclick=()=>{this.state.referenceImage=null;this.state.referenceEnabled=false;this.changed();};
     this.$('reference-colour').onchange=()=>{if(this.state.referenceImage)this.state.referenceImage.colour_space=this.$('reference-colour').value;this.changed();};
     this.$('hdr-scale').value=String(this.state.processingScale??1);this.$('hdr-scale').onchange=()=>{this.state.processingScale=Number(this.$('hdr-scale').value);this.changed();};
-    this.$('subtitle-scale').onchange=()=>{this.state.processingScale=Number(this.$('subtitle-scale').value);this.$('hdr-scale').value=this.$('subtitle-scale').value;this.changed();};
     for(const [id,key] of Object.entries({fps:'sequenceFps',colour:'sourceColour',processing:'processingSpace',output:'outputMode',seed:'seed'}))this.$(id).onchange=()=>{
 
       const input=this.$(id);if(input.type==='number'&&(!input.value||!input.checkValidity())){this.message('Enter a valid '+input.closest('label').firstChild.textContent.toLowerCase()+'.');return;}
@@ -223,7 +221,6 @@ export class WatermarkWorkspace{
 
     for(const [id,key,min,max] of [['start','startFrame',0,100000],['count','frameCount',1,993]])this.bindNumber(this.$(id),()=>this.state[key],value=>{if(this.editor?.stage!=='trim'){this.$(id).value=this.state[key];return;}this.state[key]=value;this.changed();},{min,max});
 
-    for(const key of ['width','height'])this.bindNumber(this.$(key),()=>this.state[key],value=>{const snapped=Math.max(64,Math.min(4096,Math.round(value/64)*64));this.state[key]=snapped;this.$(key).value=snapped;this.changed();if(snapped!==value)this.message(`${key==='width'?'Width':'Height'} adjusted from ${value} to ${snapped} pixels for LTX.`);},{min:1,max:100000});
 
     this.$('edit-trim').onclick=()=>{this.$('range').open=false;this.editor?.setStage('trim');};
 
@@ -231,9 +228,7 @@ export class WatermarkWorkspace{
 
     this.$('scrub').oninput=()=>this.seek(Number(this.$('scrub').value));this.bindNumber(this.$('frame'),()=>this.playhead,value=>this.seek(value),{min:0,max:()=>Math.max(0,(this.sourceInfo?.frames||1)-1)});
 
-    this.$('video').ontimeupdate=()=>{if(!this.editor?.active&&this.view==='source'&&this.sourceInfo?.kind==='video'){this.playhead=Math.min(this.sourceInfo.frames-1,Math.floor(this.$('video').currentTime*this.fps()));this.updatePlayhead();}};
-
-    this.$('video').onerror=()=>{if(this.view==='source'||this.view==='mask'){this.videoFallback??=new Set();this.videoFallback.add(this.view==='source'?this.state.source:this.state.mask);this.preview(this.view);this.message('This codec cannot play in the browser. Use the frame slider to inspect the footage.');}else this.message('The result video could not load. Download it to play in your video editor.');};
+    this.$('video').ontimeupdate=()=>this.followSourcePlayback();
 
     this.$('export').onclick=()=>this.exportFrame();this.$('expand').onclick=()=>this.page.querySelector('.zf-viewer').requestFullscreen?.();
 
@@ -259,7 +254,7 @@ export class WatermarkWorkspace{
     this.modelDownloads=new PaintoutModels(this);this.$('model-setup').onclick=()=>this.openModelSetup('video');
     this.page.querySelector('[data-project-menu]').append(this.modelDownloads.root);
     const renderPanel=this.$('render-settings').querySelector('.zc-tool-panel');
-    for(const id of ['resolution','range'])renderPanel.append(this.$(id));
+    renderPanel.append(this.$('range'));
     this.$('new').addEventListener('click',()=>{this.$('workspace-menu').open=false;});
     this.$('workspace-menu').addEventListener('toggle',()=>{if(!this.$('workspace-menu').open)this.modelDownloads?.close();});
     this.menuOutside=event=>{for(const id of ['workspace-menu','preview-menu','check-colour']){const menu=this.$(id);if(menu.open&&!menu.contains(event.target))menu.open=false;}};
@@ -322,13 +317,10 @@ export class WatermarkWorkspace{
 
   config(){const c={...this.state,targetedMethod:'automatic',referenceEnabled:this.state.removalMethod!=='subtitles'&&!!this.state.referenceEnabled&&!!this.state.referenceImage?.file,custom_loras:this.loras.value(),resolutionMode:'plate',sourceWidth:this.sourceInfo?.width,sourceHeight:this.sourceInfo?.height,detectedSourceColour:this.sourceInfo?.resolved_colour,colourPipeline:paintoutColourPipeline(this.state),anchors:[],prompt:this.$('prompt').value,keepAudio:true,savePrefix:this.state.removalMethod==='subtitles'?'ZURA STUDIO/subtitle removal':'ZURA STUDIO/watermark removal',exrPrecision:'float32'};if(this.sourceInfo){c.width=Math.ceil(c.sourceWidth/64)*64;c.height=Math.ceil(c.sourceHeight/64)*64;c.sequenceFps=this.fps();}return c;}
 
-  applySize(){const mode=this.state.resolutionMode;if(mode==='default'){this.state.width=1152;this.state.height=640;}else if(PAINTOUT_SIZE_PRESETS.some(p=>p[0]===mode))Object.assign(this.state,paintoutPresetSize(mode,this.state.megapixels));this.$('width').value=this.state.width;this.$('height').value=this.state.height;}
 
   save(){this.editor?.saveSoon();try{this.storage.setItem(this.storageKey,JSON.stringify({draft:this.state,prompts:this.prompts,sourceInfo:this.sourceInfo,maskInfo:this.maskInfo,job:this.job,pendingHDR:this.pendingHDR,cleanupPrompt:this.cleanupPrompt,items:this.items,result:this.result}));}catch{this.message('Browser storage is full. Your output files remain on disk.');}}
 
   changed(){this.message('');this.save();this.render();this.owner.videoComposer?.syncWorkflow();}
-
-  message(text){this.$('message').textContent=text||'';this.$('message').hidden=!text;}
 
   url(path){return this.api.apiURL(path);}
 
@@ -426,7 +418,7 @@ export class WatermarkWorkspace{
     this.prompts={};this.state=paintoutDraft({mode:'targeted',targetedMethod:this.state.targetedMethod,editorStage:'trim',clipTrimConfirmed:false,referenceEnabled:false,referenceImage:null});
     this.cleanupPrompt=DEFAULT_FRAME_EDIT_PROMPT;this.editor.$('instruction').value=this.cleanupPrompt;
     this.$('prompt').value=PAINTOUT_DEFAULT_PROMPTS.targeted;this.loras.setValue([]);
-    for(const [id,key] of Object.entries({colour:'sourceColour',processing:'processingSpace',width:'width',height:'height',output:'outputMode',seed:'seed',fps:'sequenceFps'}))this.$(id).value=this.state[key];
+    for(const [id,key] of Object.entries({colour:'sourceColour',processing:'processingSpace',output:'outputMode',seed:'seed',fps:'sequenceFps'}))this.$(id).value=this.state[key];
     this.save();this.render();this.$('begin').focus({preventScroll:true});return true;
   }
 
@@ -446,60 +438,6 @@ export class WatermarkWorkspace{
 
   selectAnchor(index){if(this.editor){this.editor.selectFrame(index);return;}this.selected=index;const a=this.state.anchors[index];if(!a)return;this.syncAnchorControls(index);this.$('anchors').querySelectorAll('.zps-anchor').forEach((e,i)=>e.classList.toggle('is-selected',i===index));this.preview('anchor');this.render();}
 
-  seek(frame){if(!this.sourceInfo)return;if(this.ripple&&this.editor?.active)frame=this.state.startFrame;this.playhead=Math.max(0,Math.min(this.sourceInfo.frames-1,Math.round(frame)));this.updatePlayhead();if(this.editor?.active){this.editor.frameChanged();return;}if(this.view!=='source')this.preview('source');else if(this.sourceInfo.media_url&&!this.videoFallback?.has(this.state.source))this.$('video').currentTime=this.playhead/this.fps();else this.preview('source');}
-
-  updatePlayhead(){if(document.activeElement!==this.$('frame'))this.$('frame').value=this.playhead;this.$('scrub').value=this.playhead;this.editor?.update();}
-
-  preview(kind=this.view){
-
-    const projectMask=this.state.maskProject&&this.state.maskRevision!=null;
-
-    if(kind==='result'&&!this.result||kind==='anchor'&&!this.state.anchors[this.selected]||kind==='mask'&&!this.state.mask&&!projectMask)kind='source';
-
-    if(kind==='mask'&&this.editor&&this.state.source){
-
-      this.view='mask';this.editor.stage='mask';this.state.editorStage='mask';this.editor.active=true;this.editor.candidate=null;this.comparison?.hide();this.$('comparison').hidden=true;this.$('video').pause();this.$('video').hidden=true;this.$('image-slot').hidden=true;this.$('empty').hidden=true;
-
-      this.editor.frameChanged(true);this.render();return;
-
-    }
-
-    if(kind==='anchor'&&this.editor&&!this.busy()){this.editor.selectFrame(this.selected);this.render();return;}
-
-    if(this.editor){const stage=kind==='source'&&(this.editor.stage==='trim'||this.state.editorStage==='trim')?'trim':'render';this.editor.active=false;this.editor.stage=stage;if(!this.editor.loadingProject)this.state.editorStage=stage;this.editor.sequence++;this.editor.previewSequence++;this.editor.frameLoading=false;}
-
-    this.view=kind;this.comparison?.hide();this.$('comparison').hidden=true;this.$('video').pause();this.$('video').hidden=true;this.$('image-slot').hidden=true;this.$('empty').hidden=!!this.state.source||kind==='result';
-
-    let src='',video=false;
-
-    if(kind==='result'){this.nativeSamplePreview?.clear();const display=playbackFile(this.result.file);src=this.outputURL(display);video=!/\.(png|tiff?|jpe?g|webp)$/i.test(display.filename);this.$('history').open=false;for(const popup of this.page.querySelectorAll('form details[open]'))popup.open=false;}
-
-    else if(kind==='anchor'){const a=this.state.anchors[this.selected];src=a.file?this.thumbnail(a.preview_file||a.file,0,a.preview_file?(a.preview_colour_space||'srgb_display'):a.colour_space,1280):this.thumbnail(this.state.source,a.frame,this.state.sourceColour,1280);}
-
-    else if(kind==='mask'&&this.maskInfo){video=!!this.maskInfo.media_url&&!this.videoFallback?.has(this.state.mask);src=video?this.url(this.maskInfo.media_url):this.thumbnail(this.state.mask,Math.min(this.playhead,this.maskInfo.frames-1),'srgb_display',1280);}
-
-    else if(this.sourceInfo&&this.state.source){video=!!this.sourceInfo.media_url&&!this.videoFallback?.has(this.state.source);src=video?this.url(this.sourceInfo.media_url):this.thumbnail(this.state.source,this.playhead,this.state.sourceColour,1280);}
-
-    if(src&&video){const el=this.$('video');if(el.getAttribute('src')!==src)el.src=src;el.hidden=false;el.currentTime=kind==='result'?0:this.playhead/this.fps();}
-
-    else if(src){let image=this.$('image-slot').querySelector('img');if(!image){image=document.createElement('img');image.alt='Paintout preview';this.$('image-slot').append(image);}image.src=src;image.onerror=()=>this.message('Preview unavailable. Check the file and its colour space.');this.$('image-slot').hidden=false;}
-
-    this.render();
-
-  }
-
-  outputURL(file){return this.url('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:'output'}));}
-
-  async exportFrame(){
-
-    if(this.busy()||!this.state.source)return;this.exporting=true;this.render();this.message('Saving the full-resolution source frame…');
-
-    try{const data=await this.fetch('/zura/paintout/export-frame',{file:this.state.source,frame:this.playhead,colour_space:this.state.sourceColour});const link=this.$('export-link');link.href=this.url(data.url);link.hidden=false;link.textContent=`Download frame ${this.playhead}`;this.message(`Frame ${this.playhead} saved. Paint over the unwanted object, then add the finished image as a painted frame.`);}
-
-    catch(e){this.message(this.requestError(e));}finally{this.exporting=false;this.render();}
-
-  }
-
   openModelSetup(scope){this.$('workspace-menu').open=true;this.modelDownloads?.open(scope);}
   reviewSetup(){
     const missing=this.availability?.missing||[];
@@ -510,8 +448,6 @@ export class WatermarkWorkspace{
   }
 
   async loadModels(){if(this.loading)return;this.loading=true;this.render();try{this.modelInfo=await this.fetch('/object_info');this.modelError='';}catch(e){this.modelError=e.message;}finally{this.loading=false;this.render();}}
-
-  async open(){attachWorkspaceSamplePreview(this);if(!this.modelInfo)this.loadModels();if(this.state.source){try{this.sourceInfo=await this.info(this.state.source);if(this.state.mask)this.maskInfo=await this.info(this.state.mask);}catch(e){this.message(this.requestError(e));}}const stage=this.state.editorStage;this.preview(this.result?'result':'source');if(this.job)this.startPolling();if(this.state.source)await this.editor?.setStage(stage==='trim'?'trim':this.state.mode==='full'||this.result?'render':stage||'mask');if(this.editor?.toolJob)this.editor.startPolling();}
 
   renderColourStatus(config){
     const has=!!this.state.source,info=this.sourceInfo||{};
@@ -528,12 +464,12 @@ export class WatermarkWorkspace{
     this.$('source-colour-confirm').disabled=this.busy();this.$('source-colour-confirm').value=config.sourceColour;
     this.$('colour-status').classList.toggle('is-unconfirmed',unconfirmed);
     const format=config.outputMode||'SDR video',pipeline=paintoutColourPipeline(config);
-    const output=format.includes('HLG')?'HDR':format.includes('SDR')?'SDR':pipeline==='sdr_sdr'?'SDR':'HDR';
+    const output=workingRgbDelivery(format)?'Working RGB':format.includes('SDR')?'SDR':pipeline==='sdr_sdr'?'SDR':'HDR';
     this.$('output-range').textContent=`Output: ${output}`;
     this.$('output-space').textContent=deliveryFormatLabel(format);
     this.$('input-range').title=this.$('input-space').textContent;this.$('output-range').title=deliveryFormatLabel(format);
     this.$('input-range').setAttribute('aria-describedby','zps-input-space');this.$('output-range').setAttribute('aria-describedby','zps-output-space');
-    this.$('output-confirmation').textContent=`Will save ${output} · ${deliveryFormatLabel(format)}`;
+    this.$('output-confirmation').textContent=workingRgbDelivery(format)?workingRgbNote:`Will save ${output} · ${deliveryFormatLabel(format)}`;
   }
 
   render(){
@@ -557,9 +493,6 @@ export class WatermarkWorkspace{
     this.$('removal-method').value=this.state.removalMethod;this.$('removal-method').disabled=busy;
     this.$('subtitle-variant-control').hidden=!subtitles;this.$('subtitle-variant').value=this.state.subtitleVariant;this.$('subtitle-variant').disabled=busy;
     this.$('method-summary').textContent=subtitles?'LTX 2.5 · two-stage subtitle repair · original-resolution delivery':'LTX 2.5 INT8 · 8 steps · original-resolution delivery';this.$('method-control').title=subtitles?'Paint an area to choose a crop. The entire crop is repaired.':'LTX 2.5 watermark removal. Supports SDR and HDR footage.';
-    this.$('hdr-scale-control').hidden=subtitles||!(targeted&&!inpaint&&((c.targetedMethod??'automatic')!=='guided'));this.$('hdr-scale').disabled=busy;
-    this.$('subtitle-scale-control').hidden=!subtitles;this.$('subtitle-scale').value=String(c.processingScale??1);this.$('subtitle-scale').disabled=busy;
-    this.$('hdr-scale-control').querySelector('small').textContent=subtitles?'The selected crop is processed up to 4096 px per side, then returned to the original frame size.':'The crop is capped at 768 pixels, then restored to the original frame size.';
     this.$('export-mask').disabled=busy||!c.maskProject||c.maskRevision==null;
     if(this.$('mask-download').dataset.maskSignature!==JSON.stringify([c.maskProject,c.maskRevision,c.startFrame,c.frameCount,Number(c.maskGrow||0)]))this.$('mask-download').hidden=true;
     this.$('mask-control').hidden=!targeted||!!this.editor;this.$('add-anchor').hidden=!targeted||!!this.editor;this.$('add-anchor').disabled=busy||!this.state.source;this.$('mask').disabled=busy||!this.state.source;this.$('anchors-section').hidden=true;
@@ -578,30 +511,24 @@ export class WatermarkWorkspace{
 
     this.$('range-help').textContent=this.sourceInfo?`Source frames 0–${this.sourceInfo.frames-1}. One continuous shot. ${c.frameCount>81?'Long ranges can exceed VRAM; this workflow samples the whole range at once.':'Longer ranges need more memory.'}`:'Add footage to choose its frame range.';
 
-    const sizeMode=this.state.resolutionMode,preset=PAINTOUT_SIZE_PRESETS.some(p=>p[0]===sizeMode);
+    const scale=c.processingScale??1;
+    this.$('hdr-scale').value=String(scale);
+    this.$('hdr-scale').disabled=busy;
+    this.$('resolution-label').textContent=`Crop · ${Math.round(scale*100)}%`;
+    this.$('framing-help').textContent=subtitles
+      ?'The mask defines the subtitle crop. Choose a scale that fits within 4096 px per side.'
+      :'The mask defines the repair crop. Processing is limited to 768 px on the long side.';
+    this.$('size-help').textContent=this.sourceInfo?`Output · ${this.sourceInfo.width} × ${this.sourceInfo.height} px`:'Output uses the source dimensions';
 
-    this.$('resolution-label').textContent=subtitles?`Crop · ${Math.round((c.processingScale??1)*100)}%`:`Plate · ${c.width} × ${c.height}`;
-
-    this.$('size-mode').value=sizeMode;this.$('megapixels').value=this.state.megapixels;
-
-    this.$('custom-size').hidden=true;this.$('megapixels-control').hidden=true;this.$('size-mode').closest('label').hidden=true;
-
-    const original=this.sourceInfo?`${this.sourceInfo.width} × ${this.sourceInfo.height}`:'the source resolution';
-
-    this.$('size-help').textContent=subtitles?`AI processing: ${Math.round((c.processingScale??1)*100)}% of the selected crop, up to 4096 px per side. Saved output: ${original}.`:`AI processing: ${c.width} × ${c.height} · ${(c.width*c.height/1e6).toFixed(2)} MP. Saved output: ${original}.`;
-
-    this.$('framing-help').textContent=subtitles?'Paint around the subtitles to choose the crop. The entire crop is processed and blended back into your original footage.':(c.colourPipeline==='sdr_hdr'?'First save the SDR repair, then choose Convert repaired clip to HDR. The separate HDR pass can change the whole shot. ':'')+`The plate, masks and clean-frame guides share the same stretch to the nearest larger 64-pixel model grid. The result returns to the exact original dimensions at ${this.fps()} fps. No crop or letterbox.`;
-
-    this.$('scrubber').hidden=!this.sourceInfo||this.view==='result';this.$('scrub').max=this.$('frame').max=Math.max(0,(this.sourceInfo?.frames||1)-1);this.updatePlayhead();
+    this.$('scrubber').hidden=!this.sourceInfo||this.view==='result';this.$('scrub').max=this.$('frame').max=Math.max(0,(this.sourceInfo?.frames||1)-1);this.syncFrameInputs();
 
     this.$('view-label').textContent=({source:'Source',mask:'Mask',anchor:'Painted frame',result:'Result'})[this.view]||'Source';
     for(const b of this.page.querySelectorAll('[data-view]')){b.setAttribute('aria-pressed',String(b.dataset.view===this.view));b.disabled=b.dataset.view==='mask'?(!targeted||!(c.mask||c.maskProject&&c.maskRevision!=null)):b.dataset.view==='anchor'?(!targeted||this.selected<0):b.dataset.view==='result'?!this.result:!c.source;}
 
-    for(const id of ['source','sequence','begin','begin-sequence','new','prompt','start','count','fps','colour','processing','size-mode','megapixels','output','seed','full-range','refresh','anchor-strength','anchor-colour','anchor-enabled','replace-anchor'])this.$(id).disabled=busy;
+    for(const id of ['source','sequence','begin','begin-sequence','new','prompt','start','count','fps','colour','processing','output','seed','full-range','refresh','anchor-strength','anchor-colour','anchor-enabled','replace-anchor'])this.$(id).disabled=busy;
 
-    for(const id of ['width','height'])this.$(id).disabled=busy||sizeMode!=='custom';
 
-    this.$('fps').disabled=busy||this.sourceInfo?.kind==='video';this.$('megapixels').disabled=busy||!preset;
+    this.$('fps').disabled=busy||this.sourceInfo?.kind==='video';
 
     this.$('anchors').querySelectorAll('button,input').forEach(el=>{el.disabled=busy||!targeted||this.ripple;if(el.tagName==='INPUT'){el.min=c.startFrame;el.max=c.startFrame+c.frameCount-1;}});
 
@@ -613,7 +540,6 @@ export class WatermarkWorkspace{
 
     this.$('full-range').disabled=busy||!this.sourceInfo||this.sourceInfo.frames>993;this.$('full-range').title=this.sourceInfo?.frames>993?'This native workflow supports up to 993 frames per shot. Choose a shorter range.':'';
 
-    this.$('result-status').hidden=this.view!=='result'||!this.result||!!this.job||this.submitting;if(this.result)this.$('result-status').textContent=`Ready · ${this.result.config.frameCount} frames · Your finished clean plate is ready to play`;
 
     this.$('export').disabled=busy;this.$('progress').hidden=!this.job&&!this.submitting;this.$('cancel').disabled=!this.job||!!this.job.cancelPending;this.updateGenerationGuide();
 
@@ -634,9 +560,7 @@ export class WatermarkWorkspace{
 
     if(error&&rangeFix){const button=document.createElement('button');button.type='button';button.textContent='Adjust clip trim';button.disabled=busy;button.onclick=()=>this.editor?.setStage('trim');this.$('note').append(' ',button);}
 
-    this.$('compare').hidden=!this.result||this.result.config.source!==c.source||!this.sourceInfo?.media_url||this.view!=='result';
-
-    this.$('download').hidden=!this.result||this.view!=='result';if(this.result){this.$('download').href=this.outputURL(this.result.master||this.result.file);this.$('download').textContent=this.result.config.outputMode==='EXR sequence'?'Download preview':'Download video';}
+    this.renderResultControls();
 
     this.page.querySelector('.zf-heading h2').textContent=subtitles?'Subtitle removal':'Watermark Removal';
     this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${item.config.mode==='full'?'Clean plate':'Targeted repair'} · ${esc(name(item.config.source))}</button>`).join('');
@@ -762,7 +686,7 @@ export class WatermarkWorkspace{
       }else if(file&&succeeded){
         this.result={...roles,file,config:job.config,exports:resultExports,saved:output.text?.join('\n')||''};this.items.unshift(this.result);this.items=this.items.slice(0,12);this.preview('result');
         if(job.phase==='hdr'&&this.pendingHDR?.savedSequence===job.savedSequence)this.pendingHDR=null;
-        this.message(job.config.outputMode.includes('EXR')?this.result.saved:'');
+        this.message(!roles.master?'Preview ready, but the requested master was not returned. Your result is retained.':job.config.outputMode.includes('EXR')?this.result.saved:'');
       }else{
         const failure=entry.status.messages?.find(m=>m[0]==='execution_error')?.[1],interrupted=entry.status.messages?.some(m=>m[0]==='execution_interrupted');
         if(job.phase==='hdr'&&this.pendingHDR)this.pendingHDR.failed=true;
@@ -786,10 +710,6 @@ export class WatermarkWorkspace{
 
   async cancel(){if(!this.job||this.job.cancelPending)return;const job=this.job;job.cancelPending=true;this.progressSnapshot=null;this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Cancelling paintout…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';this.save();this.render();try{await this.fetch('/queue',{delete:[job.id]});await this.fetch('/interrupt',{prompt_id:job.id});await this.poll();}catch(e){if(this.job===job){job.cancelPending=false;this.save();this.render();this.message('Could not confirm cancellation. Try again.');}}}
 
-  compare(){if(!this.result||this.result.config.source!==this.state.source||!this.sourceInfo?.media_url)return;this.$('video').pause();this.comparison??=new ShotComparison(this.$('comparison'));this.$('comparison').hidden=false;this.comparison.onClose=()=>{this.$('comparison').hidden=true;};const c=this.result.config;this.comparison.show(this.url(this.sourceInfo.media_url),this.outputURL(playbackFile(this.result.file)),c.startFrame/(this.sourceInfo.kind==='video'?this.sourceInfo.fps:c.sequenceFps),{resultLabel:'Clean plate'});}
-
   async graph(){const config=this.config(),base=buildWatermarkWorkspaceGraph(config,this.modelInfo),graph=this.loras?.patch?await this.loras.patch(base,config.custom_loras||[]):base;await openStudioGraph(this.studio,graph,'Remove watermark · Current settings','paintout');}
-
-  close(){this.modelDownloads?.close();this.editor?.close();this.save();this.stopPolling();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.comparison?.hide();this.$('video').pause();}
 
 }

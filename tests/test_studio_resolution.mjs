@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
-import {editableDimension,VideoResolutionControl,megapixelSlider} from '../web/studio_resolution.js';
+import {editableDimension,VideoResolutionControl,megapixelSlider,ResolutionPicker} from '../web/studio_resolution.js';
 import {ENDPOINT_RECIPES,endpointPresetSize} from '../web/video_recipe_catalog.js';
 const {document,window}=parseHTML('<html><body><section id="panel"></section><select id="native"><option value="1280">720p</option><option value="1920">1080p</option></select><input id="number" value="640"/></body></html>');
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this.querySelector('option[selected]')?.value||this.querySelector('option')?.value||'';},set(v){for(const o of this.querySelectorAll('option'))o.toggleAttribute('selected',o.value===String(v));}});
@@ -52,7 +52,53 @@ console.log('Resolution: live MP sizing, model grids and budgets, independent re
 
 const sliderSource=document.createElement('select');document.body.append(sliderSource);
 assert.ok(Number(megapixelSlider(sliderSource).max)>=4,'The shared megapixel slider must not silently fall back to a 1 MP maximum');
+{
+  const details=document.createElement('details');
+  details.innerHTML='<summary>Resolution</summary><div class="zc-tool-panel"></div>';document.body.append(details);
+  const picker=new ResolutionPicker(details,{prefix:'test-raster',cap:{step:32,min:256,max:4096,maxPixels:8_388_608},change(){}});
+  const choice={shape:'source',width:1920,height:1080,megapixels:8};
+  picker.sync(choice,{width:4096,height:1024});
+  assert.equal(picker.$('dimensions').textContent,'4096 × 1024 px');
+  assert.equal(picker.$('mp-label').textContent,'8.00 MP','The requested target matches the slider');
+  picker.sync(choice,{width:1024,height:576},{sourceAvailable:false});
+  assert.equal(picker.$('dimensions').textContent,'');assert.equal(picker.$('mp').disabled,true);
+  picker.sync({...choice,shape:'custom'},{width:1920,height:1080});
+  const width=picker.$('width');Object.defineProperty(document,'activeElement',{configurable:true,value:width});
+  width.value='12';picker.sync({...choice,shape:'custom'},{width:1920,height:1080});
+  assert.equal(width.value,'12','A render cannot replace a partially typed custom width');
+  delete document.activeElement;
+}
 for(const recipe of ENDPOINT_RECIPES){
   const size=endpointPresetSize(recipe.id,'landscape',4);
   assert.ok(size.width>=2560&&size.height>=1408,recipe.id+' exposes at least a 2K landscape processing size');
 }
+
+stage='video';
+studio.source={width:1920,height:1080,asset_kind:'video'};
+studio.config={workflow_mode:'viewport',engine:'h3',resolution:1280};
+control.sync();
+field('mp').value='0.60';
+field('mp').oninput();
+assert.equal(studio.config.resolution,1024);
+assert.equal(studio.$('resolution').value,'1024');
+assert.equal(field('dimensions').textContent,'1024 × 576 px');
+assert.equal(field('mp-setting').hidden,false);
+studio.config.workflow_mode='swap';
+control.sync();
+assert.equal(field('mp-setting').hidden,true);
+
+stage='video';studio.config={workflow_mode:'relight',engine:'h3',relight_engine:'wan21',relight_shape:'source',relight_megapixels:.60};
+studio.source={width:1920,height:1080};control.sync();
+assert.deepEqual([studio.config.relight_width,studio.config.relight_height],[1024,576]);
+studio.source={width:1080,height:1920};control.sync();
+assert.deepEqual([studio.config.relight_width,studio.config.relight_height],[576,1024],'Source ratio follows replaced footage before graph submission');
+field('shape').value='custom';field('shape').onchange();
+studio.source={width:1920,height:1080};control.sync();
+assert.deepEqual([studio.config.relight_width,studio.config.relight_height],[576,1024],'Custom dimensions survive a different source');
+studio.source=null;studio.config.relight_shape='source_size';assert.equal(control.sync(),null);
+assert.equal(field('dimensions').textContent,'');assert.match(field('hint').textContent,/Add a source/);
+
+studio.config={workflow_mode:'viewport',engine:'h3',resolution:256};
+studio.source={width:1920,height:1080,asset_kind:'image'};
+assert.deepEqual(control.sync(),{width:256,height:144},'A still viewport delivers the unrounded source ratio');
+assert.match(field('hint').textContent,/Processing 256 × 160/);

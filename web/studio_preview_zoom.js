@@ -1,8 +1,8 @@
 // Zoom the image surface while keeping video transport controls stationary.
 export class PreviewZoom {
-  constructor(canvas, getMedia) {
+  constructor(canvas, getMedia, view={}) {
     this.canvas=canvas; this.getMedia=getMedia;
-    this.scale=1; this.x=0; this.y=0; this.drag=null; this.key=''; this.raf=0;this.observedMedia=null;
+    this.scale=view.scale??1; this.x=view.x??0; this.y=view.y??0; this.drag=null; this.raf=0;this.observedMedia=null;
     this.toolbar=document.createElement('div');this.toolbar.className='gs-zoom-tools';
     this.toolbar.setAttribute('role','group');this.toolbar.setAttribute('aria-label','Preview zoom');
     this.toolbar.innerHTML='<button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="reset" aria-label="Reset preview position and zoom">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button>';
@@ -17,7 +17,7 @@ export class PreviewZoom {
       e.preventDefault();e.stopPropagation?.();this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
       this.canvas.setPointerCapture?.(e.pointerId);this.canvas.classList.add('is-panning');
     };
-    this.move=e=>{if(!this.drag || e.pointerId!==this.drag.id)return;const dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;this.x+=dx;this.y+=dy;this.drag.x=e.clientX;this.drag.y=e.clientY;this.drag.moved ||= Math.abs(dx)+Math.abs(dy)>1;this.paint();};
+    this.move=e=>{if(!this.drag || e.pointerId!==this.drag.id)return;const dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;this.x+=dx;this.y+=dy;this.drag.x=e.clientX;this.drag.y=e.clientY;this.drag.moved ||= Math.abs(dx)+Math.abs(dy)>1;this.clampPan();this.paint();};
     this.up=e=>{if(this.drag?.id!==e.pointerId)return;this.suppressClick=this.drag.moved;this.drag=null;this.canvas.classList.remove('is-panning');};
     this.cancelClick=e=>{if(this.suppressClick){e.preventDefault();e.stopPropagation();this.suppressClick=false;}};
     this.reset=()=>{this.scale=1;this.x=0;this.y=0;this.paint();};
@@ -35,14 +35,23 @@ export class PreviewZoom {
     this.observedMedia=node?.tagName==='VIDEO'?node:null;
     for(const event of ['emptied','loadstart','loadeddata','play','pause','seeked','timeupdate'])this.observedMedia?.addEventListener(event,this.refresh);
   }
-  update(key){if(this.key!==key){this.key=key;this.reset();}else this.paint();}
-  setScale(value){this.scale=Math.max(1,Math.min(5,value));if(this.scale===1){this.x=0;this.y=0;}this.paint();}
-  paint(){
-    const node=this.active(),rect=this.canvas.getBoundingClientRect();this.observe(node);
-    if(this.transformedMedia&&this.transformedMedia!==node)this.transformedMedia.style.transform='';
-    this.transformedMedia=node?.tagName!=='VIDEO'?node:null;
+  comparisonView(){
+    const media=this.active();
+    return {...this.view(),width:media?.clientWidth,height:media?.clientHeight};
+  }
+  view(){return {scale:this.scale,x:this.x,y:this.y};}
+  update(){this.paint();}
+  setScale(value){this.scale=Math.max(1,Math.min(5,value));if(this.scale===1){this.x=0;this.y=0;}this.clampPan();this.paint();}
+  clampPan(){
+    const rect=this.canvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
     const limitX=rect.width*(this.scale-1)/2,limitY=rect.height*(this.scale-1)/2;
     this.x=Math.max(-limitX,Math.min(limitX,this.x));this.y=Math.max(-limitY,Math.min(limitY,this.y));
+  }
+  paint(){
+    const node=this.active();this.observe(node);
+    if(this.transformedMedia&&this.transformedMedia!==node)this.transformedMedia.style.transform='';
+    this.transformedMedia=node?.tagName!=='VIDEO'?node:null;
     this.toolbar.hidden=!node;this.toolbar.querySelector('[data-zoom="reset"]').textContent=`${Math.round(this.scale*100)}%`;
     this.canvas.classList.toggle('is-zoomed',this.scale>1);
     if(node && node.tagName!=='VIDEO')node.style.transform=this.scale===1?'':`translate(${this.x}px, ${this.y}px) scale(${this.scale})`;

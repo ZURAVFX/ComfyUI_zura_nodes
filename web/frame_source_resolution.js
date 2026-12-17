@@ -5,13 +5,21 @@ export function frameSourceResolution(source,cap,megapixels=null){
   if(![sw,sh].every(n=>Number.isSafeInteger(n)&&n>0))return null;
   if(megapixels!==null&&!(Number.isFinite(Number(megapixels))&&Number(megapixels)>0))throw new Error('Choose a valid megapixel size.');
   const step=cap.dimensionStep,min=cap.minDimension||256,max=cap.maxDimension||4096;
+  const outputStep=cap.outputStep??2,outputMin=cap.minOutputDimension??outputStep;
+  if(!Number.isInteger(outputStep)||outputStep<2||outputStep%2||!Number.isInteger(outputMin)||outputMin<outputStep||outputMin%outputStep){
+    throw new Error('Video output dimensions must use a valid even grid.');
+  }
   const at=scale=>{
-    // MP4 delivery requires even dimensions; odd source sizes round up by 1 px.
-    const outputWidth=Math.max(2,Math.ceil(sw*scale/2)*2),outputHeight=Math.max(2,Math.ceil(sh*scale/2)*2);
+    // Most video outputs need even dimensions. Camera delivery has its own
+    // 8-pixel grid, separate from the larger model padding.
+    const outputWidth=Math.max(outputMin,Math.ceil(sw*scale/outputStep)*outputStep);
+    const outputHeight=Math.max(outputMin,Math.ceil(sh*scale/outputStep)*outputStep);
     return {width:Math.max(min,Math.ceil(outputWidth/step)*step),height:Math.max(min,Math.ceil(outputHeight/step)*step),outputWidth,outputHeight};
   };
   const fits=s=>s.width<=max&&s.height<=max&&s.width*s.height<=cap.maxPixels;
-  const requested=megapixels===null?1:Math.sqrt(Number(megapixels)*1e6/(sw*sh));
+  const preferred=megapixels===null?1:Math.sqrt(Number(megapixels)*1e6/(sw*sh));
+  const requested=outputMin>outputStep?Math.max(preferred,outputMin/Math.min(sw,sh)):preferred;
+  if(!fits(at(0)))throw new Error('The model limit is smaller than its minimum resolution.');
   let size=at(requested);
   if(!fits(size)){
     let lo=0,hi=requested;

@@ -77,7 +77,7 @@ PROPORTIONS = ("Do not change the proportions of Image 1 at all. Preserve its as
                "changes the camera view. Make only the requested edit.")
 
 
-def browser_node(model, prompt, source, references, width, height, *, identity="92:105", quality="auto"):
+def browser_node(model, prompt, source, references, width, height, *, identity="92:105", quality="auto", background="opaque"):
     recipe = MODELS[model]
     if len(references) > recipe['max_references']:
         if not recipe.get('api_model'):
@@ -86,7 +86,7 @@ def browser_node(model, prompt, source, references, width, height, *, identity="
     prompt = prompt.strip() + '\n\n' + PROPORTIONS
     if recipe.get('api_model'):
         inputs = dict(prompt=prompt, model=recipe['api_model'], task='Edit', size='Custom',
-                      output_width=width, output_height=height, quality=quality, background='opaque',
+                      output_width=width, output_height=height, quality=quality, background=background,
                       save_original=False, studio_api=True, reference=source)
     else:
         inputs = dict(prompt=prompt, size='Custom', custom_width=width, custom_height=height,
@@ -161,7 +161,7 @@ def fit_source_raster(graph, dimensions=None):
         }
 
 
-def apply_model(graph, model="klein9b", references=None, *, dimensions=None, quality="auto"):
+def apply_model(graph, model="klein9b", references=None, *, dimensions=None, quality="auto", background="opaque"):
     """Apply a native recipe, keeping existing source and mask connections.
 
     references contains appearance images only. Qwen's first image is always
@@ -197,7 +197,7 @@ def apply_model(graph, model="klein9b", references=None, *, dimensions=None, qua
         width, height = dimensions or (['zura_original_size', 0], ['zura_original_size', 1])
         if MODELS[model].get('api_model'):
             graph.update(browser_node(model, graph['127']['inputs']['value'], ['125', 0], references,
-                                      width, height, identity='zura_openai_image', quality=quality))
+                                      width, height, identity='zura_openai_image', quality=quality, background=background))
             graph['92:105'] = {'class_type': 'ImageScale', 'inputs': {
                 'image': ['zura_openai_image', 0], 'width': width, 'height': height,
                 'upscale_method': 'lanczos', 'crop': 'disabled'}}

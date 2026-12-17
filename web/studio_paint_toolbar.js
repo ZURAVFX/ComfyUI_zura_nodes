@@ -23,17 +23,27 @@ export function paintToolIcon(name){
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]||paths.draw}</svg>`;
 }
 
+export function labelAreaTools(brush, erase, pan){
+  for(const [button,key,label] of [[brush,'brush','Select area'],[erase,'protect','Erase'],[pan,'pan','Pan']]){
+    button.innerHTML=paintToolIcon(key)+'<span>'+label+'</span>';
+    button.setAttribute('aria-label',label);
+    button.title=label;
+    button.dataset.plateAreaTool=key;
+  }
+}
+
 /** Upgrade the existing image controls; the same nodes move into video edits. */
 export function installImagePaintControls(area,rail=null){
   const tools=area.tools,doc=tools.ownerDocument;
   tools.classList.add('zia-shared-paint');
   area.brush.max='1000';area.brush.step='1';
-  for(const [key,label]of [['draw','Paint'],['brush','Select area'],['protect','Eraser'],['pan','Pan']]){
-    const button=tools.querySelector('[data-area-tool='+key+']');
-    button.innerHTML=paintToolIcon(key)+'<span>'+label+'</span>';button.setAttribute('aria-label',label);button.title=label;
-  }
+  const tool=key=>tools.querySelector('[data-area-tool='+key+']');
+  labelAreaTools(tool('brush'),tool('protect'),tool('pan'));
+  tool('draw').innerHTML=paintToolIcon('draw')+'<span>Paint</span>';
+  tool('draw').setAttribute('aria-label','Paint');
+  tool('draw').title='Paint';
   for(const [key,label]of [['undo','Undo'],['clear','Clear'],['fit','Fit']]){
-    const button=tools.querySelector('[data-area-action='+key+']');button.innerHTML=paintToolIcon(key)+'<span>'+label+'</span>';button.setAttribute('aria-label',label);
+    const button=tools.querySelector('[data-area-action='+key+']');button.innerHTML=paintToolIcon(key)+'<span>'+label+'</span>';button.setAttribute('aria-label',label);button.title=label;
   }
   area.brushControl=new BrushSizeControl(area.brush);
   const palette=doc.createElement('div');palette.className='pap-swatches';palette.setAttribute('role','group');palette.setAttribute('aria-label','Paint colour');

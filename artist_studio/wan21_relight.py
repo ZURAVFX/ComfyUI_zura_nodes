@@ -47,7 +47,7 @@ REQUIRED_NODES = {
     "ImageResizeKJv2", "KSamplerSelect", "LoadImage", "LoraLoaderModelOnly",
     "ModelSamplingSD3", "PathchSageAttentionKJ", "SamplerCustom",
     "SimpleMath+", "UNETLoader", "VAEDecode", "VAELoader",
-    "VAEDecodeTiled", "WanImageToVideo", "WanVaceToVideo", "easy int",
+    "VAEDecodeTiled", "WanImageToVideo", "WanVaceToVideo", "PrimitiveInt",
 }
 
 

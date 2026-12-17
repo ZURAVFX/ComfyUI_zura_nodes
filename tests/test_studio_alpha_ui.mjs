@@ -35,7 +35,7 @@ ui.setProgress({title:'Generating alpha',value:30});assert.equal(ui.$('progress'
 ui.job={id:'owned',started:Date.now(),config:ui.config(),stages:{sample:'Generating the alpha matte'}};
 const progressEvent=(id,value)=>{const event=new Event('progress');event.detail={prompt_id:id,node:'sample',value,max:8};api.dispatchEvent(event);};
 progressEvent('foreign',7);assert.equal(ui.$('bar').value,30);progressEvent('owned',2);assert.equal(ui.$('bar').value,25);
-assert.equal(ui.reset(),false);assert.throws(()=>ui.setSource(source),/current alpha run/);
+assert.equal(ui.reset(),false);assert.throws(()=>ui.setSource(source),/current run before replacing the source/);
 const files=['matte','preview','alpha'].map(role=>({role,filename:role+(role==='preview'?'.mp4':'.mov'),type:'output',...(role==='matte'?{preview:{filename:'matte_preview.mp4',subfolder:'',type:'output'}}:{})}));
 history={owned:{status:{completed:true,status_str:'success'},outputs:{save:{images:files}}}};
 await ui.poll();assert.equal(ui.job,null);assert.equal(ui.state.view,'preview');assert.match(ui.video.src,/preview.mp4/);

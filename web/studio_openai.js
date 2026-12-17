@@ -33,6 +33,26 @@ export function studioOpenAIInputs({prompt, apiModel, size='Custom', width=1024,
     quality,background,output_format:'png',save_original:false,studio_api:true};
 }
 
+// Only non-secret display preferences are shared with new AE sessions.
+export function studioAPIChoice(key,value){
+  const choices=key==='quality'?OPENAI_QUALITIES:['opaque','transparent','auto'];
+  const name='zura-openai-image-'+key;
+  try{
+    if(choices.includes(value))globalThis.localStorage?.setItem(name,value);
+    const saved=globalThis.localStorage?.getItem(name);
+    if(choices.includes(saved))return saved;
+  }catch{}
+  return key==='quality'?'auto':'opaque';
+}
+
+export function studioOpenAIBackgroundField(doc){
+  const field=doc.createElement('label');
+  field.hidden=true;
+  field.innerHTML='<span>Output background</span><select aria-label="GPT image output background"><option value="opaque">Opaque</option><option value="transparent">Transparent</option><option value="auto">Auto</option></select>';
+  field.title='With an edit area, the background choice applies inside your selection.';
+  return field;
+}
+
 export class StudioOpenAISettings {
   constructor(panel, api, onChange) {
     this.api=api;this.onChange=onChange;this.state={source:'none',studio_enabled:false};

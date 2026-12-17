@@ -843,7 +843,8 @@ export class PaintoutEditor{
       const brightness=el('label'),light=el('input'),level=el('output',brightnessLabel(layer.brightness_ev||0));brightness.className='zp-editor-layer-brightness';light.type='range';light.min=-2;light.max=2;light.step=.05;light.value=layer.brightness_ev||0;light.disabled=busy||!!this.candidate;light.setAttribute('aria-label',`Brightness of paint layer ${index+1}`);light.title='Fine-tune this layer in stops. 0 keeps the saved layer brightness. Release to update without generating again.';light.oninput=()=>{level.textContent=brightnessLabel(light.value);};light.onchange=()=>this.brightnessPaintLayer(layer.id,Number(light.value));brightness.append(el('span','Brightness'),light,level);adjustments.append(blend,brightness);label.append(adjustments);
       const remove=el('button');iconLabel(remove,'trash','Delete layer');remove.type='button';remove.disabled=busy||!!this.candidate;remove.setAttribute('aria-label',`Delete paint layer ${index+1}`);remove.querySelector('span').hidden=true;remove.title=`Delete paint layer ${index+1}`;remove.onclick=()=>this.removePaintLayer(layer.id);
       row.append(image,label,remove);list.append(row);
-    });this.layersPanel.append(list);
+    });for(const thumb of list.querySelectorAll('li>img')){thumb.tabIndex=0;thumb.setAttribute('role','button');thumb.setAttribute('aria-label','Preview '+(thumb.closest('li').querySelector('strong')?.textContent||'layer'));}
+    this.layersPanel.append(list);
   }
   blendPaintLayer(id,width){return this.adjustPaintLayer(id,{blend_pixels:width});}
   brightnessPaintLayer(id,value){return this.adjustPaintLayer(id,{brightness_ev:value});}

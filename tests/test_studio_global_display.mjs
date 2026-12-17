@@ -57,10 +57,12 @@ assert.equal(central.image.src,beforeMenu.url);assert.equal(central.slider.value
 assert.equal(settings.menu.presets.length,80,'Both controls use the same full catalogue');
 assert.equal(root.querySelectorAll('.zc-colour-inline').length,0);
 const preset=presets.find(p=>p.view==='Fixture view 5'),beforeChange=aeCalls.length;
-await central.chooseTransform(displayPresetKey(preset));await flush(130);
-assert.equal(aeCalls.length-beforeChange,2,'Each owned AE viewer renders once, with no legacy overlay pass');
+await central.chooseTransform(displayPresetKey(preset));
+assert.equal(store.get().selection,null,'The retired AE transform choice is inert');
+store.choose(preset);await flush(130);
+assert.equal(aeCalls.length,beforeChange,'Legacy display choices do not rerender the raw AE source');
 assert.deepEqual(aeCalls.slice(-2).map(query=>Number(query.get('index'))).sort((a,b)=>a-b),[4,9]);
-assert.equal(central.selectView.value,preset.view);assert.equal(modal.selectView.value,preset.view);
+assert.equal(central.selectView.value,'Raw');assert.equal(modal.selectView.value,'Raw');
 assert.equal(settings.menu.presetSelect.value,displayPresetKey(preset),'Dropdown changes synchronise the right-click menu');
 assert.equal(settings.select.value,displayPresetKey(preset),'The normal toolbar uses the shared selection');
 assert.equal(videoSettings.select.value,displayPresetKey(preset),'The normal toolbar is global across workspaces');
@@ -84,7 +86,7 @@ assert.equal(settings.select.value,displayPresetKey(fromMenu),'Right-click choic
 settings.select.value='none';settings.select.onchange();await flush();
 assert.equal(settings.menu.presetSelect.value,displayPresetKey(settings.menu.defaultPreset),'Toolbar None updates the right-click menu');
 settings.select.value=displayPresetKey(fromMenu);settings.select.onchange();await flush(130);
-assert.equal(central.selectConfig.value,fromMenu.config);assert.equal(modal.selectView.value,fromMenu.view);assert.equal(central.slider.value,'9');
+assert.equal(central.selectConfig.value,configs[0].name);assert.equal(modal.selectView.value,'Raw');assert.equal(central.slider.value,'9');
 assert.equal(JSON.stringify({generation:owner.state,video:videoOwner.state,source,result,returnDescriptor:result,inputOverrides:delivery.inputOverrides}),payloadBefore,'Display selection must not enter source/model/export/return payloads');
 assert.ok(calls.every(call=>!/(?:\/prompt|\/queue|\/prepare-graph|\/result|\/save-output|\/model-view)/.test(call.path)));
 const video=document.getElementById('video');video.paused=true;video.currentTime=.16;video.duration=1;video.volume=.35;video.muted=true;video.playbackRate=1.25;video.loop=true;videoSettings.refreshBindings();await flush(130);
@@ -114,7 +116,7 @@ const restored=createDisplayTransformStore(storage);restored.registerCatalogue(p
 const invalid=createDisplayTransformStore({getItem:()=>JSON.stringify({schemaVersion:2,explicit:true,selection:{config:'adobe-ae://missing',display:'Missing',view:'Old'}}),setItem(){throw Error('Validation must not auto-save a new transform');}});invalid.registerCatalogue(presets);assert.equal(invalid.get().selection,null);
 let resolveConfig;const gate=new Promise(resolve=>resolveConfig=resolve),lateCalls=[];
 const late=new AEFloatDisplay(bridge,{store,configRequest:async name=>{if(!name)await gate;return {ok:true,json:async()=>catalogue(name)};},frameRequest:async query=>{lateCalls.push(new URLSearchParams(query));return {ok:true,blob:async()=>new Blob(['late'],{type:'image/png'})};}});
-const opening=late.openInline(document.getElementById('late'));store.choose(preset);resolveConfig();await opening;assert.equal(store.get().selection.view,preset.view);assert.equal(lateCalls.length,1);assert.equal(lateCalls[0].get('view'),preset.view,'A late configuration response cannot reset the global choice');
+const opening=late.openInline(document.getElementById('late'));store.choose(preset);resolveConfig();await opening;assert.equal(store.get().selection.view,preset.view);assert.equal(lateCalls.length,1);assert.equal(lateCalls[0].get('view'),'Raw','A late configuration response still displays the original AE frame');
 const moved=document.createElement('section');root.append(moved);const retainedURL=central.image.src,retainedCount=aeCalls.length;await central.openInline(moved);assert.equal(central.slider.value,'9');assert.equal(central.image.src,retainedURL);assert.equal(aeCalls.length,retainedCount,'Moving a preview host neither resets the frame nor reapplies CM');
 const newer=()=>{},oldRelease=registerDisplayPreview(chip,central);registerDisplayPreview(chip,newer);oldRelease();assert.equal(displayPreviewOwner(thumb),newer,'Late cleanup cannot delete a newer preview owner');releaseChip();
 central.close();modal.close();late.close();settings.close();videoSettings.close();await flush();assert.equal(store.subscriberCount,0,'Every renderer subscription is scoped and disposed');

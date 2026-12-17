@@ -3,7 +3,7 @@ export class ShotComparison {
   constructor(host) {
     this.host=host;
     host.innerHTML=`<div class="gs-compare-toolbar"><strong>Before / after</strong><button type="button" data-close>Back to render</button></div>
-      <div class="gs-compare-stage"><video data-result playsinline preload="metadata"></video><span data-result-image-slot hidden></span><video data-source playsinline muted preload="metadata"></video><span data-source-image-slot hidden></span><span data-result-label class="gs-compare-label is-result">Final render</span><span data-source-label class="gs-compare-label is-source">Original</span><div class="gs-compare-divider" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M3 12h18"/></svg></span></div><input class="gs-compare-wipe" data-wipe type="range" min="0" max="100" value="50" aria-label="Before and after divider"/></div>
+      <div class="gs-compare-stage"><div class="gs-compare-plane"><video data-result playsinline preload="metadata"></video><span data-result-image-slot hidden></span></div><div class="gs-compare-mask"><div class="gs-compare-plane"><video data-source playsinline muted preload="metadata"></video><span data-source-image-slot hidden></span></div></div><span data-result-label class="gs-compare-label is-result">Final render</span><span data-source-label class="gs-compare-label is-source">Original</span><div class="gs-compare-divider" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M3 12h18"/></svg></span></div><input class="gs-compare-wipe" data-wipe type="range" min="0" max="100" value="50" aria-label="Before and after divider"/></div>
       <div class="gs-compare-controls"><button type="button" data-play aria-label="Play comparison">Play</button><input data-seek type="range" min="0" max="1" step="0.001" value="0" aria-label="Seek both videos"/><output data-time>0:00</output><button type="button" data-mute>Mute</button><button type="button" data-fullscreen aria-label="Fullscreen comparison">Expand</button></div><p class="gs-compare-message" role="status" hidden></p>`;
     const find=s=>host.querySelector(s);
     this.result=find('[data-result]');this.source=find('[data-source]');this.source.muted=true;
@@ -30,6 +30,15 @@ export class ShotComparison {
     this.result.ontimeupdate=()=>this.sync();
     this.result.onended=()=>this.source.pause();
     this.source.onerror=this.result.onerror=()=>this.fail('A comparison video could not load. Use Back to render.');
+  }
+  setView(view) {
+    const zoomed=view && (view.scale!==1 || view.x || view.y);
+    const css=this.host.style;
+    css.setProperty('--compare-scale',zoomed?String(view.scale):'1');
+    css.setProperty('--compare-x',zoomed?view.x+'px':'0px');
+    css.setProperty('--compare-y',zoomed?view.y+'px':'0px');
+    css.setProperty('--compare-width',zoomed&&view.width>0?view.width+'px':'100%');
+    css.setProperty('--compare-height',zoomed&&view.height>0?view.height+'px':'100%');
   }
   sync(force=false) {
     const time=this.imageMode?0:Number(this.result.currentTime)||0, target=time+this.offset;

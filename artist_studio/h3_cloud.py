@@ -1,6 +1,7 @@
 """Paid H3 requests are opt-in. Only a confirmed, short-lived quote can be queued."""
 import asyncio
-import os
+import hmac
+import re
 import tempfile
 import time
 import subprocess
@@ -14,15 +15,29 @@ from . import h3_cloud_media as media
 from .h3_router import Router
 
 
+def readiness(request):
+    if getattr(request, "remote", None) not in ("127.0.0.1", "::1") or request.url.host not in ("localhost", "127.0.0.1", "::1"):
+        return {"available": False, "reason": "Open Studio on localhost in ComfyUI to use Comfy Credits."}
+    try:
+        from comfy.cli_args import args
+    except ImportError:
+        return {"available": False, "reason": "Open Studio inside a running ComfyUI session."}
+    if any(getattr(args, name, False) for name in ("offline", "disable_partner_nodes", "disable_api_nodes")):
+        return {"available": False, "reason": "This ComfyUI session has partner nodes disabled. Use Local or reopen with partner nodes enabled."}
+    if not media.find_ffmpeg():
+        return {"available": False, "reason": "Install FFmpeg and restart ComfyUI to prepare and save H3 shots."}
+    return {"available": True, "reason": ""}
+
+
 def credentials(request, body):
-    if body.get("api_key_comfy_org"):
-        return {"X-API-Key": body["api_key_comfy_org"]}
-    if body.get("auth_token_comfy_org"):
-        return {"Authorization": "Bearer " + body["auth_token_comfy_org"]}
-    key = os.environ.get("COMFY_API_KEY", "").strip()
-    if key and request.remote in ("127.0.0.1", "::1") and request.url.host in ("localhost", "127.0.0.1", "::1"):
-        return {"X-API-Key": key}
-    raise ValueError("Sign in to ComfyUI with a funded Comfy account or set COMFY_API_KEY before starting ComfyUI.")
+    capability = readiness(request)
+    if not capability["available"]:
+        raise ValueError(capability["reason"])
+    token = body.get("auth_token_comfy_org") if isinstance(body, dict) else None
+    if (not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_~.+/-]{1,32768}={0,2}", token)
+            or token.startswith("comfyui-") or body.get("api_key_comfy_org")):
+        raise ValueError("Sign in to ComfyUI and check the price again to use Comfy Credits.")
+    return {"Authorization": "Bearer " + token}
 
 
 class CloudJobs:
@@ -41,12 +56,16 @@ class CloudJobs:
                 project = self.studio.store.load(body["project"])
                 if project.get("kind") != "project" or project["phase"] == "working":
                     raise ValueError("Finish the current shot first.")
+                if "updated" in body and body["updated"] != project["updated"]:
+                    raise ValueError("This shot changed in another window. Reopen it before sending references.")
                 plan = await asyncio.to_thread(media.viewport_plan, project)
             elif body["mode"] == "director":
                 plan = await asyncio.to_thread(media.director_plan, body["config"], self.studio.store)
             else:
                 raise ValueError("Cloud is available for H3 Director and Viewport only.")
             payload, summary = await asyncio.to_thread(media.prepare, plan)
+            if project and self.studio.store.load(project["id"]) != project:
+                raise ValueError("This shot changed while preparing references. Check it again before sending.")
             price = await router.quote(payload)
         identity = uuid.uuid4().hex
         if len(self.quotes) >= 3:
@@ -56,12 +75,16 @@ class CloudJobs:
         return {"id": identity, **summary, **price, "seconds": plan["frames"] / plan["fps"],
                 "size": f'{plan["width"]} × {plan["height"]}', "references": len(plan["refs"])}
 
-    def confirm(self, identity):
+    def confirm(self, identity, auth):
         from .studio import public_project
-        quote = self.quotes.pop(identity, None)
+        quote = self.quotes.get(identity)
         if not quote:
             raise ValueError("This quote expired or was already used. Check your runs before quoting again.")
         router, payload, price, plan, project = quote
+        if not hmac.compare_digest(router.auth["Authorization"], auth["Authorization"]):
+            raise ValueError("Your Comfy session changed. Check the price again before rendering.")
+        # Consume once inside the Studio lock, before scheduling any paid request.
+        del self.quotes[identity]
         if project:
             current = self.studio.store.load(project["id"])
             if current != project:
@@ -69,10 +92,12 @@ class CloudJobs:
             project["actions"].append({"id": identity, "stage": "h3", "cloud": True, "paid": True,
                                        "state": "queued", "created": time.time(), **price})
             project.update(phase="working", error=None)
-            self.studio.store.save(project)
         job = {"id": identity, "kind": "h3_cloud", "state": "sending", **price,
                "duration": plan["frames"] / plan["fps"], "width": plan["width"], "height": plan["height"]}
         self.studio.store.save(job)
+        # A failed receipt write must never strand a project in "working".
+        if project:
+            self.studio.store.save(project)
         task = asyncio.create_task(self.execute(router, job, payload, plan))
         self.running[identity] = (task, router)
         task.add_done_callback(lambda _: self.running.pop(identity, None))
@@ -169,8 +194,9 @@ def register(studio, routes, response):
     @routes.post("/zura/studio/h3-cloud/{identity}/submit")
     @response
     async def submit(request):
+        auth = credentials(request, await request.json())
         async with studio.lock:
-            return web.json_response(jobs.confirm(request.match_info["identity"]))
+            return web.json_response(jobs.confirm(request.match_info["identity"], auth))
 
     @routes.get("/zura/studio/h3-cloud/{identity}")
     @response

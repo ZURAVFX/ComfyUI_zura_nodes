@@ -119,12 +119,14 @@ console.log('Image selection: retained source preview, result isolation and exac
 
 
 const {installShotSelectionPreview}=await import('../web/studio_image_area_preview.js');
-let shotState={key:'source/frame35/mask1',mask:{file:'mask1'}},resolveShot,painted=[],baseDraws=0;
-const shotViewer={width:1920,height:1080,transform:()=>({x:21,y:-8,scale:.5}),ctx:{save(){},restore(){},drawImage(...args){painted.push(args);}},draw(){baseDraws++;}};
+let shotState={key:'source/frame35/mask1',mask:{file:'mask1'}},resolveShot,painted=[],baseDraws=0,baseOpacity;
+const shotViewer={opacity:.45,width:1920,height:1080,transform:()=>({x:21,y:-8,scale:.5}),ctx:{save(){},restore(){},drawImage(...args){painted.push(args);}},draw(){baseDraws++;baseOpacity=this.opacity;}};
 installShotSelectionPreview(shotViewer,()=>shotState,()=>new Promise(resolve=>{resolveShot=resolve;}));
 shotViewer.draw();await Promise.resolve();shotState=null;resolveShot('stale-mask');await new Promise(resolve=>setImmediate(resolve));
 assert.equal(painted.length,0,'A late mask load cannot survive leaving its source/frame');
 shotState={key:'source/frame35/mask2',mask:{file:'mask2'}};shotViewer.draw();await Promise.resolve();resolveShot('current-mask');await new Promise(resolve=>setImmediate(resolve));
+assert.equal(baseOpacity,0,'The native tint is suppressed while the saved selection preview is drawn');
+assert.equal(shotViewer.opacity,.45,'Shot preview does not overwrite the viewer opacity');
 assert.deepEqual(painted.at(-1),['current-mask',21,-8,960,540],'Shot ROI follows the native source transform at any zoom/pan');
 shotState=null;painted=[];shotViewer.draw();assert.equal(painted.length,0,'Clear, whole image, result and unrelated frame remove shot ROI');
 assert.ok(baseDraws>=4,'Native viewer drawing is preserved');
@@ -168,6 +170,8 @@ const {PaintoutMaskViewer}=await import('../web/paintout_studio/paintout_viewer.
 const normalPaints=[],normalCtx={clearRect(){},save(){},restore(){},drawImage(asset){normalPaints.push(asset);}};
 const displayCanvas={getContext:()=>({createImageData:()=>({data:new Uint8ClampedArray(4)}),putImageData(){}})};
 const normalViewer={ctx:normalCtx,image:'source-raster',sketchPresent:true,sketchCanvas:'saved-coloured-strokes',width:1,height:1,maskVersion:1,opacity:.5,tool:'pan',positive:[],negative:[],cursor:null,overlay:'native-mask',buildOverlay(){},transform:()=>({x:0,y:0,scale:1}),maskCtx:{getImageData:()=>({data:new Uint8ClampedArray([255,255,255,255])})},draw:PaintoutMaskViewer.prototype.draw};
+normalViewer.root={ownerDocument:{createElement:()=>displayCanvas}};
+normalViewer.maskCanvas={width:1,height:1,getContext:()=>normalViewer.maskCtx};
 ImageEditArea.prototype.installSelectionPreview.call({owner:{root:{ownerDocument:{createElement:()=>displayCanvas}}},state:{enabled:true},isCurrent:()=>true},normalViewer);
 assert.deepEqual(normalPaints.slice(0,2),['source-raster','saved-coloured-strokes'],'Closed normal Image Edit keeps the actual saved coloured drawing through native viewer draw');
 assert.equal(normalPaints.at(-1),displayCanvas,'Exact ROI is a separate display layer');

@@ -47,9 +47,7 @@
 .zc-image-settings>label,.zc-field-label{font-size:12px;font-weight:600;margin-top:8px}
 .zc-image-settings select,.zc-image-settings input{width:100%}
 .zc-hint{font-size:12px;color:var(--gs-muted);line-height:1.6}
-.zc-shapes{display:flex;gap:8px}.zc-shapes button{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;padding:12px 4px;border:1px solid var(--gs-line);border-radius:8px;background:transparent}
-.zc-shapes button[aria-pressed=true]{background:var(--gs-selected);border-color:var(--gs-muted)}
-.zc-shape-icon{width:18px;height:18px;border:1px solid currentColor;border-radius:2px}.zc-shape-icon.landscape{width:24px;height:16px;margin:1px 0}.zc-shape-icon.portrait{width:14px;height:22px;margin:-2px 0}
+#zc-image-action-hint{margin:0;line-height:1.4}
 .zc-dimensions{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:end}
 .zc-dimensions label{font-size:12px;min-width:0}.zc-dimensions input{margin-top:6px;min-width:0}.zc-dimensions button{padding:8px;font-size:12px}
 .zc-advanced{border-top:1px solid var(--gs-line);padding-top:16px;margin-top:8px;font-size:13px}.zc-advanced summary{cursor:pointer;padding-bottom:12px}.zc-advanced label{display:block;margin:12px 0}
@@ -405,7 +403,6 @@
 #genj-studio .zc-openai-settings input[type=checkbox]{width:auto;min-height:0;padding:0}
 #genj-studio .zc-output-actions{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 #genj-studio .zc-output-actions button{padding:10px 14px;min-height:40px}
-#genj-studio .zc-shapes{flex-wrap:wrap}
 #genj-studio .zc-tool-panel [hidden]{display:none!important}
 #genj-studio .zc-tool-panel>strong{display:block;margin-bottom:16px}
 #genj-studio .zc-tool-panel>label{display:grid;gap:10px;margin-top:16px}
@@ -494,7 +491,6 @@
 @media(max-width:800px){#genj-studio[data-workspace=image] .zc-image-page:has(>.zc-image-settings:not([hidden])){grid-template-columns:minmax(0,1fr)}#genj-studio[data-workspace=image] .zc-image-page>.zc-image-settings:not([hidden]){position:absolute;inset:8px 8px 8px auto;width:min(360px,calc(100% - 16px));max-height:calc(100% - 16px);z-index:50;box-shadow:0 8px 32px #0008}#genj-studio[data-workspace=image] .zc-image-page:has(>.zc-image-settings:not([hidden]))>.zc-image-main{grid-column:1}}
 
 #genj-studio .zc-model-setup[hidden]{display:none!important}
-#genj-studio .zc-image-settings .zc-field-label:has(+.zc-shapes[hidden]){display:none}
 #genj-studio .zc-image-settings .zc-model-setup{padding:16px 0;border-top:1px solid var(--gs-line);overflow-wrap:anywhere}
 #genj-studio .zc-image-settings .zc-model-setup p{font-size:13px;line-height:1.5;margin:8px 0}
 
@@ -506,3 +502,82 @@
 .zstem-form input[type=number]{max-width:90px}
 .zstem-form input[type=file],.zstem-results audio{max-width:100%}
 .zstem-page [data-stem=progress]:not([hidden]){display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:16px 0}
+#genj-studio #zc-bar:not([value]){display:none}#genj-studio #zc-progress-detail{display:block;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}#genj-studio #zc-progress-title{font-variant-numeric:tabular-nums}
+
+#genj-studio .zstem-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
+#genj-studio .zstem-source{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-width:0}
+#genj-studio .zstem-source [data-stem=choose]{padding:10px 16px;min-height:42px;border:1px solid var(--gs-muted);border-radius:8px;cursor:pointer;font-weight:600}
+#genj-studio .zstem-source [data-stem=choose]:focus-visible{outline:2px solid var(--gs-accent);outline-offset:3px}
+#genj-studio .zstem-source [data-stem=choose]:disabled{cursor:default}
+#genj-studio .zstem-source [data-stem=track]{flex:1 1 160px;overflow-wrap:anywhere;min-width:0}
+#genj-studio .zstem-source [data-stem=track]:empty,#genj-studio .zstem-source input[hidden]{display:none}
+#genj-studio .zstem-form small{display:block;flex-basis:100%;color:var(--gs-muted);line-height:1.5}
+#genj-studio .zstem-form [data-stem=run]{justify-self:start;width:auto;min-height:42px;padding:10px 18px}
+
+/* Preserve the host theme, workflow and graph exit. Only opted-in recipes
+   replace the legacy setup surfaces. */
+#genj-studio[data-zs-setup]:not([data-zs-manual]) :is(#gs-model-downloads,.zc-image-settings .gs-model-downloads,.gs-model-quick,.zc-image-settings details:has(#zc-setup),.zura-inline-install-btn),
+#genj-studio[data-zs-setup][data-workspace=image] .zura-model-picker-row[data-model-option] .zura-picker-install-btn{display:none!important}
+#genj-studio dialog.zs-setup{
+  margin:auto; padding:0; width:min(560px,95vw); max-height:90dvh;
+  background:var(--gs-panel); color:var(--zc-text); border:1px solid var(--gs-line);
+  border-radius:12px; font:inherit; overflow:auto; overflow-wrap:anywhere;
+}
+#genj-studio .zs-setup::backdrop{background:var(--gs-overlay-backdrop)}
+#genj-studio .zs-setup :is(header,footer){display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px;background:inherit}
+#genj-studio .zs-setup header{justify-content:space-between;border-bottom:1px solid var(--gs-line)}
+#genj-studio .zs-setup h2{font-size:16px;font-weight:650}
+#genj-studio .zs-setup section{display:grid;gap:14px;padding:20px}
+#genj-studio .zs-setup section p{font-weight:650;font-size:15px;color:inherit}
+#genj-studio .zs-setup progress{width:100%;height:6px;accent-color:var(--gs-accent)}
+#genj-studio .zs-setup ul{list-style:none;padding:0;margin:0}
+#genj-studio .zs-setup :is(ul,footer,section>div):empty{display:none}
+#genj-studio .zs-setup li{display:grid;grid-template-columns:minmax(0,1fr) auto 74px;gap:10px;padding:10px 0;border-top:1px solid var(--gs-line);font-size:13px}
+#genj-studio .zs-setup li:last-child{border-bottom:1px solid var(--gs-line)}
+#genj-studio .zs-setup li span{text-align:right;font-variant-numeric:tabular-nums}
+#genj-studio .zs-setup li small{display:block;font-size:12px;color:var(--gs-muted)}
+#genj-studio .zs-setup section>div{display:grid;gap:8px;color:var(--gs-muted)}
+#genj-studio .zs-setup section strong{font:600 22px monospace;letter-spacing:2px;color:var(--zc-text)}
+#genj-studio .zs-setup a{color:var(--zc-text);text-decoration:underline;text-underline-offset:3px}
+#genj-studio .zs-setup footer{justify-content:flex-end;padding-top:0}
+#genj-studio .zs-setup :focus-visible{outline:2px solid var(--gs-focus);outline-offset:2px}
+@media(max-width:510px){
+  #genj-studio .zs-setup li{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+  #genj-studio .zs-setup li div{grid-column:1/-1}
+  #genj-studio .zs-setup li span:first-of-type{text-align:left}
+}
+#genj-studio dialog.zs-setup[open]{display:flex;flex-direction:column}
+#genj-studio .zs-setup :is(header,footer){flex-shrink:0}
+#genj-studio .zs-setup section{overflow:auto;min-height:0}
+#genj-studio .zs-setup footer:not(:empty){border-top:1px solid var(--gs-line);padding-top:12px}
+#genj-studio .zs-setup button{min-height:38px;padding-inline:10px}
+
+#genj-studio[data-zs-setup]:is([data-workspace=director],[data-workspace=hdr],[data-workspace=alpha],[data-workspace=ripple]) :is(.gs-model-downloads,.zura-picker-install-btn),
+#genj-studio[data-zs-setup][data-workspace=video] .gs-model-help:has(#gs-model-checklist){display:none!important}
+
+#genj-studio[data-zs-setup]:not([data-zs-manual]) :is(#zf-model-downloads,#zr-model-downloads,.zup-extend .gs-model-downloads,.zru-page .gs-model-downloads){display:none!important}
+
+#genj-studio[data-zs-setup][data-zs-manual][data-workspace=paintout] :is(.zura-inline-install-btn,.gs-model-quick),
+#genj-studio[data-zs-setup]:is([data-workspace=interpolation],[data-workspace=upscale],[data-workspace=paint_vfx],[data-workspace=frames],[data-workspace=references]) :is(.gs-model-downloads,.zura-picker-install-btn){display:none!important}
+
+/* Video: one setup entry. The original package/storage tools live inside it. */
+#genj-studio[data-zs-video] .gs-top-actions :is(#gs-model-downloads,#gs-models),
+#genj-studio[data-zs-video] .gs-workspace :is(.gs-model-quick,.gs-model-help:has(#gs-model-checklist),.zura-inline-install-btn,.zura-picker-install-btn){display:none!important}
+#genj-studio[data-zs-video] .zs-setup #gs-model-downloads.zs-contained-packages{display:block!important;position:static;min-width:0;margin:0}
+#genj-studio .zs-setup #gs-model-downloads.zs-contained-packages>.zc-tool-panel{position:static;width:auto;max-height:none;overflow:visible;padding:0;border:0;border-radius:0;box-shadow:none}
+#genj-studio .zs-setup #gs-model-downloads.zs-contained-packages>summary{padding-inline:0}
+#genj-studio .zs-video-ready:not([hidden]){font-size:11px;margin-left:6px;color:var(--gs-muted)}
+#genj-studio .zs-video-ready[data-state=ready]{color:var(--gs-accent)}
+#genj-studio[data-workspace] .gs-top-actions button[aria-describedby=zs-video-ready]{display:inline-flex;align-items:center;gap:8px;line-height:1.2;min-height:36px;padding-inline:12px;border:1px solid var(--gs-line);border-radius:8px;color:var(--zc-text)}
+#genj-studio .gs-top-actions .zs-video-ready:not([hidden]){margin:0;display:block;max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--gs-muted)}
+#genj-studio .gs-top-actions .zs-video-ready[data-state=ready]{color:var(--gs-accent-soft)}
+#genj-studio .gs-top-actions .zs-video-ready[data-state=blocked]{color:var(--gs-warning,#edb977)}
+#genj-studio[data-theme=light] .gs-top-actions .zs-video-ready[data-state=blocked]{color:#8b5009}
+#genj-studio dl[data-precision-raster]{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12px;font-variant-numeric:tabular-nums;line-height:1.5}
+#genj-studio dl[data-precision-raster] :is(dt,dd){margin:0}
+#genj-studio dl[data-precision-raster] dt{color:var(--gs-muted)}
+#genj-studio dl[data-precision-raster] dd{text-align:right}
+@media(min-width:761px) and (max-width:1220px){
+ #genj-studio[data-workspace] .gs-top-actions button[aria-describedby=zs-video-ready]{flex-direction:column;gap:2px;align-items:flex-start;padding:4px 8px}
+ #genj-studio .gs-top-actions .zs-video-ready:not([hidden]){max-width:108px;font-size:11px}
+}

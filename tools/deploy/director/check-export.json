@@ -1,0 +1,31 @@
+{
+  "frames": {
+    "class_type": "EmptyImage",
+    "inputs": {
+      "width": 128,
+      "height": 72,
+      "batch_size": 4,
+      "color": 8421504
+    }
+  },
+  "video": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "frames",
+        0
+      ],
+      "fps": 24
+    }
+  },
+  "save": {
+    "class_type": "ZuraSaveProRes4444",
+    "inputs": {
+      "video": [
+        "video",
+        0
+      ],
+      "filename_prefix": "zura/director/h3/export-check"
+    }
+  }
+}

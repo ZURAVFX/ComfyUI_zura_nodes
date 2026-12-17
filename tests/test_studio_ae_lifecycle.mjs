@@ -49,11 +49,18 @@ assert.equal(creative.outputSettings.delivery.closed,true);assert.equal(creative
 assert.equal(normal.job.id,'normal-running');assert.equal(normal.items[0].file,'normal-result.png');
 
 let ended=0;
-const bridge={session:{...session},api:{fetchApi:async()=>({status:410,ok:false})},cancelAndLeave:async()=>{ended++;bridge.closed=true;}};
+const bridge={session:{...session},api:{fetchApi:async()=>({status:410,ok:false})},disconnect(){ended++;lifecycle.dispose();}};
 const lifecycle=new StudioAELifecycle(bridge);await lifecycle.poll();assert.equal(ended,1);await lifecycle.poll();assert.equal(ended,1);lifecycle.dispose();
 let resolveStatus;
-const stale={session:{...session},api:{fetchApi:()=>new Promise(resolve=>{resolveStatus=resolve;})},cancelAndLeave(){throw Error('A stale lifecycle must not end its replacement');}};
+const stale={session:{...session},api:{fetchApi:()=>new Promise(resolve=>{resolveStatus=resolve;})},disconnect(){throw Error('A stale lifecycle must not end its replacement');}};
 const staleLifecycle=new StudioAELifecycle(stale);const polling=staleLifecycle.poll();staleLifecycle.dispose();resolveStatus({ok:true,status:200,json:async()=>({status:'cancelled'})});await polling;
+
+const offline={session:{...session,context:{target:{label:'Current comp'}}},studio:{creative:{}},source:{frameCount:52},revision:1,
+  stopImportWatch(){},sourceButton:{},send:{},playheadButton:{},label:{},message(text){this.notice=text;},
+  onLeave(){throw Error('Unexpected switch to standalone Studio');}};
+StudioAEBridge.prototype.disconnect.call(offline);
+assert.equal(offline.disconnected,true);assert.equal(offline.session.capability,undefined);
+assert.equal(offline.source.frameCount,52);assert.equal(offline.send.disabled,true);assert.match(offline.notice,/shot is still open/);
 
 let releaseCancel,restored=0;
 const ending={session:{...session},api:{fetchApi:async(path)=>{assert.match(path,/\/cancel$/);return new Promise(resolve=>{releaseCancel=resolve;});}},dispose(release){assert.equal(release,false);this.closed=true;},onLeave(){restored++;}};
@@ -65,6 +72,9 @@ assert.equal(StudioAEBridge.prototype.cancelAndLeave.call(ending),first,'Repeate
 // AE session must be cancelled before a fresh source receives a new workspace.
 const source=await fs.readFile(new URL('../web/studio.js',import.meta.url),'utf8');
 const start=source.indexOf('async function openDesktopAESession('),end=source.indexOf('\napp.registerExtension(',start);
+const entryMode=new Function(source.slice(source.indexOf('function workspaceForAERange('),end)+';return workspaceForAERange;')();
+for(const mode of ['workarea','layer'])assert.equal(entryMode({context:{range:{mode}}}),'video');
+assert.equal(entryMode({context:{range:{mode:'frame'}}}),'home');
 const constructed=[];
 class FakeStudio{
   constructor(options){this.aeSession=options.aeSession;this.creative={items:[],show(){}};this.container={isConnected:false,querySelector:()=>({src:''}),querySelectorAll:()=>[],remove(){this.isConnected=false;}};constructed.push(this);}

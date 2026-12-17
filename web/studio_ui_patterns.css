@@ -11,15 +11,14 @@
 @media(max-height:850px){#genj-studio .zc-shared-composer textarea.zc-shared-prompt{min-height:48px;max-height:104px}#genj-studio .zc-workflow-progress{min-height:44px;padding-block:10px}}
 
 /* Keep navigation and shot actions reachable when Studio is docked narrowly. */
-@media(max-width:600px){
+@media(max-width:760px){
  #genj-studio[data-workspace] .gs-top{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:auto auto;height:auto;min-height:0;padding:6px 12px;gap:3px 8px}
  #genj-studio[data-workspace] .gs-top .gs-brand{grid-column:1;grid-row:1}
  #genj-studio[data-workspace] .gs-top .zc-nav{grid-column:2;grid-row:1}
  #genj-studio[data-workspace] .gs-top .zc-mode-host{grid-column:3;grid-row:1;width:100%;min-width:0;max-width:100%}
  #genj-studio[data-workspace] .gs-top .zc-mode-host :is(details,summary){min-width:0;max-width:100%;box-sizing:border-box}
  #genj-studio[data-workspace] .gs-top .gs-top-actions{grid-column:1/-1;grid-row:2;display:flex;flex-wrap:wrap;justify-content:flex-end;margin:0;min-width:0;gap:4px}
- #genj-studio[data-workspace] .zdir-page{min-width:0;grid-template-columns:minmax(0,1fr);overflow:auto}
- #genj-studio[data-workspace] .zdir-timeline-head{height:auto;min-width:0;flex-wrap:wrap}
+ #genj-studio[data-workspace] .zdir-timeline-note{flex:1 0 100%;text-align:start}
  #genj-studio[data-workspace] .zdir-heading{flex-wrap:wrap;gap:6px}
 }
 @media(min-width:701px) and (max-width:900px){
@@ -27,3 +26,27 @@
 }
 #genj-studio .zc-shared-composer :is(.gs-primary,.zpc-primary){min-height:var(--zc-primary-height)}
 #genj-studio .zs-switch-page .zc-shared-composer>[data-run]{display:block;margin-inline-start:auto}
+
+/* Keep the existing single toolbar on docked desktops. Compact gaps only.
+   The 760px-and-under two-row layout belongs to studio_ui_patterns.css. */
+@media (min-width:761px) and (max-width:1199px) {
+  #genj-studio[data-workspace] .gs-top {
+    gap:12px;
+    padding-inline:12px;
+  }
+  #genj-studio[data-workspace] .gs-top .gs-top-actions {gap:4px}
+  #genj-studio[data-workspace] .gs-top .zc-nav > button,
+  #genj-studio[data-workspace] .gs-top .gs-top-actions > button,
+  #genj-studio[data-workspace] .gs-top .gs-top-actions > details > summary {
+    padding-inline:8px;
+  }
+}
+@media (min-width:761px) and (max-width:920px) {
+  #genj-studio[data-workspace] .gs-top .zc-nav {gap:0}
+  #genj-studio[data-workspace] .gs-top .gs-top-actions {gap:0}
+  #genj-studio[data-workspace] .gs-top .zc-nav > button,
+  #genj-studio[data-workspace] .gs-top .gs-top-actions > button,
+  #genj-studio[data-workspace] .gs-top .gs-top-actions > details > summary {
+    padding-inline:6px;
+  }
+}

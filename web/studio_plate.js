@@ -1,16 +1,17 @@
-import {selectionPreviewPixels,installShotSelectionPreview,shotSelectionSourceVisible} from './studio_image_area_preview.js';
+import {selectionPreviewPixels,installEditSelectionPreview,installShotSelectionPreview,shotSelectionSourceVisible} from './studio_image_area_preview.js';
+import {labelAreaTools} from './studio_paint_toolbar.js';
 import {PlateSurface} from './studio_plate_surface.js';
 import {aeFrameConfig} from './studio_ae_frame_contract.js';
 import {workspaceStorage} from './studio_storage.js';
 import {platePrompt,platePromptDrafts,savePlatePrompt} from './studio_plate_prompts.js';
-import {rippleStudioProcessingSize,rippleStudioValidation} from './studio_ripple_recipes.js';
+import {rippleStudioProcessingSize,rippleStudioValidation,ltxFirstFrameNotice} from './studio_ripple_recipes.js';
 import {megapixelMaximum,resolutionSize,sourceMegapixelLimit,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 import {paintLayerRequest} from './paintout_studio/paintout_editor.js';
 
 const KEY='zura-plate-action-v1';
 const PROCESSING_MIN_MP=.2;
 const PROCESSING_MAX_EDGE=3072;
-const actions=[['paint','Add','Draw an addition and refine it with AI'],['remove','Remove','Mask the object, make clean frames, then render the removal'],['replace','Replace','Use edited frames to replace or change something']];
+const actions=[['paint','Add','Draw an addition and refine it with AI'],['remove','Remove','Clean the full shot or work inside a mask'],['replace','Replace','Use edited frames to replace or change something']];
 const copy=value=>JSON.parse(JSON.stringify(value));
 const byFile=path=>String(path||'').replaceAll('\\','/');
 
@@ -21,7 +22,23 @@ export class PlateWorkspace{
   constructor(owner){this.owner=owner;this.storage=workspaceStorage(owner);this.action=this.storage.getItem(KEY)||'remove';if(!actions.some(([id])=>id===this.action))this.action='remove';this.switching=false;this.revision=0;}
   current(){return this.owner.paintout;}
   active(){return this.owner.mode==='paintout';}
-  videoModel(){return this.action==='remove'?this.primary?.state.plateRemoveEngine||'remove':this.primary?.state.plateEngine||'ltx';}
+  legacyH3Remove(){
+    const state=this.primary?.state;
+    return this.action==='remove'&&!!state?.source&&state.plateRemoveEngine==='h3_fill';
+  }
+  videoModelChoices(){
+    if(this.action==='remove')return this.legacyH3Remove()?[['h3_fill','MiniMax H3 · saved legacy draft']]:[['remove','LTX 2.5 · Refined clean']];
+    return [['ltx','LTX 2.5'],['h3_fill','MiniMax H3'],['h3','MiniMax H3 · Keyframes']];
+  }
+  videoModel(){
+    if(this.action==='remove')return this.legacyH3Remove()?'h3_fill':'remove';
+    return this.primary?.state.plateEngine||'ltx';
+  }
+  firstFrameOnly(){return this.propagation()&&this.videoModel()==='ltx';}
+  checkEditFrame(frame){
+    if(!this.firstFrameOnly()||frame===this.primary.state.startFrame)return true;
+    this.primary.message(ltxFirstFrameNotice(this.primary.state.startFrame));return false;
+  }
   h3Masked(){return this.videoModel()==='h3_fill';}
   propagation(){return this.action!=='remove'&&!this.h3Masked();}
   usesVideoRunner(){return this.h3Masked()||this.propagation();}
@@ -29,8 +46,24 @@ export class PlateWorkspace{
   // Explicit compatibility modes retain their own saved instruction. Merely
   // restoring one must not classify it as a new Remove/Add/Replace draft.
   legacyPromptMode(){const mode=this.primary?.state.mode;return ['inpaint','ripple'].includes(mode)?mode:null;}
-  rememberPrompt(value,action=this.action){const w=this.primary;if(!w)return;const legacy=this.legacyPromptMode();if(legacy)w.prompts[legacy]=String(value);else savePlatePrompt(w.state,action,value);if(legacy||action==='remove'){w.cleanupPrompt=String(value);w.$('prompt').value=String(value);if(w.editor?.$?.('instruction'))w.editor.$('instruction').value=String(value);}}
-  applyPrompt(){const w=this.primary;if(!w)return;const legacy=this.legacyPromptMode(),value=legacy?w.$('prompt').value:platePrompt(w.state,this.action);w.$('prompt').value=value;if(legacy||this.action==='remove'){w.cleanupPrompt=value;if(w.editor?.$?.('instruction'))w.editor.$('instruction').value=value;}this.promptDraft=platePromptDrafts(w.state);}
+  promptAction(action=this.action){
+    const state=this.primary?.state;
+    return action==='remove'&&state?.mode==='full'&&state.plateRemoveScope==='full'?'remove_full':action;
+  }
+  rememberPrompt(value,action=this.action){const w=this.primary;if(!w)return;const legacy=this.legacyPromptMode();if(legacy)w.prompts[legacy]=String(value);else savePlatePrompt(w.state,this.promptAction(action),value);if(legacy||action==='remove'){w.cleanupPrompt=String(value);w.$('prompt').value=String(value);if(w.editor?.$?.('instruction'))w.editor.$('instruction').value=String(value);}}
+  applyPrompt(){const w=this.primary;if(!w)return;const legacy=this.legacyPromptMode(),value=legacy?w.$('prompt').value:platePrompt(w.state,this.promptAction());w.$('prompt').value=value;if(legacy||this.action==='remove'){w.cleanupPrompt=value;if(w.editor?.$?.('instruction'))w.editor.$('instruction').value=value;}this.promptDraft=platePromptDrafts(w.state);}
+  chooseRemovalScope(scope){
+    const w=this.primary;
+    // Step one owns this choice; changing it never mutates masks, anchors or history.
+    if(!w||!this.active()||this.action!=='remove'||this.usesVideoRunner()||this.switching||w.busy()||
+      !['targeted','full'].includes(scope)||(w.state.source&&w.editor.stage!=='trim'))return false;
+    if(w.state.mode===scope&&w.state.plateRemoveScope===scope)return true;
+    this.rememberPrompt(w.$('prompt').value);
+    w.state.plateRemoveScope=scope;
+    if(w.result?.config?.mode&&w.result.config.mode!==scope)w.result=null;
+    w.setMode(scope);
+    return true;
+  }
   async select(action=this.action){
     if(!actions.some(([id])=>id===action)||this.switching)return;
     const o=this.owner,w=o.paintout;if(w?.editor?.loadingProject)await w.editor.ensureProject();if(w?.busy())return;if(o.rippleImage?.request?.workspace?.platePrimary){await o.rippleImage.leave();if(o.rippleImage.request)return;}
@@ -42,14 +75,22 @@ export class PlateWorkspace{
       this.action=action;this.storage.setItem(KEY,action);o.show('paintout');this.attach(o.paintout);this.action=action;
       const primary=o.paintout;primary.state.plateAction=action;
       this.paintAutoOpen=this.propagation();
+      if(this.legacyH3Remove()){
+        this.applyPrompt();this.checkVideoModels();primary.save();primary.render();o.videoComposer?.syncWorkflow();
+        return;
+      }
       // Never change conditioning or discard anchors when choosing an operation.
-      const enteringRemove=previousAction!=='remove'&&action==='remove',staleFull=enteringRemove&&primary.state.mode==='full';
-      if(staleFull){const removalPrompt=primary.$('prompt').value;primary.setMode('targeted');primary.$('prompt').value=removalPrompt;}
+      const enteringRemove=previousAction!=='remove'&&action==='remove';
+      const explicitFull=action==='remove'&&!this.h3Masked()&&primary.state.plateRemoveScope==='full';
+      const staleFull=enteringRemove&&primary.state.mode==='full'&&!explicitFull;
+      if(explicitFull&&primary.state.mode!=='full')primary.setMode('full');
+      else if(staleFull||action!=='remove'&&primary.state.mode==='full')primary.setMode('targeted');
       else if(primary.state.mode==='ripple'||primary.state.mode==='inpaint')primary.setMode('targeted');
       this.applyPrompt();
       if(this.h3Masked()&&primary.state.mode==='full')primary.setMode('targeted');
       if(primary.state.source&&primary.state.clipTrimConfirmed){
         if(this.h3Masked()&&primary.editor.stage==='clean')await primary.editor.setStage('mask');
+        else if(!this.usesVideoRunner()&&enteringRemove&&explicitFull)await primary.editor.setStage('trim');
         else if(!this.usesVideoRunner()&&enteringRemove&&(staleFull||!(primary.state.mask||primary.state.maskProject&&primary.state.maskRevision!=null)))await primary.editor.setStage('mask');
         else if(this.propagation()&&primary.editor.stage==='mask')await primary.editor.setStage('clean');
       }
@@ -63,6 +104,12 @@ export class PlateWorkspace{
     if(w.state.plateAction&&actions.some(([id])=>id===w.state.plateAction))this.action=w.state.plateAction;
     w.state.plateEngine=['ltx','h3','h3_fill'].includes(w.state.plateEngine)?w.state.plateEngine:'ltx';w.state.plateScale=Number(w.state.plateScale)||1;
     const doc=w.page.ownerDocument;
+    const nativeToolbar=w.editor.viewerToolbar;
+    if(nativeToolbar){
+      labelAreaTools(...['brush','protect','pan'].map(tool=>nativeToolbar.querySelector('[data-tool='+tool+']')));
+      nativeToolbar.classList.add('zplate-selection-tools');
+    }
+    installEditSelectionPreview(w.editor.viewer,()=>w.editor.stage==='clean'&&!w.editor.framePreview&&!w.editor.candidate&&{effective:true});
     installShotSelectionPreview(w.editor.viewer,()=>{
       const e=w.editor,a=e.selected(),area=a?.edit_area;
       if(this.inline||!this.active()||!this.propagation()||e.stage!=='clean'||e.frameLoading||e.candidate||!shotSelectionSourceVisible(a,e.showOriginal)||a.frame!==w.playhead||a.frame!==e.viewer.frame||!area?.enabled||!area.mask?.filename)return null;
@@ -95,6 +142,8 @@ export class PlateWorkspace{
     this.frameActions=w.page.querySelector('.zp-frame-actions');this.frameActionsHome=this.frameActions?.parentElement;
     const editor=w.editor,update=editor.updateControls.bind(editor),clean=editor.$('clean').onclick,confirm=editor.confirmClipTrim.bind(editor);
     this.nativeEditorUpdate=update;
+    const createFrame=editor.createFrame.bind(editor);
+    editor.createFrame=(frame)=>this.checkEditFrame(frame)?createFrame(frame):false;
     editor.updateControls=(...args)=>{const result=update(...args);this.syncControls();return result;};
     editor.$('clean').onclick=event=>this.propagation()?this.editFrame():clean(event);
     const continueMask=editor.$('continue').onclick;
@@ -133,10 +182,8 @@ export class PlateWorkspace{
   }
   async chooseVideoModel(model){
     const w=this.primary;
-    const choices=this.action==='remove'?['remove','h3_fill']:['ltx','h3_fill','h3'];
-    if(w.busy()||!choices.includes(model)||model===this.videoModel())return;
-    if(this.action==='remove')w.state.plateRemoveEngine=model;
-    else w.state.plateEngine=model;
+    if(!w||this.action==='remove'||w.busy()||!this.videoModelChoices().some(([id])=>id===model)||model===this.videoModel())return;
+    w.state.plateEngine=model;
     this.paintAutoOpen=false;
     this.revision++;
     if(this.h3Masked()&&w.state.mode==='full')w.setMode('targeted');
@@ -156,18 +203,18 @@ export class PlateWorkspace{
     w.page.querySelector('h2').textContent='Add, remove & replace';w.$('new').textContent='Start over';
     for(const b of this.strip.querySelectorAll('button')){b.disabled=this.switching||busy;b.setAttribute('aria-pressed',String(b.dataset.plateAction===this.action));}
     if(this.frameActions){const host=!this.surface&&propagation?this.frameToolbar:this.frameActionsHome;if(host&&this.frameActions.parentElement!==host)host.append(this.frameActions);}
-    this.frameToolbar.hidden=!(propagation&&e.stage==='clean');this.frameButton.textContent=this.action==='paint'?'Draw / edit frame':'Edit frame';this.frameButton.disabled=busy||!e.selected();this.newEditButton.disabled=busy||!e.selected();this.newEditButton.hidden=!e.selected()?.layers?.length;e.viewerToolbar.hidden=propagation;
+    this.frameToolbar.hidden=!(propagation&&e.stage==='clean')||!!this.inline;this.frameButton.textContent='Edit frame';this.frameButton.disabled=busy||!e.selected();this.newEditButton.disabled=busy||!e.selected();this.newEditButton.hidden=!e.selected()?.layers?.length;e.viewerToolbar.hidden=propagation||!!this.inline;
     this.trimButton.disabled=busy||!w.state.source;this.trimButton.hidden=!w.state.source;
     this.engine.hidden=!propagation;this.engine.querySelector('select').disabled=busy;
     w.page.querySelector('.zf-model').parentElement.hidden=propagation;
     w.$('resolution').hidden=!!this.inline;
-    e.nav.querySelector('[data-stage=mask]').hidden=propagation;
+    e.nav.querySelector('[data-stage=mask]').hidden=propagation||w.state.mode==='full';
     e.nav.querySelector('[data-stage=clean]').textContent=propagation?'Edit frames':'Clean frames';
-    e.timelineHost.hidden=!w.state.source;
+    e.timelineHost.hidden=!w.state.source||w.state.mode==='full'&&e.stage!=='trim';
     w.$('workflow-label').textContent='Add, remove & replace';
     w.$('empty').querySelector('h3').textContent='Add footage to begin';
-    w.$('empty').querySelector('p').textContent=propagation?'Choose a frame on the timeline, then draw or edit it.':'Select what to remove, then add clean frames where needed.';
-    w.$('empty').querySelector('.zps-start-mode').hidden=propagation;
+    w.$('empty').querySelector('p').textContent=propagation?'Choose a frame on the timeline, then draw or edit it.':this.h3Masked()?'Add footage and mark the area to change.':w.state.mode==='full'?'Add footage and trim the shot. No mask or clean frames needed.':'Add footage, trim the shot, then mark the area to remove.';
+    w.$('empty').querySelector('.zps-start-mode').hidden=true;
     e.$('instruction').closest('label').hidden=propagation;
     if(w.modelDownloads?.quick&&propagation)w.modelDownloads.quick.hidden=true;
     if(!this.usesVideoRunner()&&this.runner?.modelDownloads.quick)this.runner.modelDownloads.quick.hidden=true;
@@ -192,14 +239,14 @@ export class PlateWorkspace{
       w.$('prompt').placeholder='Describe the change and how it should move';
       const config=this.config(),delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(w,config)||config);
       w.$('generate').disabled=busy||!!error;w.$('generate').textContent=busy?'Generating…':'Generate video';
-      w.$('note').textContent=error||`${w.state.plateEngine==='h3'?'H3 uses timed edited frames':'LTX uses one selected edited frame'} · Original resolution, frame rate and audio retained`;
+      w.$('note').textContent=error||`${w.state.plateEngine==='h3'?'H3 uses timed edited frames':'LTX uses the edited first frame of the trim'} · Original resolution, frame rate and audio retained`;
       w.$('note').hidden=false;w.$('note').classList.toggle('is-error',!!error);
       if(w.state.plateEngine==='h3')e.guideHelp.textContent='Add edited frames at the moments you want to change.';
     }
     if(this.runner?.job||this.runner?.pendingSubmission||this.runner?.submitting)this.progress(this.lastProgress||{title:'Starting video edit',detail:'Preparing'});
     this.surface?.sync();
     if(this.paintAutoOpen&&this.propagation()&&this.active()&&w.state.source&&w.state.clipTrimConfirmed&&!this.jobBusy()&&!this.inline&&!this.switching&&!this.paintAutoOpening&&typeof e.selected==='function'){
-      this.paintAutoOpening=true;queueMicrotask(async()=>{try{if(!e.selected())await e.createFrame(w.playhead);if(this.propagation()&&this.active()&&!this.jobBusy()){this.paintAutoOpen=false;await this.editFrame();}}catch(error){this.paintAutoOpen=false;w.message(error.message);}finally{this.paintAutoOpening=false;}});
+      this.paintAutoOpening=true;queueMicrotask(async()=>{try{if(this.firstFrameOnly()){w.seek(w.state.startFrame);if(e.selected()?.frame!==w.state.startFrame)await e.createFrame(w.state.startFrame);}else if(!e.selected())await e.createFrame(w.playhead);if(this.propagation()&&this.active()&&!this.jobBusy()){this.paintAutoOpen=false;await this.editFrame();}}catch(error){this.paintAutoOpen=false;w.message(error.message);}finally{this.paintAutoOpening=false;}});
     }
   }
   async usePaintResult(request){
@@ -228,7 +275,10 @@ export class PlateWorkspace{
         step,min:64,max:PROCESSING_MAX_EDGE,maxPixels:VIDEO_CANVAS_LIMITS.maxPixels,
       });
     }
-    if(chosen==null&&Number(state.processingMegapixelLimit)>0)return sourceMegapixelLimit(source.width,source.height,state.processingMegapixelLimit,{step});
+    if(chosen==null&&Number(state.processingMegapixelLimit)>0){
+      try{return sourceMegapixelLimit(source.width,source.height,state.processingMegapixelLimit,{step});}
+      catch(error){return {width:0,height:0,resolutionError:error.message};}
+    }
     return rippleStudioProcessingSize(source.width,source.height,chosen===0?1:state.plateScale||1,masked?'h3':engine);
   }
   h3Reference(){
@@ -239,7 +289,7 @@ export class PlateWorkspace{
     const w=this.primary;if(!w)return{};
     const masked=this.h3Masked(),engine=masked?'h3':w.state.plateEngine||'ltx',size=this.processingSize(masked?'h3_fill':engine);
     const start=w.state.startFrame,end=start+w.state.frameCount,eligible=w.state.anchors.filter(a=>a.file&&a.enabled!==false&&a.frame>=start&&a.frame<end),selected=w.state.anchors[w.selected];
-    const anchors=masked?[]:engine==='ltx'?[eligible.find(a=>a===selected)||eligible[0]].filter(Boolean):eligible;
+    const anchors=masked?[]:engine==='ltx'?[eligible.find(a=>a===selected&&a.frame===start)||eligible.find(a=>a.frame===start)].filter(Boolean):eligible;
     const config={engine,source:w.state.source,startFrame:start,frameCount:w.state.frameCount,sequenceFps:w.fps(),...size,resolutionMode:'plate',anchors:anchors.map(a=>({...a})),prompt:w.$('prompt').value,seed:Number(w.state.seed)||42,outputMode:'SDR video',sourceColour:w.state.sourceColour,detectedSourceColour:w.sourceInfo?.resolved_colour||'',plateAction:this.action,savePrefix:'ZURA STUDIO/plate'};
     if(masked){
       const reference=this.h3Reference();
@@ -312,7 +362,7 @@ export class PlateWorkspace{
     const previous=w.editor.ensureLayers(anchor),layers=copy(previous),index=layers.findIndex(layer=>layer.id===anchor.plateEditLayerId);
     const target=index>=0?index:layers.length;
     const derive=!mask&&target>0;
-    const layer={...(index>=0?layers[index]:{}),...result,id:index>=0?layers[index].id:crypto.randomUUID(),method:'image',operation:plate.action,edit_area:imageItem?.edit_area||null,image_references:plate.owner.references.slice(1).map(ref=>({...ref})),retain_layer_context:retainedContext,blend_pixels:index>=0?layers[index].blend_pixels??imageFeather:imageFeather,prompt:imageItem?.prompt??plate.owner.$('prompt').value,layer_mask:mask||(derive?null:w.editor.fullFrameMask()),enabled:index>=0?layers[index].enabled!==false:true,opacity:index>=0?layers[index].opacity??1:1};
+    const layer={...(index>=0?layers[index]:{}),...result,id:index>=0?layers[index].id:crypto.randomUUID(),method:'image',operation:plate.action,edit_area:imageItem?.edit_area||null,image_references:(imageItem?.references??plate.owner.references??[]).slice(1).map(ref=>({...ref})),retain_layer_context:retainedContext,blend_pixels:index>=0?layers[index].blend_pixels??imageFeather:imageFeather,prompt:imageItem?.prompt??plate.owner.$('prompt').value,layer_mask:mask||(derive?null:w.editor.fullFrameMask()),enabled:index>=0?layers[index].enabled!==false:true,opacity:index>=0?layers[index].opacity??1:1};
     if(index>=0)layers[index]=layer;else layers.push(layer);
     const composed=await this.composeFrameLayers(anchor,layers,derive?target:null);check();
     if(derive){
@@ -322,18 +372,17 @@ export class PlateWorkspace{
     if(anchor.layers!==previous)throw Error('The layer stack changed while the edit was being prepared. Choose its frame again.');
     return {prior:previous,layers,layerId:layer.id,composed};
   }
-  async composeFrameLayers(anchor,layers,derive=null){
+  async composeFrameLayers(anchor,layers,derive=null,{solo=false}={}){
     const w=this.primary,editor=w.editor;
     while(editor.saving)await new Promise(resolve=>setTimeout(resolve,20));
-    return w.fetch('/zura/paintout/editor/compose-layers',{project:editor.project,source:w.state.source,frame:anchor.frame,colour_space:w.state.sourceColour,expected_revision:editor.revision,layers:layers.map(paintLayerRequest),...(derive!==null?{derive_mask_for:derive}:{})});
+    return w.fetch('/zura/paintout/editor/compose-layers',{project:editor.project,source:w.state.source,frame:anchor.frame,colour_space:w.state.sourceColour,expected_revision:editor.revision,layers:layers.map(paintLayerRequest),...(solo?{solo:true}:{}),...(derive!==null?{derive_mask_for:derive}:{})});
   }
   commitFrameLayers(anchor,draft){
     const w=this.primary,{layers,layerId,composed,prior}=draft;
     if(anchor.layers!==prior)throw Error('The layer stack changed. Reopen the frame before saving.');
-    w.editor.saveFrameVersion(anchor);
     anchor.layers=layers;anchor.plateEditLayerId=layerId;anchor.edit_area=layers.find(layer=>layer.id===layerId)?.edit_area||null;
     Object.assign(anchor,{file:composed.file,preview_file:composed.png_file,preview_colour_space:composed.preview_colour_space,colour_space:composed.colour_space,status:'accepted'});
-    w.editor.saveFrameVersion(anchor);w.save();return anchor;
+    w.save();return anchor;
   }
   frameDraftCurrent(draft){
     const o=this.owner;
@@ -384,9 +433,19 @@ export class PlateWorkspace{
     }catch(error){if(this.frameDraftCurrent(draft))draft.error=error.message;}
     finally{draft.pending=false;if(this.frameDraftCurrent(draft)){this.updateDraftFramePreview();this.owner.render();}}
   }
+  removeDraftLayer(draft,id){
+    if(!this.frameDraftCurrent(draft)||draft.pending||this.jobBusy())return;
+    if(id!==draft.layerId)return this.updateFrameDraft(draft,draft.layers.filter(layer=>layer.id!==id));
+    const owner=this.owner;
+    owner.items=owner.items.filter(item=>item!==draft.item);
+    this.frameDraft=null;
+    owner.message('Draft layer deleted.');
+    owner.clearImageResult();
+    this.surface?.$('run')?.focus({preventScroll:true});
+  }
   syncInlineImage(request){
     const o=this.owner,w=this.primary;
-    if(o.mode!=='image'||!request?.workspace?.platePrimary){this.exitInlineImage();return;}
+    if(o.mode!=='image'||!request?.workspace?.platePrimary||request.preparing){this.exitInlineImage();return;}
     if(!this.inline){this.inline=this.surface.inlineEditor.mount();o.imageArea.inline=true;w.page.classList.add('is-editing-image');w.page.querySelector('.zf-composer').hidden=true;}
     w.page.hidden=false;o.root.querySelector('.zc-image-page').hidden=true;o.root.dataset.workspace='paintout';o.videoComposer.task.hidden=false;o.imageTask.hidden=true;
     for(const b of o.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space==='video'?'page':'false');
@@ -409,11 +468,14 @@ export class PlateWorkspace{
   async refreshInlineSource(anchor=this.primary?.editor?.selected()){
     const o=this.owner,req=o.rippleImage?.request;
     if(!this.inline||!req||req.anchor!==anchor||o.rippleImage.imageBusy()||o.rippleImage.importing)return;
+    const refresh=this.inlineSourceRefresh={};
+    const current=()=>this.inline&&this.inlineSourceRefresh===refresh&&o.mode==='image'&&o.rippleImage.request===req&&o.rippleImage.current(req)&&!o.rippleImage.imageBusy()&&!o.rippleImage.importing;
     try{
-      const exported=await this.imageWorkspace().prepareAnchor(anchor);
-      const response=await o.api.fetchApi(exported.url);if(!response.ok)return;
-      const blob=await response.blob(),form=new FormData();form.append('image',blob,`ripple_frame_${anchor.frame}.png`);form.append('subfolder','zura_images/ripple');form.append('type','input');
-      const upload=await o.api.fetchApi('/upload/image',{method:'POST',body:form}),image=await upload.json();if(!upload.ok||!image.name)return;
+      const exported=await this.imageWorkspace().prepareAnchor(anchor);if(!current())return;
+      const response=await o.api.fetchApi(exported.url);if(!response.ok||!current())return;
+      const blob=await response.blob();if(!current())return;
+      const form=new FormData();form.append('image',blob,`ripple_frame_${anchor.frame}.png`);form.append('subfolder','zura_images/ripple');form.append('type','input');
+      const upload=await o.api.fetchApi('/upload/image',{method:'POST',body:form}),image=await upload.json();if(!upload.ok||!image.name||!current())return;
       const file=(image.subfolder?image.subfolder+'/':'')+image.name;
       o.references=[{file,filename:image.name,subfolder:image.subfolder||'',name:`Source frame ${anchor.frame}`,width:req.width,height:req.height},...o.references.slice(1)];
       if(o.imageArea){o.imageArea.state.source_key=file;o.imageArea.disposeViewer();o.imageArea.sync();}
@@ -422,7 +484,7 @@ export class PlateWorkspace{
   }
   async startNewFrameEdit(){
     const w=this.primary,anchor=w?.editor?.selected();
-    if(!anchor||this.jobBusy())return;
+    if(!anchor||this.jobBusy()||!this.checkEditFrame(anchor.frame))return;
     anchor.plateEditLayerId=null;
     anchor.edit_area=null;
     w.save();
@@ -443,8 +505,19 @@ export class PlateWorkspace{
     return this.editFrame();
   }
   async editFrame(){
+    if(this.openingFrame)return this.openingFrame;
+    this.openingFrame=this.openFrameEditor();
+    try{return await this.openingFrame;}finally{this.openingFrame=null;}
+  }
+  async openFrameEditor(){
     const w=this.primary;if(w?.editor?.loadingProject)await w.editor.ensureProject();
-    const anchor=w?.editor?.selected();if(!anchor||this.jobBusy())return;
+    const anchor=w?.editor?.selected();if(!anchor||this.jobBusy()||!this.checkEditFrame(anchor.frame))return;
+    if(this.inline&&this.owner.rippleImage.request?.anchor===anchor)return;
+    const handoff=this.owner.rippleImage;
+    if((handoff.request?.workspace?.platePrimary||handoff.stored?.intent==='plate')&&!this.inline){
+      await handoff.leave();
+      if(handoff.request||handoff.stored||w.editor.selected()!==anchor)return;
+    }
     if(['acescg','acescct','linear_rec709','hlg_rec2020','pq_rec2020','pq_display_p3'].includes(w.state.sourceColour)||['acescg','acescct','linear_rec709','hlg_rec2020','pq_rec2020','pq_display_p3'].includes(w.sourceInfo?.resolved_colour)){w.message('Paint and Replace currently use SDR image guides. Use Remove for the native HDR Paintout workflow. Your original float source is retained.');return;}
     if(w.playhead!==anchor.frame){w.playhead=anchor.frame;w.updatePlayhead?.();}
     if(w.editor.stage!=='clean')await w.editor.setStage('clean');
@@ -453,6 +526,6 @@ export class PlateWorkspace{
       anchor.plateEditLayerId=null;anchor.edit_area=null;w.save();
     }
     await this.owner.rippleImage.edit(this.imageWorkspace(),anchor);
-    if(this.owner.rippleImage.request?.anchor===anchor){const area=this.owner.imageArea;area.sync();area.openEditor(this.action==='paint'?'draw':'brush');if(area.load)await area.load;this.surface.inlineEditor.sync();}
+    if(this.owner.rippleImage.request?.anchor===anchor){const area=this.owner.imageArea;area.sync();area.openEditor('brush');if(area.load)await area.load;this.surface.inlineEditor.sync();}
   }
 }

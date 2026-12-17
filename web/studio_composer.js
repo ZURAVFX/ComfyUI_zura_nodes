@@ -2,9 +2,10 @@ import {renderTarget} from './studio_h3_cloud.js';
 import {VideoResolutionControl} from './studio_resolution.js';
 import {OpeningLoraControl} from './studio_opening_loras.js';
 import {BrowserImageConnection} from './studio_browser_images.js';
-import {STUDIO_OPENAI_MODELS,isStudioOpenAI,OPENAI_QUALITIES} from './studio_openai.js';
+import {STUDIO_OPENAI_MODELS,isStudioOpenAI,OPENAI_QUALITIES,studioOpenAIBackgroundField} from './studio_openai.js';
 import {AttachmentPreview,attachmentMediaURL,removableAttachment,setAttachmentThumbnail,setAttachmentVideoThumbnail,waitForAttachmentPlayback} from './studio_composer_patterns.js';
 import {clipLength} from './studio_length.js';
+import {openSwitchLightGraph} from './studio_switchlight_graph.js';
 import {MainLTXDelivery} from './studio_main_ltx_delivery.js';
 const svg=body=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const composerIcons={
@@ -24,33 +25,35 @@ export const composerIcons={
   takes:svg('<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M7 3h10m-8 9 6 3-6 3z"/>'),
   download:svg('<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>'),
 };
-export const VIDEO_WORKFLOWS=[['swap','Character replacement'],['plate','Add, remove & replace'],['environment_swap','Environment Swap'],['viewport','Viewport to final'],['camera','Change camera angle'],['relight','Relight'],['switch_x','Zura SwitchX'],['watermark','Watermark removal'],['alpha','Extract alpha'],['passes','Extract passes'],['interpolation','Frame interpolation'],['upscale','Upscale video'],['extend_length','Extend length'],['outpaint','Frame extension · preview'],['hdr','Convert to HDR'],['paint_vfx','Paint VFX'],['director','Director'],['frames','First & last frame'],['references','Reference to video']];
+export const VIDEO_WORKFLOWS=[['swap','Character replacement'],['plate','Add, remove & replace'],['environment_swap','Environment Swap'],['viewport','Viewport to Render'],['camera','Change camera angle'],['relight','Relight'],['switchlight','SwitchLight passes'],['switch_x','Zura SwitchX'],['face_fix','Face Fix'],['watermark','Watermark removal'],['alpha','Extract alpha'],['passes','Extract passes'],['interpolation','Frame interpolation'],['upscale','Upscale video'],['extend_length','Extend length'],['outpaint','Frame extension · preview'],['hdr','Convert to HDR'],['paint_vfx','Paint VFX'],['director','Director'],['frames','First & last frame'],['references','Reference to video']];
 
 // Navigation describes the artist's task; model choices stay with generation controls.
 const MODE_DETAILS={
  environment_swap:['Edit footage','<path d="M3 5h18v14H3zM3 15l5-4 4 3 4-5 5 5"/>','Change the setting with an optional Subject Detail Pass'],
+ face_fix:['Finish footage','<circle cx="12" cy="12" r="8"/><path d="M9 10h.01M15 10h.01M9 14q3 3 6 0"/>','Restore small faces in a finished video'],
  switch_x:['Edit footage','<path d="M3 4h18v16H3zM12 4v16"/>','Keep or replace selected parts of a shot with MiniMax H3'],
  swap:['Edit footage','<circle cx="8" cy="7" r="3"/><path d="M2 20v-3a6 6 0 0 1 12 0v3m2-14h6m-3-3 3 3-3 3m3 5h-6m3-3-3 3 3 3"/>','Replace a performer while keeping their motion'],
  plate:['Edit footage','<path d="M3 5h18v14H3zM8 5v14m8-14v14m-8-7h8"/><circle cx="12" cy="12" r="2"/>','Paint, erase or replace using edited frames on a timeline'],
  viewport:['Create a shot','<path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5m-9 5v9"/>','Turn your 3D blockout into a finished shot'],
  camera:['Edit footage','<rect x="3" y="7" width="13" height="12" rx="2"/><path d="m16 11 5-3v10l-5-3M6 3h12m-9-2-3 2 3 2"/>','Reframe footage with an animated 3D camera'],
- relight:['Edit footage','<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>','Change the lighting using an edited frame'],
+ relight:['Edit footage','<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>','Change lighting with a reviewed frame. Wan 2.1, H3 or LTX.'],
+ switchlight:['Finish footage','<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>','Open editable graph in a new tab. Depth and roto start bypassed.'],
  paintout:['Edit footage','<path d="m4 15 9-11 7 6-9 11H7zM9 9l7 6M4 21h17"/>','Remove objects with masks and clean frames'],
  watermark:['Finish footage','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 15h12M8 12l8-5m-7 0 7 5"/>','Remove subtitles, logos or other overlays'],
  interpolation:['Finish footage','<path d="M3 6h18M3 12h18M3 18h18M8 4v4m4 2v4m4 2v4"/>','Generate in-between frames or slow motion'],
  passes:['Finish footage','<path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>','Save depth, normals and roto for compositing'],
- alpha:['Finish footage','<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>','Generate transparency for compositing'],
+ alpha:['Finish footage','<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>','LTX 2.5 · Matte and transparent MOV'],
  extend_length:['Finish footage','<rect x="3" y="5" width="12" height="14" rx="2"/><path d="M16 12h5m-2.5-2.5L21 12l-2.5 2.5"/>','Continue a clip beyond the last frame'],
  upscale:['Finish footage','<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17 17 7m-5 0h5v5"/>','Double the resolution of a clip'],
  outpaint:['Edit footage','<rect x="7" y="7" width="10" height="10" rx="1"/><path d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5"/>','Expand the scene beyond the original frame'],
- hdr:['Finish footage','<path d="M3 5h18v14H3zM12 5v14"/><path d="m7 9-2 3 2 3m10-6 2 3-2 3"/>','Convert SDR footage to HDR'],
+ hdr:['Finish footage','<path d="M3 5h18v14H3zM12 5v14"/><path d="m7 9-2 3 2 3m10-6 2 3-2 3"/>','LTX 2.5 · SDR to HDR or HDR source'],
  paint_vfx:['Create a shot','<path d="m4 20 4-1 12-12-3-3L5 16zM12 5l4 4M3 21h18"/>','Paint keyframes to create smoke, fire, explosions or liquid'],
  director:['Create a shot','<path d="M3 5h18v4H3zM3 13h7v6H3zm11 0h7v6h-7M7 3l2 6m6-6 2 6"/>','Direct images, motion and audio on a timeline'],
  frames:['Create a shot','<rect x="2" y="5" width="7" height="14" rx="1"/><rect x="15" y="5" width="7" height="14" rx="1"/><path d="M10 12h4m-2-2 2 2-2 2"/>','Animate between a starting and ending image'],
  references:['Create a shot','<rect x="3" y="3" width="12" height="12" rx="2"/><path d="M9 15v6h12V9h-6m-2 7 4 2-4 2z"/>','Generate a shot guided by images, video or audio'],
 };
 const modeEscape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const modeMenu=()=>`<div class="zc-mode-search"><label>${svg('<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>')}<input type="search" placeholder="Find a video mode" aria-label="Find a video mode"/></label><span>Choose what you want to do</span></div><div class="zc-mode-groups" role="menu" aria-label="Video modes">${['Create a shot','Edit footage','Finish footage'].map(group=>`<section class="zc-mode-group" role="group" aria-label="${group}"><h3>${group}</h3>${VIDEO_WORKFLOWS.filter(([id])=>MODE_DETAILS[id][0]===group).map(([id,label])=>`<button type="button" role="menuitemradio" aria-checked="false" data-workflow="${id}" data-search="${modeEscape(label+' '+MODE_DETAILS[id][2]).toLowerCase()}"><span class="zc-mode-icon">${svg(MODE_DETAILS[id][1])}</span><span class="zc-mode-copy"><strong>${modeEscape(label)}</strong><small>${MODE_DETAILS[id][2]}</small></span><span class="zc-mode-check" aria-hidden="true">${svg('<path d="m5 12 4 4L19 6"/>')}</span></button>`).join('')}</section>`).join('')}</div><p class="zc-mode-no-results" hidden>No matching modes</p>`;
+const modeMenu=()=>`<div class="zc-mode-search"><label>${svg('<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>')}<input type="search" placeholder="Find a video mode" aria-label="Find a video mode"/></label><span role="status" data-match-count></span></div><div class="zc-mode-groups" role="menu" aria-label="Video modes">${['Create a shot','Edit footage','Finish footage'].map(group=>`<section class="zc-mode-group" role="group" aria-label="${group}"><h3>${group}</h3>${VIDEO_WORKFLOWS.filter(([id])=>MODE_DETAILS[id][0]===group).map(([id,label])=>`<button type="button" role="menuitemradio" aria-checked="false" data-workflow="${id}" data-search="${modeEscape(label+' '+MODE_DETAILS[id][2]).toLowerCase()}"><span class="zc-mode-icon">${svg(MODE_DETAILS[id][1])}</span><span class="zc-mode-copy"><strong>${modeEscape(label)}</strong><small>${MODE_DETAILS[id][2]}</small></span><span class="zc-mode-check" aria-hidden="true">${svg('<path d="m5 12 4 4L19 6"/>')}</span></button>`).join('')}</section>`).join('')}</div><p class="zc-mode-no-results" hidden>No matching modes</p>`;
 
 /** A compact surface over the existing controls, never a second configuration. */
 export class VideoComposer {
@@ -62,14 +65,31 @@ export class VideoComposer {
     task.classList.add('zc-mode-switcher');
     task.innerHTML=`<summary aria-label="Video workflow" aria-haspopup="dialog"><span class="zc-mode-current-icon"></span><span class="zc-mode-current-copy"><small>Video mode</small><span data-workflow-label></span></span>${composerIcons.chevron}</summary><select id="zc-video-task" aria-label="Video workflow" hidden aria-hidden="true" tabindex="-1">${VIDEO_WORKFLOWS.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select><div class="zc-tool-panel zc-workflow-menu zc-mode-menu" role="dialog" aria-label="Choose a video mode">${modeMenu()}</div>`;
     const header=this.root.querySelector('.gs-top'),host=document.createElement('div');host.className='zc-mode-host';header.querySelector('.zc-nav').after(host);this.modeHost=host;host.append(task);
-    task.querySelector('input[type=search]').oninput=event=>{const query=event.target.value.trim().toLowerCase();let count=0;for(const button of task.querySelectorAll('[data-workflow]')){button.hidden=!!query&&!button.dataset.search.includes(query);if(!button.hidden)count++;}for(const group of task.querySelectorAll('.zc-mode-group'))group.hidden=![...group.querySelectorAll('button')].some(button=>!button.hidden);task.querySelector('.zc-mode-no-results').hidden=!!count;};
-    task.addEventListener('toggle',()=>{if(task.open){const search=task.querySelector('input[type=search]');search.value='';search.oninput({target:search});search.focus({preventScroll:true});}});
+    const search=task.querySelector('input[type=search]');
+    search.oninput=()=>{
+      const words=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      let count=0;
+      for(const group of task.querySelectorAll('.zc-mode-group')){
+        let visible=0;
+        for(const item of group.querySelectorAll('[data-workflow]')){
+          item.hidden=!words.every(word=>item.dataset.search.includes(word));
+          if(!item.hidden)visible++;
+        }
+        count+=visible;group.hidden=!visible;
+      }
+      task.querySelector('[data-match-count]').textContent=count+(count===1?' mode':' modes');
+      task.querySelector('.zc-mode-no-results').hidden=!!count;
+    };
+    task.addEventListener('toggle',()=>{
+      if(!task.open){search.value='';search.oninput();return;}
+      if(!task.querySelector('[data-workflow]:focus'))search.focus({preventScroll:true});
+    });
+    search.oninput();
 
     this.task=task;
     this.root.querySelector('.gs-workflow-choice').hidden=true;
     task.querySelector('select').onchange=e=>this.selectWorkflow(e.target.value);
     task.addEventListener('click',e=>{if(task.querySelector('select').disabled){e.preventDefault();return;}const option=e.target.closest('[data-workflow]');if(!option||option.disabled)return;task.open=false;this.selectWorkflow(option.dataset.workflow);task.querySelector('summary').focus({preventScroll:true});});
-    task.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','Home','End','Escape'].includes(e.key)||e.target.matches('input')&&!['ArrowDown','ArrowUp','Escape'].includes(e.key))return;if(e.key==='Escape'){task.open=false;task.querySelector('summary').focus({preventScroll:true});e.preventDefault();return;}e.preventDefault();task.open=true;const items=[...task.querySelectorAll('[data-workflow]')].filter(b=>!b.disabled&&!b.hidden),index=items.indexOf(this.root.ownerDocument.activeElement);const next=e.key==='Home'?0:e.key==='End'?items.length-1:index<0?(e.key==='ArrowUp'?items.length-1:0):(index+(e.key==='ArrowUp'?-1:1)+items.length)%items.length;items[next]?.focus({preventScroll:true});});
     const attachments=document.createElement('div');attachments.className='zc-composer-attachments';
     attachments.innerHTML=`<button type="button" id="zc-attach-source" class="zc-attachment">${composerIcons.video}<span>Source video</span></button><button type="button" id="zc-attach-footage" class="zc-attachment" aria-label="Add original footage">${composerIcons.video}<span>Original footage</span></button><button type="button" id="zc-attach-refs" class="zc-attachment">${composerIcons.image}<span>References</span></button><button type="button" id="zc-attach-frame" class="zc-attachment">${composerIcons.image}<span>Finished frame</span></button>`;
     const addReference=document.createElement('button');addReference.type='button';addReference.className='zc-attachment';addReference.hidden=true;
@@ -131,7 +151,7 @@ export class VideoComposer {
           return {key:route,statusFiles:ms?.model_files?.[route],readyOverride:ms?.engine_ready?.[route]??(route==='local'&&ms?.ready)};
         }
         if(val==='h3'){
-          if(studio.cloudViewport?.())return {key:'h3_viewport',provider:true,readyOverride:true};
+          if(studio.cloudViewport?.())return {key:'h3_viewport',provider:true,readyOverride:studio.viewportCreditStatus().state==='ready'};
           const route=studio.openjutsu?.()?'openjutsu':studio.config.workflow_mode==='camera'?'h3_camera':studio.headSwap?.()?'h3_head_swap':studio.config.workflow_mode==='viewport'?'h3_viewport':'h3';
           const statusFiles=route==='h3_camera'?ms?.h3_camera?.video?.model_files:route==='h3_head_swap'?ms?.h3_head_swap?.model_files:ms?.model_files?.[route];
           return {key:route,statusFiles,readyOverride:ms?.engine_ready?.[route]};
@@ -159,7 +179,7 @@ export class VideoComposer {
     settings.onclick=()=>{workspace.selectPanel('settings');this.openControls();};tools.append(settings);this.settings=settings;
     const action=document.createElement('div');action.className='zc-prompt-submit';action.append(studio.$('primary'));bottom.append(action);composer.append(bottom,studio.$('action-note'));
     this.syncTarget=renderTarget(studio.$('primary'),cloud=>{
-      studio.viewportCloud=cloud;studio.message('');studio.render();
+      studio.setViewportCloud(cloud);
     });
     this.root.querySelector('#zc-video-model').onchange=e=>{
       if(e.target.value.startsWith('relight-')){void workspace.selectRelightEngine(e.target.value.slice(8));return;}
@@ -194,6 +214,7 @@ export class VideoComposer {
     this.previewAttempt=null;
     this.attachmentPreview?.close();
     this.studio.navigationStep=null;
+    if(value==='face_fix'){this.workspace.show('face_fix');return;}
     if(value==='environment_swap'||value==='switch_x'){
       this.workspace.show('switch_x');
       const mode=this.workspace.switchX;
@@ -204,6 +225,9 @@ export class VideoComposer {
     if(value==='plate'){void this.workspace.plate.select();return;}
     if(value==='camera'){this.workspace.show('panorama');return;}
     if(value==='hdr'){this.workspace.openHDR();return;}
+    if(value==='switchlight'){
+      void openSwitchLightGraph(this.studio.app||this.workspace.app,this.studio).catch(error=>this.studio.message(error.message,true));return;
+    }
     if(value==='relight'&&this.workspace.selectRelightEngine){void this.workspace.selectRelightEngine(this.workspace.relightEngine||'wan21');return;}
     if(['objects','ripple','inpaint'].includes(value)){this.workspace.ensureRippleWorkspace?.('edit');this.workspace.show('ripple');return;}
     if(value==='paintout'&&['inpaint','ripple'].includes(this.workspace.paintout?.state.mode)){this.workspace.show('paintout');this.workspace.paintout.setMode('targeted');this.syncWorkflow();return;}
@@ -219,14 +243,14 @@ export class VideoComposer {
   mountWorkflow(mode){
     if(mode!=='video')this.browserConnection?.close();else if(this.browserConnection)this.browserConnection.closed=false;
     // One persistent navigation position for every video workspace and stage.
-    this.task.hidden=['image','home'].includes(mode);
+    this.task.hidden=['image','audio','home'].includes(mode);
     if(this.workspace.imageTask){this.workspace.imageTask.hidden=mode!=='image';this.workspace.imageTask.open=false;}
     this.task.open=false;
 
     this.syncWorkflow();
   }
   syncWorkflow(){
-    const independent=['switch_x','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(this.workspace.mode),select=this.task.querySelector('select');
+    const independent=['switch_x','face_fix','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(this.workspace.mode),select=this.task.querySelector('select');
     select.value=independent?this.workspace.mode:this.studio.config.workflow_mode==='motion'?'swap':this.studio.config.workflow_mode;
     if(this.workspace.mode==='switch_x'&&this.workspace.switchX?.environment)select.value='environment_swap';
     if(this.workspace.mode==='panorama')select.value='camera';if(this.workspace.mode==='ripple'&&this.workspace.ripple?.intent==='relight')select.value='relight';
@@ -322,7 +346,7 @@ export class VideoComposer {
     this.hdrChoice.hidden=!canUseLtxHDR;this.hdrChoiceSeparator.hidden=!canUseLtxHDR;
     this.composer.dataset.stage=stage;
     const cloud=s.cloudViewport?.();
-    this.syncTarget(s.directH3Viewport?.(),cloud,working);
+    this.syncTarget(s.directH3Viewport?.()&&s.host?.kind==='comfy'&&!s.aeSession,cloud,working);
     const select=this.root.querySelector('#zc-video-model'),radios=Array.from(this.root.querySelectorAll('input[name="gs-engine"]')).filter(r=>!r.closest('label').hidden);
     const key=radios.map(r=>r.value+':'+r.disabled).join('|')+':'+s.config.workflow_mode;
     if(select.dataset.choices!==key){select.replaceChildren();for(const radio of radios){const option=document.createElement('option');option.value=radio.value;option.textContent={local:'LTX 2.5',h3:'MiniMax H3',wan:'Wan 2.2',wan2:'Wan Animate 2',wan21:'Wan 2.1',seedance:'Seedance'}[radio.value];option.disabled=radio.disabled;select.append(option);}if(s.config.workflow_mode==='relight')for(const [value,label]of [['relight-ltx','LTX 2.5'],['relight-h3','MiniMax H3']]){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.dataset.choices=key;}
@@ -347,7 +371,7 @@ export class VideoComposer {
     }
     this.openingLoras.sync(stage);
     this.syncWorkflow();
-    this.resolution.hidden=false;this.settings.hidden=cloud||stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
+    this.resolution.hidden=false;this.settings.hidden=stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
     const size=this.sizeControl.sync(),sizeContext=this.sizeControl.context();
     if(!this.openAIQuality){
       const field=this.root.ownerDocument.createElement('label');
@@ -361,9 +385,19 @@ export class VideoComposer {
       select.onchange=()=>{s.config.opening_api_quality=select.value;this.sizeControl.commit();};
       field.append(select);this.sizeControl.panel.append(field);this.openAIQuality=select;
     }
+    if(!this.openAIBackground){
+      const field=studioOpenAIBackgroundField(this.root.ownerDocument);
+      this.openAIBackground=field.querySelector('select');this.sizeControl.panel.append(field);
+      this.openAIBackground.onchange=()=>{s.config.opening_api_background=this.openAIBackground.value;this.sizeControl.commit();};
+    }
+    this.openAIBackground.parentElement.hidden=!apiImage;
+    this.openAIBackground.value=s.config.opening_api_background||'opaque';this.openAIBackground.disabled=working;
     this.openAIQuality.parentElement.hidden=!apiImage;
     this.openAIQuality.value=s.config.opening_api_quality||'auto';this.openAIQuality.disabled=working;
-    this.root.querySelector('#zc-tool-resolution').textContent=sizeContext.exact?`${size.width} × ${size.height}`:(s.$('resolution').selectedOptions?.[0]?.textContent?.split(' · ')[0]||'Resolution');
+    const sourceSized=sizeContext.exact||s.config.workflow_mode==='viewport'&&s.config.engine==='h3';
+    this.root.querySelector('#zc-tool-resolution').textContent=sourceSized
+      ?(size?`${size.width} × ${size.height}`:'Resolution')
+      :(s.$('resolution').selectedOptions?.[0]?.textContent?.split(' · ')[0]||'Resolution');
     const length=clipLength(s.config,s.source?.duration,s.source?.fps),lengthLabel=this.root.querySelector('#zc-tool-length');
     const local24=['wan','wan2','h3','local'].includes(s.config.engine);
     lengthLabel.textContent=local24&&Number.isFinite(length.outputSeconds)?`${length.outputSeconds.toFixed(2)}s · ${length.frames}f`:(s.config.length_mode==='original'?'Full clip':`${s.config.duration}s`);
@@ -373,7 +407,7 @@ export class VideoComposer {
     const viewport=s.config.workflow_mode==='viewport';
     const canUseFootage=cloud||s.modelStatus?.ltx_viewport_camera||s.modelStatus?.h3_viewport_footage;
     const guide=s.viewportGuideApplies()?s.config.h3_viewport_guide:"reference";
-    const guideLabel=({clay:"Clay render",depth:"Depth pass"})[guide]||"Reference video";
+    const guideLabel=({clay:"Clay render",depth:"Depth pass"})[guide]||"Flexible camera";
     this.viewportGuide.hidden=!s.viewportGuideApplies();
     this.viewportGuide.querySelector('#zc-tool-viewport-guide').textContent="Guide · "+guideLabel;
     const sourceLabel=guide==="clay"||guide==="depth"?source?guideLabel:"Add "+guideLabel.toLowerCase()

@@ -6,14 +6,14 @@ const source=fs.readFileSync(new URL("../web/studio_core.js",import.meta.url),"u
 const context={ContentDetection:class{},document:{createElement:()=>({setAttribute(){}})}};
 vm.createContext(context);runStudioVMInContext(source+"\nthis.Studio=ArtistStudio;",context);
 const proto=context.Studio.prototype;
-const ui=Object.create(proto);
+proto.bind=()=>{};proto.syncForm=()=>{};
+const ui=new context.Studio();
 const project={id:"shot",review:"review",prepared_key:"first"};
 ui.defaultReviewPreview(project,true);assert.equal(ui.preview,"guide");
 ui.preview="source";ui.defaultReviewPreview(project,true);assert.equal(ui.preview,"source","Polling preserves a manually selected preview");
 ui.defaultReviewPreview({...project,prepared_key:"next"},false);assert.equal(ui.preview,"mask");
 ui.defaultReviewPreview(null,true);assert.equal(ui.preview,"mask");
-proto.bind=()=>{};proto.syncForm=()=>{};
-const html=new context.Studio().container.innerHTML;
+const html=ui.container.innerHTML;
 for(const id of ["gs-finished_frame_position","gs-finished_frame_number","gs-frame-anchor-note"])assert.ok(html.includes(`id="${id}"`));
 for(const position of ["first","last","frame"])assert.ok(html.includes(`value="${position}"`));
 assert.ok(html.includes('class="gs-zura-mark" alt=""'),'Uses supplied logo asset, not invented SVG');

@@ -1,0 +1,91 @@
+import {AlphaWorkspace} from './studio_alpha.js';
+import {attachmentFileURL,removableAttachment,setAttachmentThumbnail} from './studio_composer_patterns.js';
+import {buildFaceFixGraph,faceFixAvailability,faceFixOutput,faceFixValidation,FACE_FIX_MAX_FRAMES} from './studio_face_fix_recipe.js';
+
+export class FaceFixWorkspace extends AlphaWorkspace {
+  constructor(owner){
+    super(owner,{key:'zura-face-fix-v1',title:'Face Fix',kind:'face_fix'});
+    this.page.classList.add('zface-fix-page');
+    this.$('empty').innerHTML='<strong>Restore small, blurry faces</strong><span>Add a finished clip and a clear portrait of the same person.</span>';
+    this.$('video').parentElement.setAttribute('aria-label','Face Fix source and result');
+    this.$('view').setAttribute('aria-label','Face Fix preview');
+    this.$('bar').setAttribute('aria-label','Face Fix progress');
+    this.$('view').innerHTML='<option value="source">Source</option><option value="repaired">Repaired</option>';
+    this.page.querySelector('.zalpha-description').textContent='One face track per run. Close-ups stay untouched and the source soundtrack is kept. Use a single shot.';
+    this.page.querySelector('.zalpha-scale').hidden=true;
+    this.page.querySelector('.zalpha-model').textContent='MiniMax H3 · Face Fix';
+    this.$('source-meta').insertAdjacentHTML('beforebegin','<button type="button" class="zc-attachment" data-add-portrait><span>Add portrait</span></button><input type="file" data-portrait-file accept="image/png,image/jpeg,image/webp" hidden/>');
+    this.$('generate').insertAdjacentHTML('beforebegin','<label class="zc-tool">Face track <input type="number" min="0" max="7" step="1" data-face-track aria-label="Tracked face index" title="SAM face track index: try 0 first, then another index for a different face" style="width:3.3rem"/></label>');
+    const portrait=this.$('add-portrait');
+    portrait.onclick=()=>this.$('portrait-file').click();
+    this.$('portrait-file').onchange=event=>{
+      const file=event.target.files?.[0];event.target.value='';
+      if(file)void this.uploadPortrait(file);
+    };
+    const {remove}=removableAttachment(portrait,'Remove portrait',()=>{this.state.portrait=null;this.save();this.message('');this.render();});
+    remove.dataset.removePortrait='';
+    this.$('face-track').onchange=event=>{if(!this.busy()){this.state.faceIndex=event.target.value===''?0:Number(event.target.value);this.save();this.message('');this.render();}};
+    this.$('exports').innerHTML='<a data-save-face download hidden>Save repaired video</a><span>Source dimensions and frame rate</span>';
+    this.render();
+  }
+  async uploadPortrait(file){
+    if(this.busy()||this.disposed)return;
+    const revision=++this.revision,controller=new AbortController();
+    this.uploadController=controller;this.picking=true;this.message('');this.render();
+    try{
+      const body=new FormData();body.append('file',file,file.name);
+      const response=await this.api.fetchApi('/zura/studio/upload?kind=image',{method:'POST',body,signal:controller.signal,timeoutMs:null});
+      const asset=await response.json();if(!response.ok||!asset.file)throw Error(asset.error||'Could not load the portrait.');
+      if(revision!==this.revision||this.disposed)return;
+      this.state.portrait={file:asset.file,name:file.name};this.save();
+    }catch(error){if(revision===this.revision&&!this.disposed)this.message(error.message);}
+    finally{if(revision===this.revision&&!this.disposed){this.picking=false;this.uploadController=null;this.render();}}
+  }
+  fullClip(){
+    if(this.source?.frames>FACE_FIX_MAX_FRAMES){this.message('Trim the clip to 120 frames or fewer.');return;}
+    super.fullClip();
+  }
+  sourceOptions(){return {...super.sourceOptions(),portrait:this.state.portrait??null,faceIndex:this.state.faceIndex??0};}
+  initialFrameCount(frames){return Math.min(FACE_FIX_MAX_FRAMES,frames);}
+  config(){return {...super.config(),reference:this.state.portrait??null,faceIndex:this.state.faceIndex??0};}
+  runLabel(){return 'Restoring face';}
+  actionLabel(){return 'Fix face';}
+  validation(c){return faceFixValidation(c);}
+  buildGraph(c){return buildFaceFixGraph(c,this.modelInfo);}
+  parseOutput(entry,c){return faceFixOutput(entry,c);}
+  resultView(){return 'repaired';}
+  resultMessage(){return (this.result?.report||'Done.')+' Switch between Source and Repaired to check the result.';}
+  async checkModels(){
+    const revision=++this.modelRevision;
+    try{
+      const info=await this.fetch('/object_info');if(this.disposed||revision!==this.modelRevision)return null;
+      this.modelInfo=info;this.availability=faceFixAvailability(info);
+      this.modelDownloads.setMissingContext('face_fix',this.availability.missing);
+      this.$('model-downloads').hidden=this.availability.ready;this.render();return this.availability;
+    }catch(error){
+      if(!this.disposed&&revision===this.modelRevision){this.modelInfo=null;this.availability=null;this.message('Could not check the Face Fix models. Check the ComfyUI connection.');this.render();}
+      return null;
+    }
+  }
+  renderExports(){
+    const link=this.$('save-face');if(!link){super.renderExports();return;}
+    const file=this.result?.repaired;this.$('exports').hidden=link.hidden=!file;
+    if(file){link.href=this.fileURL(file);link.download=file.filename;}else link.removeAttribute('href');
+  }
+  render(){
+    super.render();
+    const portrait=this.$('add-portrait');if(!portrait)return;
+    const config=this.config(),busy=this.busy();
+    portrait.querySelector('span').textContent=config.reference?'Replace portrait':'Add portrait';
+    portrait.classList.toggle('has-media',!!config.reference);
+    portrait.disabled=busy;
+    this.$('remove-portrait').hidden=!config.reference;
+    this.$('remove-portrait').disabled=busy;
+    setAttachmentThumbnail(portrait,config.reference?attachmentFileURL(this.api,{file:config.reference.file,type:'input'}):null);
+    this.$('face-track').value=String(config.faceIndex);this.$('face-track').disabled=busy;
+    this.$('count').min='5';this.$('count').max=String(Math.min(FACE_FIX_MAX_FRAMES,this.source?.frames||FACE_FIX_MAX_FRAMES));
+    this.$('full-clip').hidden=!this.source||this.source.frames>FACE_FIX_MAX_FRAMES;
+    if(this.source)this.$('selection-range').textContent=`${config.frameCount} frames · ${(config.frameCount/this.fps()).toFixed(2)}s · 120 frames max`;
+    this.$('size').hidden=true;
+  }
+}

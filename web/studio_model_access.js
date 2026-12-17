@@ -1,9 +1,10 @@
 // Shared by Image, Video, HDR, Paintout, Inpaint, Ripple and Watermark setup.
 const el=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 export class ModelAccess {
-  constructor(host,request,retry){
-    this.window=host.ownerDocument?.defaultView||globalThis.window;this.request=request;this.retry=retry;this.root=el('details');this.root.className='zura-model-access';this.root.hidden=true;
+  constructor(host,request,retry,{explicitDownload=false}={}){
+    this.window=host.ownerDocument?.defaultView||globalThis.window;this.request=request;this.retry=retry;this.explicitDownload=explicitDownload;this.root=el('details');this.root.className='zura-model-access';this.root.hidden=true;
     this.root.innerHTML='<summary>Hugging Face access</summary><p class="zura-access-intro">Sign in with your Hugging Face account in a popout window and accept the model publisher’s terms. Studio will start the download automatically.</p><div class="zura-access-device" data-access-code hidden role="status"><span>Enter this code on Hugging Face</span><strong data-access-device-code></strong><span>Keep Studio open while you approve sign-in.</span></div><div class="zura-access-primary"><button type="button" class="gs-primary" data-access-browser disabled>Sign in with Hugging Face</button><a data-access-resume hidden target="_blank" rel="noopener noreferrer">Open sign-in window</a><button type="button" data-access-cancel hidden>Cancel sign-in</button></div><label class="zura-access-remember"><input data-access-remember type="checkbox" checked />Remember on this computer</label><div class="zura-access-terms-list" data-access-terms></div><p data-access-status role="status" aria-live="polite"></p><details data-access-form class="zura-access-token-fallback" hidden><summary>Advanced: use a read token</summary><a data-access-create target="_blank" rel="noopener noreferrer">Create a read token on Hugging Face</a><label>Read token<input data-access-token type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" /></label><p>Use this only if browser sign-in is unavailable. Credentials stay on the ComfyUI computer.</p><button type="button" data-access-connect>Connect Hugging Face</button></details><div class="zura-access-actions"><button type="button" data-access-retry>Continue download</button><button type="button" data-access-disconnect hidden>Disconnect</button></div>';
+    if(explicitDownload)this.root.querySelector('.zura-access-intro').textContent='Sign in and review the publisher’s terms. Approve the download separately after connecting.';
     host.append(this.root);this.$=key=>this.root.querySelector(`[data-access-${key}]`);
     this.$('browser').onclick=()=>this.startBrowser();this.$('cancel').onclick=()=>this.cancelBrowser();
     this.$('create').href='https://huggingface.co/settings/tokens/new?tokenType=read';
@@ -11,7 +12,7 @@ export class ModelAccess {
     this.$('token').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void this.connect();}});
     this.onTermsReturn=async()=>{if(this.busy||this.disposed||this.checkingTerms)return;this.checkingTerms=true;try{
       const files=(this.currentFiles||[]).filter(file=>!file.installed&&file.gated&&file.repo&&file.revision&&file.remote_path);
-      if(files.length){const access=await this.request('/model-access',{action:'check_files',files:files.map(({repo,revision,remote_path})=>({repo,revision,remote_path}))});if(this.disposed)return;if(access.allowed!==true){this.$('status').textContent='Accept the model terms in the browser. Studio will continue when access is approved.';return;}}
+      if(files.length){const access=await this.request('/model-access',{action:'check_files',files:files.map(({repo,revision,remote_path})=>({repo,revision,remote_path}))});if(this.disposed)return;if(access.allowed!==true){this.$('status').textContent=(this.explicitDownload?'Review the model terms in the browser, then return to setup.':'Accept the model terms in the browser. Studio will continue when access is approved.');return;}}
       this.stopTermsWatch();this.window?.removeEventListener('focus',this.onTermsReturn);const state=await this.request('/model-access');if(this.disposed)return;this.show(state);if(state.connected)await this.retry?.();
     }catch{this.$('status').textContent='Could not resume the download. Choose Continue download to try again.';}finally{this.checkingTerms=false;}};
     this.root.ontoggle=()=>{if(this.root.open)void this.load();else this.$('token').value='';};
@@ -46,7 +47,7 @@ export class ModelAccess {
     const repos=[...new Set(files.filter(file=>!file.installed&&file.gated).map(file=>file.repo||(/^https:\/\/huggingface\.co\/([\w.-]+\/[\w.-]+)/.exec(file.model_card||'')||[])[1]).filter(Boolean))];
     for(const repo of failed?.access_repos||[failed?.access_repo])if(repo&&!repos.includes(repo))repos.unshift(repo);
     for(const repo of repos){if(!/^[\w.-]+\/[\w.-]+$/.test(repo))continue;const link=el('a',`Accept terms on Hugging Face · ${repo}`);link.className='zura-access-terms-btn';link.href=`https://huggingface.co/${repo}`;link.target='_blank';link.rel='noopener noreferrer';link.onclick=event=>{this.window?.removeEventListener('focus',this.onTermsReturn);this.window?.addEventListener('focus',this.onTermsReturn,{once:true});const popup=this.window?.open?.(link.href,'_blank','popup,width=960,height=760');if(popup){popup.opener=null;popup.location.href=link.href;event.preventDefault();this.watchTermsPopup(popup);}};this.$('terms').append(link);}
-    if(failed){this.root.open=true;this.$('status').textContent=failed.auth_required===false?'Access could not be checked. Check your connection and try Continue download. A model may be unavailable at its publisher.':failed.access_reason==='connect'?'Sign in with Hugging Face in the popout window, accept the model terms below, and the download will start automatically.':'Open the model page below in the popout window to accept its terms. The download will start automatically once accepted.';}
+    if(failed){this.root.open=true;this.$('status').textContent=this.explicitDownload?'Check your account and the publisher terms, then review the download again.':failed.auth_required===false?'Access could not be checked. Check your connection and try Continue download. A model may be unavailable at its publisher.':failed.access_reason==='connect'?'Sign in with Hugging Face in the popout window, accept the model terms below, and the download will start automatically.':'Open the model page below in the popout window to accept its terms. The download will start automatically once accepted.';}
   }
   reservePopup(files){return null;}
   openTerms(url,popup){
@@ -80,7 +81,7 @@ export class ModelAccess {
   show(state){
     this.$('browser').disabled=state.browser_signin_available!==true;
     this.$('browser').textContent=state.browser_signin_available===true?'Sign in with Hugging Face':'Restart ComfyUI for browser sign-in';
-    this.$('status').textContent=state.connected?state.name?`Connected as ${state.name}${state.remembered?' · remembered on this computer':''}. Model terms still need to be accepted for this account.`:'Using this computer’s Hugging Face connection. Review the model terms, then retry.':'Sign in through the browser. Studio will continue the download after you approve access.';
+    this.$('status').textContent=this.explicitDownload?(state.connected?'Hugging Face connected. Review the model terms and approve the download separately.':'Sign in through the browser. No download starts upon sign-in.'):state.connected?state.name?`Connected as ${state.name}${state.remembered?' · remembered on this computer':''}. Model terms still need to be accepted for this account.`:'Using this computer’s Hugging Face connection. Review the model terms, then retry.':'Sign in through the browser. Studio will continue the download after you approve access.';
     this.$('browser').hidden=!!state.connected;this.$('remember').closest('label').hidden=!!state.connected;
     this.$('disconnect').hidden=!state.connected;this.$('form').hidden=!!state.connected;
     // Let people replace an expired or insufficient cached credential.
@@ -102,7 +103,7 @@ export class ModelAccess {
       this.$('device-code').textContent=login.code||'';this.$('code').hidden=!login.code;
       this.$('code').scrollIntoView?.({block:'nearest'});
       this.$('cancel').hidden=false;if(!popup)popup=this.window?.open?.(url.href,'zura-huggingface-access','popup,width=620,height=760');if(popup){popup.opener=null;this.accessPopup=popup;popup.location.href=url.href;}
-      this.$('status').textContent='Complete sign-in in the browser. This page will continue automatically.';
+      this.$('status').textContent=(this.explicitDownload?'Complete sign-in in the browser, then return to setup.':'Complete sign-in in the browser. This page will continue automatically.');
       this.loginTimer=setTimeout(()=>this.pollBrowser(),Math.max(5,login.interval||5)*1000);
     }catch(error){popup?.close();if(this.attempt!==attempt||this.disposed)return;this.finishBrowser();this.$('status').textContent=error.message||'Could not start browser sign-in.';}
   }

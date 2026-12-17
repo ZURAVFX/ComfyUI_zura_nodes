@@ -286,7 +286,11 @@
 #genj-studio[data-workspace] .gs-top{flex-wrap:nowrap;justify-content:flex-start}
 #genj-studio[data-workspace] .gs-top .zc-mode-host{min-width:120px}
 @media(max-width:1000px){#genj-studio[data-workspace] .gs-top{gap:10px;padding-inline:16px}#genj-studio[data-workspace] .gs-brand>strong{display:none}}
-@media(max-width:900px){#genj-studio[data-workspace] .gs-top #gs-exit{font-size:0;padding:8px}#genj-studio[data-workspace] .gs-top #gs-exit svg{width:18px;height:18px}#genj-studio[data-workspace] .gs-top-actions{flex-wrap:nowrap}}
+@media(max-width:900px){
+ #genj-studio[data-workspace] .gs-top #gs-exit{font-size:0!important;gap:0;width:36px;min-width:36px;padding:8px}
+ #genj-studio[data-workspace] .gs-top #gs-exit svg{width:18px;height:18px}
+ #genj-studio[data-workspace] .gs-top-actions{flex-wrap:nowrap}
+}
 @media(max-width:600px){
  #genj-studio[data-workspace] .gs-top{display:grid;grid-template-columns:auto 1fr auto;height:auto;min-height:104px;padding:8px 12px;gap:8px}
  #genj-studio[data-workspace] .gs-top .gs-brand{grid-column:1;grid-row:1}

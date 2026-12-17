@@ -1,7 +1,8 @@
 // Local recipes and the existing Zura browser-account image nodes.
+import {resolutionSize} from './studio_resolution.js';
 import {applyImageEditArea} from './studio_image_area_graph.js';
 import {FLUX3_PROMPT_SYSTEMS} from './flux3_prompt_upsampling.js';
-import {editSourceRaster,modelRasterOptions,sourceModelRaster} from './source_model_resolution.js';
+import {editSourceRaster,modelRasterOptions,sourceModelRaster,sourceAlignedRaster} from './source_model_resolution.js';
 import {STUDIO_OPENAI_MODELS,OPENAI_RASTER,studioOpenAIInputs,studioOpenAIRaster} from './studio_openai.js';
 export const IMAGE_MODELS = [
   {id:"flux2",maxReferences:4,name:"FLUX.2 Klein 9B",hint:"Detailed images with optional visual references",model:"flux-2-klein-9b-fp8.safetensors",text:"qwen_3_8b_fp4mixed.safetensors",vae:"flux2-vae.safetensors",type:"flux2",steps:4,latent:"EmptyFlux2LatentImage",url:"https://huggingface.co/black-forest-labs/FLUX.2-klein-9B"},
@@ -22,16 +23,24 @@ export const IMAGE_MODELS = [
     provider:'openai',edit,minReferences:edit?1:0,maxReferences:16,node:'ZuraOpenAIImage',
     hint:'Uses your OpenAI API key and project credits. Reference images are sent to OpenAI.'}))),
 ];
-export const IMAGE_SIZES={auto:[1024,1024],square:[1024,1024],landscape:[1152,768],portrait:[768,1152],custom:[1024,1024]};
+export const IMAGE_SIZES={auto:[1024,1024],source:[1024,1024],square:[1024,1024],landscape:[1152,768],portrait:[768,1152],widescreen:[1280,720],tall:[720,1280],standard:[1152,864],vertical:[864,1152],custom:[1024,1024]};
 const processingDelivery=(processing,original)=>{
   const scale=Math.min(processing.width/original.width,processing.height/original.height);
   return {width:Math.max(1,Math.round(original.width*scale)),height:Math.max(1,Math.round(original.height*scale))};
 };
-export function imageResolutionPlan({model,shape="square",width,height,references=[],edit_area,processingResolution,deliveryResolution,operation}={}){
+export function imageResolutionPlan({model,shape="square",width,height,references=[],edit_area,processingResolution,deliveryResolution,operation,sourceMegapixels}={}){
   const preset=IMAGE_SIZES[shape];
   if(!preset)throw new Error("Choose an available image shape.");
   const recipe=IMAGE_MODELS.find(item=>item.id===model);
   const first=references[0],sourceEdit=!!first&&!recipe?.provider&&(recipe?.edit||operation==='edit');
+  const match=shape==='source';
+  let matched=null;
+  if(match){
+    if(!(first?.width>0&&first?.height>0))throw Error('Add an image with known dimensions to match its ratio.');
+    const cap=modelRasterOptions(recipe,{editArea:!!edit_area?.enabled});
+    const mp=Number(sourceMegapixels)||((width||1024)*(height||1024)/1e6);
+    if(sourceMegapixels||!sourceEdit||processingResolution!=='manual')matched=resolutionSize(first.width/first.height,mp,cap);
+  }
   const explicit=shape==='custom'&&processingResolution!=='auto';
   const exact=explicit&&(!first||operation!=='edit'&&!recipe?.edit||deliveryResolution==='custom');
   const custom=exact?{width,height}:null;
@@ -43,20 +52,29 @@ export function imageResolutionPlan({model,shape="square",width,height,reference
   if(sourceEdit){
     const sourceWidth=Number(first.width),sourceHeight=Number(first.height),manual=processingResolution==='manual';
     let raster;
-    if(manual){
+    if(matched)raster=matched;
+    else if(manual){
       if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)throw Error('Choose a valid processing size.');
       if(!Number.isInteger(sourceWidth)||!Number.isInteger(sourceHeight)||sourceWidth<1||sourceHeight<1)throw Error('Image 1 dimensions are missing. Re-upload it so Studio can read its actual size.');
       const scale=Math.sqrt(width*height/(sourceWidth*sourceHeight));
       raster=sourceModelRaster({width:Math.ceil(sourceWidth*scale),height:Math.ceil(sourceHeight*scale)},modelRasterOptions(recipe,{editArea:!!edit_area?.enabled}));
     }else raster=editSourceRaster(references,recipe,{editArea:!!edit_area?.enabled});
     const processing={width:raster.width,height:raster.height},original={width:sourceWidth,height:sourceHeight};
-    return {processing,output:custom||(deliveryResolution==='processing'?processingDelivery(processing,original):original),original,sourceEdit:true,auto:!manual,delivery:custom?'custom':deliveryResolution==='processing'?'processing':'original'};
+    return {processing,output:custom||(deliveryResolution==='processing'?processingDelivery(processing,original):original),original,sourceEdit:true,auto:!manual&&!match,delivery:custom?'custom':deliveryResolution==='processing'?'processing':'original'};
   }
   let size;
   const auto=shape==='auto'&&processingResolution!=='manual';
-  if(auto&&first?.width&&first?.height){
-    const raster=recipe?.apiModel?studioOpenAIRaster(first.width,first.height):sourceModelRaster(first,modelRasterOptions(recipe));
-    size=[raster.width,raster.height];
+  if(matched)size=[matched.width,matched.height];
+  else if(auto&&first?.width&&first?.height){
+    if(recipe?.provider&&!recipe.apiModel){
+      // Browser Auto ignores the custom dimensions. Keep its numeric fields valid
+      // without imposing a local diffusion model's canvas limit on the upload.
+      const cap=modelRasterOptions(recipe),aligned=sourceAlignedRaster(first.width,first.height,cap);
+      size=aligned.width<=cap.max&&aligned.height<=cap.max&&aligned.width*aligned.height<=cap.maxPixels?[aligned.width,aligned.height]:[1024,1024];
+    }else{
+      const raster=recipe?.apiModel?studioOpenAIRaster(first.width,first.height):sourceModelRaster(first,modelRasterOptions(recipe));
+      size=[raster.width,raster.height];
+    }
   }else size=auto?[1024,1024]:[width??preset[0],height??preset[1]];
   if(size.some(v=>!Number.isInteger(v)))throw new Error("Width and height must be whole numbers.");
   if(!recipe?.provider){const raster=sourceModelRaster({width:size[0],height:size[1]},modelRasterOptions(recipe));size=[raster.width,raster.height];}
@@ -66,7 +84,7 @@ export function imageResolutionPlan({model,shape="square",width,height,reference
   return {processing,output:custom||(originalDelivery?original:recipe?.apiModel&&!auto?requested:processing),original,sourceEdit:false,auto,delivery:custom?'custom':originalDelivery?'original':'processing'};
 }
 export function imageDimensions(config={}){const {processing}=imageResolutionPlan(config);return [processing.width,processing.height];}
-function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,height,references=[],loras=[],edit_area,processingResolution,deliveryResolution,operation,openAIQuality,openAIBackground}={}){
+function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,height,references=[],loras=[],edit_area,processingResolution,deliveryResolution,sourceMegapixels,operation,openAIQuality,openAIBackground}={}){
   const recipe=IMAGE_MODELS.find(m=>m.id===model);
   if(!recipe || !IMAGE_SIZES[shape])throw new Error("Choose an available model and image shape.");
   if(typeof prompt!=="string" || !prompt.trim())throw new Error("Describe the image you want to create.");
@@ -74,7 +92,7 @@ function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,
   if(!Array.isArray(references)||references.length>recipe.maxReferences)throw new Error(`${recipe.name} supports ${recipe.maxReferences} reference images in this workflow.`);
   if(references.length<(recipe.minReferences||0))throw new Error("Add the image you want to edit first. Extra images are optional references.");
   if(references.some(r=>!r||typeof r.file!=="string"||!r.file||r.file.includes("..")))throw new Error("Upload each reference image before generating.");
-  const plan=imageResolutionPlan({model,shape,width,height,references,edit_area,processingResolution,deliveryResolution,operation}),sourceRaster=plan.sourceEdit?plan:null;
+  const plan=imageResolutionPlan({model,shape,width,height,references,edit_area,processingResolution,deliveryResolution,operation,sourceMegapixels}),sourceRaster=plan.sourceEdit?plan:null;
   [width,height]=[plan.processing.width,plan.processing.height];
   const restoreSize=sourceRaster?plan.original:{width,height};
   if(recipe.provider){
@@ -82,7 +100,13 @@ function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,
     const inputs=recipe.apiModel?studioOpenAIInputs({prompt:prompt.trim(),apiModel:recipe.apiModel,
       size:plan.auto&&!references.length?'auto':'Custom',width,height,quality:openAIQuality,background:openAIBackground})
       :{prompt:prompt.trim(),size:plan.auto?'Auto':'Custom',custom_width:width,custom_height:height,timeout_seconds:300};
-    const graph={};references.forEach((ref,i)=>{graph[`reference_${i+1}`]={class_type:'LoadImage',inputs:{image:ref.file}};inputs[recipe.apiModel&&!i?'reference':`reference_${i+1}`]=[`reference_${i+1}`,0];});
+    const graph={};references.forEach((ref,i)=>{graph[`reference_${i+1}`]={class_type:'LoadImage',inputs:{image:ref.file}};let input=[`reference_${i+1}`,0];
+      if(recipe.apiModel&&(i||!edit_area?.enabled)){
+        const key=`rgba_reference_${i+1}`;
+        graph[key]={class_type:'JoinImageWithAlpha',inputs:{image:input,alpha:[`reference_${i+1}`,1]}};
+        input=[key,0];
+      }
+      inputs[recipe.apiModel&&!i?'reference':`reference_${i+1}`]=input;});
     graph.browser_image={class_type:recipe.node,_meta:{title:`Generate with ${recipe.name} · ${recipe.apiModel?'OpenAI API key':'browser account'}`},inputs};
     graph.save={class_type:'SaveImage',inputs:{images:['browser_image',0],filename_prefix:'zura_images/'+recipe.provider}};
     return graph;
@@ -251,7 +275,14 @@ export function buildImageGraph(config={}){
     graph.canonical_layer_size={class_type:'ImageScale',_meta:{title:'Keep image layers in source coordinates'},inputs:{image:canonical,upscale_method:'lanczos',width:plan.original.width,height:plan.original.height,crop:'disabled'}};
     canonical=['canonical_layer_size',0];
   }
-  if(config.retain_layer_context===true&&config.image_layer_base)graph.save_layer={...graph.save,_meta:{title:'Retain source-sized image layer'},inputs:{...graph.save.inputs,images:canonical}};
+  if(config.retain_layer_context===true&&config.image_layer_base){
+    // Neither sampler output is a delivery. Only the verified layer composite
+    // may be mirrored into the artist's configured output folder.
+    graph.save.inputs.filename_prefix='zura_working_layers/intermediate';
+    graph.save._meta={title:'Working preview before compositing'};
+    graph.save_layer={...graph.save,_meta:{title:'Retain source-sized image layer'},
+      inputs:{...graph.save.inputs,filename_prefix:'zura_working_layers/source',images:canonical}};
+  }
   const output=plan.output,recipe=IMAGE_MODELS.find(item=>item.id===model);
   const needsDeliveryScale=plan.delivery==='custom'||!!recipe?.apiModel&&(!plan.auto||!!config.references?.length)&&!config.edit_area?.enabled||
     plan.delivery==='processing'&&!!plan.original&&(config.operation==='edit'||recipe?.edit)&&(!provider||config.deliveryResolution==='processing')||

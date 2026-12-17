@@ -42,7 +42,9 @@ class Pricing(unittest.IsolatedAsyncioTestCase):
             {"type": "text"}, {"role": "reference_image"},
             {"role": "reference_video"}, {"role": "reference_video"}])).encode()
         tariff = ("| MiniMax H3 Reference to Video | MiniMax H3 | 768P | 27.16 / sec, plus 12.07 / image over 5 |\n"
-                  "2s per video, up to 15s total")
+                  "| MiniMax H3 Reference to Video | Adds **12.07** credits per reference image beyond 5. "
+                  "Reference videos bill at **27.16** credits/sec at 768P or **39.22** credits/sec at 2K. "
+                  "Each reference video counts as at least 2 seconds, up to 15 seconds total. |")
         billing = r"211 credits = \$1 USD"
         client = router.Router({})
         client.call = AsyncMock(return_value=dict(model=router.MODEL, provider="comfy",
@@ -74,7 +76,7 @@ class Pricing(unittest.IsolatedAsyncioTestCase):
             resp = mock.return_value.__aenter__.return_value.get.return_value.__aenter__.return_value
             resp.status = 200
             quote = await client.quote(b"shot")
-        self.assertEqual(quote, {"provider": "fal", "quoted_provider": "fal", "usd": "0.4", "compared": 2})
+        self.assertEqual(quote, {"provider": "fal", "quoted_provider": "fal", "usd": "0.4", "min_usd": "0.2", "compared": 2})
         await client.submit(None, b"shot", quote["provider"], "own")
         client.call.assert_awaited_with(None, "POST", "/requests", payload=b"shot", provider="fal", key="own")
 
@@ -90,10 +92,40 @@ class Pricing(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(media.find_ffmpeg(), "/opt/homebrew/bin/ffmpeg")
             which.assert_called_with("ffmpeg", path="/opt/homebrew/bin:/usr/local/bin")
 
-    def test_no_network_key_fallback(self):
-        request = types.SimpleNamespace(remote="192.0.2.1")
-        with patch.dict(cloud.os.environ, {"COMFY_API_KEY": "test-only"}), self.assertRaises(ValueError):
-            cloud.credentials(request, {})
+    def test_requires_local_online_signed_in_session(self):
+        request = types.SimpleNamespace(remote="127.0.0.1", url=types.SimpleNamespace(host="localhost"))
+        args = types.SimpleNamespace(offline=False, disable_partner_nodes=False)
+        session = dict(auth_token_comfy_org="test.session")
+        with patch.dict(sys.modules, {"comfy.cli_args": types.SimpleNamespace(args=args)}), \
+                patch.dict("os.environ", {"COMFY_API_KEY": "test-only"}), \
+                patch.object(media, "find_ffmpeg", return_value="ffmpeg") as ffmpeg:
+            self.assertTrue(cloud.readiness(request)["available"])
+            self.assertEqual(cloud.credentials(request, session), {"Authorization": "Bearer test.session"})
+            for body in ({}, {"api_key_comfy_org": "key"}, {"auth_token_comfy_org": "comfyui-key"},
+                         {"auth_token_comfy_org": "x\ny"}, {**session, "api_key_comfy_org": "key"}):
+                with self.assertRaisesRegex(ValueError, "Sign in"):
+                    cloud.credentials(request, body)
+            for flag in ("offline", "disable_partner_nodes"):
+                with patch.object(args, flag, True), self.assertRaisesRegex(ValueError, "disabled"):
+                    cloud.credentials(request, session)
+            with patch.object(request, "remote", "192.0.2.1"), self.assertRaisesRegex(ValueError, "localhost"):
+                cloud.credentials(request, session)
+            ffmpeg.return_value = None
+            self.assertFalse(cloud.readiness(request)["available"])
+
+    async def test_request_limits_and_account_errors(self):
+        client = router.Router({"Authorization": "Bearer test.session"})
+        session = MagicMock()
+        response = session.request.return_value.__aenter__.return_value
+        response.headers = {}
+        for code, message in [(401, "Sign in"), (402, "insufficient credits"), (403, "permissions")]:
+            response.status = code
+            with self.assertRaisesRegex(ValueError, message):
+                await client.submit(session, b"shot", "", "receipt")
+        args = session.request.call_args.kwargs
+        self.assertEqual(args["params"], {"reject_unknown_fields": "true"})
+        self.assertFalse(args["allow_redirects"])
+        self.assertEqual(args["headers"]["Idempotency-Key"], "receipt")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg needed")
@@ -136,7 +168,7 @@ class CloudRender(unittest.IsolatedAsyncioTestCase):
         async def download(session, request_id, target):
             shutil.copyfile(self.video, target)
             return True
-        api = types.SimpleNamespace(quote=AsyncMock(return_value={"usd": "0.5", "provider": "", "compared": 1}),
+        api = types.SimpleNamespace(auth={"Authorization": "Bearer active"}, quote=AsyncMock(return_value={"usd": "0.5", "provider": "", "compared": 1}),
                                     submit=AsyncMock(return_value="receipt"), download=download)
         quote = await self.jobs.quote({"mode": "viewport", "project": p["id"]}, api)
         api.submit.assert_not_awaited()
@@ -147,9 +179,12 @@ class CloudRender(unittest.IsolatedAsyncioTestCase):
         self.assertIn("@Video1", prompt)
         self.assertIn("@Image1", prompt)
         self.assertIn("A brass train.", prompt)
-        self.jobs.confirm(quote["id"])
+        with self.assertRaisesRegex(ValueError, "session changed"):
+            self.jobs.confirm(quote["id"], {"Authorization": "Bearer previous"})
+        api.submit.assert_not_awaited()
+        self.jobs.confirm(quote["id"], api.auth)
         with self.assertRaises(ValueError):
-            self.jobs.confirm(quote["id"])
+            self.jobs.confirm(quote["id"], api.auth)
         await self.jobs.running[quote["id"]][0]
         api.submit.assert_awaited_once()
         self.assertEqual(api.submit.await_args.args[1], api.quote.await_args.args[0])
@@ -165,6 +200,41 @@ class CloudRender(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(output.streams.audio)
         self.assertTrue((self.root / file["subfolder"] / file["preview"]["filename"]).is_file())
         self.assertNotIn("base64", json.dumps(job))
+
+    async def test_stale_and_duplicate_quotes_are_rejected(self):
+        p = self.project()
+        api = types.SimpleNamespace(auth={"Authorization": "Bearer active"},
+                                    quote=AsyncMock(return_value={"usd": "0.5", "provider": "", "compared": 1}),
+                                    submit=AsyncMock())
+        request = {"mode": "viewport", "project": p["id"]}
+        with self.assertRaisesRegex(ValueError, "another window"):
+            await self.jobs.quote({**request, "updated": p["updated"] - 5}, api)
+        api.quote.assert_not_awaited()
+        quote = await self.jobs.quote({**request, "updated": p["updated"]}, api)
+        p["config"]["seed"] += 1
+        self.store.save(p)
+        with self.assertRaisesRegex(ValueError, "shot changed"):
+            self.jobs.confirm(quote["id"], api.auth)
+        api.submit.assert_not_awaited()
+        self.assertEqual(self.store.load(p["id"])["phase"], "new")
+
+    async def test_unpadded_still_and_bad_seed(self):
+        p = self.project()
+        p["config"].update(viewport_audio="generate", h3_viewport_guide="clay")
+        p["source"] = dict(file="genj_studio/look.png", sha=studio.sha(self.photo),
+                           asset_kind="image", width=512, height=288)
+        p["references"] = []
+        plan = media.viewport_plan(p)
+        self.assertEqual((plan["width"], plan["height"]), (1280, 720))
+        payload, summary = media.prepare(plan)
+        self.assertEqual(summary["ratio"], "16:9")
+        self.assertEqual(json.loads(payload)["content"][1]["role"], "reference_image")
+        for seed in (-1, 2**32, True):
+            with self.assertRaisesRegex(ValueError, "seed"):
+                media.prepare({**plan, "seed": seed})
+        for setting in ("viewport_keyframes", "viewport_character_pose", "ae_frame_contract"):
+            with self.assertRaisesRegex(ValueError, "Local"):
+                media.viewport_plan({**p, "config": {**p["config"], setting: True}})
 
     def test_director_media_and_limits(self):
         folder = self.root / "zura_director"

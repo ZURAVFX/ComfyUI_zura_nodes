@@ -74,6 +74,27 @@ class H3ViewportRenderTests(unittest.TestCase):
             self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], steps)
             self.assertEqual(graph["h3_references"]["inputs"]["ref_image_size"], "match")
 
+    def test_staged_camera_guidance_can_use_a_footage_opening(self):
+        project=self.project()
+        project['config']['h3_viewport_guide']='clay'
+        project['look_mode']='build'
+        project.pop('starting_asset',None)
+        project['viewport_footage']={'file':'scene.mp4','duration':5}
+        project['viewport_references']=[]
+        with patch.object(studio, 'assert_approved'), patch.object(studio, 'check_asset'), patch('av.open',return_value=self.media_container(5)):
+            graph=h3.build_h3_viewport_graph(project)
+        refs=graph['h3_references']['inputs']
+        self.assertEqual(refs['ref_videos.ref_video_0'],['h3_original_frames',0])
+        self.assertNotIn('ref_videos.ref_video_1',refs)
+        self.assertEqual(refs['ref_images.ref_image_0'],['h3_footage_opening',0])
+        self.assertEqual(graph['h3_viewport_control']['inputs']['control_video'],['h3_viewport_data',0])
+        self.assertEqual(graph['h3_footage_start']['inputs']['video'],['h3_original_footage',0])
+        self.assertLess(graph['h3_footage_start']['inputs']['duration'],1)
+        self.assertEqual(graph['h3_footage_opening']['inputs']['images'],['h3_footage_start_frames',0])
+        self.assertEqual(graph['h3_footage_start_frames']['inputs']['video'],['h3_footage_start',0])
+        self.assertEqual(graph['h3_footage_anchor']['inputs']['frame_idx'],0)
+        self.assertEqual(graph['h3_footage_anchor']['inputs']['image'],['h3_footage_opening',0])
+
     def test_union_viewport_guides_use_motion_control_and_keep_look_references(self):
         for guide, description in (("clay", "clay viewport render"), ("depth", "Blender depth pass")):
             with self.subTest(guide=guide):
@@ -239,7 +260,14 @@ class H3ViewportRenderTests(unittest.TestCase):
             graph, stage = studio.editable_graph(project)
         self.assertEqual(stage, "h3")
         self.assertNotIn("h3_viewport_clip", graph)
-        self.assertEqual(graph["h3_references"]["inputs"]["ref_images.ref_image_0"], ["h3_viewport_image_1", 0])
+        working = graph["h3_layout_working"]["inputs"]
+        self.assertEqual(working["image"], ["h3_viewport_image_1", 0])
+        self.assertEqual((working["width"], working["height"], working["crop"]), (1280, 736, "disabled"))
+        self.assertEqual(graph["h3_references"]["inputs"]["ref_images.ref_image_0"], ["h3_layout_working", 0])
+        restore = graph["h3_layout_restore"]["inputs"]
+        self.assertEqual((restore["width"], restore["height"], restore["crop"]), (1280, 720, "disabled"))
+        self.assertEqual(restore["image"], ["h3_trim", 0])
+        self.assertEqual(graph["h3_video"]["inputs"]["images"], ["h3_layout_restore", 0])
         self.assertEqual(graph["h3_trim"]["inputs"]["num_frames"], 54)
         self.assertEqual(graph["h3_video"]["inputs"]["audio"], ["h3_generated_audio", 0])
         self.assertEqual(graph["h3_export"]["class_type"], "ZuraSaveProRes4444")

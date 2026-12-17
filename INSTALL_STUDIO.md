@@ -1,14 +1,19 @@
-# Install Zura Studio
+# Install or update Zura Studio
 
-Character performance offers Wan, MiniMax H3 and LTX 2.5, including the approved original-audio, replacement-dialogue and silent-footage paths. Wan offers precise masked replacement; H3 uses selection/depth guidance; LTX recreates the whole frame. Viewport to final offers H3. LTX viewport remains excluded after its separate rejected test. H3 Head & face is a separate two-second original-audio option. Download only the model for your chosen task. See [approved workflows](docs/APPROVED_WORKFLOWS.md) and the [current scope](docs/STUDIO_VERIFIED_SCOPE.md).
+Zura Studio comes with **Zura Nodes** for ComfyUI. Keep one copy in the ComfyUI installation you actually open. You can start with a supported hosted workflow without downloading a local video model.
 
-Zura Studio is included in the official **Zura Nodes** ComfyUI pack. The pack is code; video model weights are separate downloads and are not included.
+## Start with ComfyUI Manager
 
-## Install the pack
+1. Open **Manager → Install Custom Nodes**, search for **Zura Nodes** and check that the publisher is **ZURAVFX**. Choose **Install**, or **Update** if it is already installed.
+2. Wait for any running jobs to finish. Restart that ComfyUI instance and refresh the window.
+3. Click **Zura Studio** on the graph or use **Zura → Open Zura Studio**. Choose Image, Video or Audio and a workflow.
+4. Open **Setup**. Check the active folders and missing nodes before downloading anything. For supported hosted shots, choose the cloud option and use the normal Comfy sign-in. [Compare render routes](docs/STUDIO_CLOUD_ROUTES.md).
 
-When an approved version is available, open **ComfyUI Manager > Install Custom Nodes**, search for **Zura Nodes**, and install the entry published by **ZURAVFX**. Manager installs the pack's Python requirements for you. If the release is still awaiting Registry review or Manager cannot install it, use the official GitHub ZIP below. Restart ComfyUI, then choose **Zura → Open Zura Studio** in the ComfyUI menu (or add the optional **Open Zura Studio** launcher node).
+**Already have Studio?** Update the same pack through the same channel. Back up any local edits first. Keep models, input, output and user folders. If you installed from Git, update the existing checkout with a fast-forward and install any changed requirements in the same environment. Avoid adding a second ZIP beside a Git or Manager installation.
 
-If Manager is unavailable, download the current ZIP from the official [Zura Nodes GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases). Extract it to `ComfyUI/custom_nodes/ComfyUI_zura_nodes` so that `requirements.txt` is directly inside that folder.
+## If Manager has no approved version
+
+Download the current ZIP from the official [Zura Nodes GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases). Extract it to `ComfyUI/custom_nodes/ComfyUI_zura_nodes` so that `requirements.txt` is directly inside that folder.
 
 For a Windows portable ComfyUI install, open Command Prompt in the portable folder and run:
 
@@ -17,6 +22,13 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI_zura_no
 ```
 
 For a virtual-environment install, use that installation's Python in place of `python_embeded\python.exe`. Restart ComfyUI after installation. Do not install a similarly named fork.
+
+## If Studio does not appear
+
+- Check the startup log for a failed import. A missing Python package usually means requirements were installed into a different Python environment.
+- Confirm the installed folder contains both `__init__.py` and `requirements.txt` directly inside it. Remove any extra directory level from the extracted ZIP.
+- If a node pack is already installed, enable it in this ComfyUI instance and restart before trying another download.
+- For video work, make sure FFmpeg and FFprobe are available. For local Director with a video cue, enable Video Helper Suite and KJNodes. LTX Director uses WhatDreamsCost-ComfyUI. H3 Director uses the MiniMax H3 Director extension. Studio checks the actual loaded nodes.
 
 ## Install models for your selected mode
 

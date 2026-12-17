@@ -61,7 +61,7 @@ export class RippleImageHandoff {
       const upload=await o.api.fetchApi('/upload/image',{method:'POST',body:form});check();const image=await upload.json();check();if(!upload.ok||!image.name)throw Error(image.error||'Could not prepare the frame for editing.');
       await o.imageArea?.flush();check();
       const previous={config:o.config(),selectedFile:o.items[o.selectedImage]?.file||null};
-      this.request={id:crypto.randomUUID(),aeParent,workspace,anchor,key,width:workspace.source.width,height:workspace.source.height,previous};
+      this.request={id:crypto.randomUUID(),aeParent,workspace,anchor,key,width:workspace.source.width,height:workspace.source.height,previous,preparing:true};
       if(!this.persist(this.request)){this.clear();throw Error('Browser storage is unavailable. Free storage before editing a tracked keyframe.');}
       const request=this.request;o.show('image');if(!o.models.length)void o.loadModels();this.check(request);
       await o.setImageOperation('edit',{useCanvas:false});this.check(request);
@@ -72,6 +72,7 @@ export class RippleImageHandoff {
       o.$('shape').value='auto';o.$('width').value=request.width;o.$('height').value=request.height;
       o.imageProcessingResolution='auto';o.imageDeliveryResolution='original';
       o.$('prompt').value=workspace.$('prompt').value;o.selectedImage=-1;
+      request.preparing=false;
       o.save();o.render();o.renderGallery();this.syncImageUI();workspace.message('');
     }catch(error){
       if(this.request&&this.request.workspace===workspace){if(o.mode==='image')await this.leave();else this.clear();}
@@ -135,7 +136,8 @@ export class RippleImageHandoff {
     o.references=(c.references||[]).map(r=>({...r}));o.imageLoras=c.loras||[];o.editMainMissing=!!c.editMainMissing;o.autoCanvasSuppressed=!!c.autoCanvasSuppressed;
     o.imageArea?.restore(c.edit_area||null);
     for(const id of ['model','shape','width','height','seed','prompt'])o.$(id).value=c[id]??'';o.$('random').checked=c.random;
-    o.imageProcessingResolution=c.processingResolution;o.imageDeliveryResolution=c.deliveryResolution;
+    o.imageSourceMP=c.sourceMegapixels;o.imageProcessingResolution=c.processingResolution;o.imageDeliveryResolution=c.deliveryResolution;
+    const background=o.$('openai-background');if(background)background.value=c.openAIBackground||'opaque';
     const quality=o.$('openai-quality');if(quality)quality.value=c.openAIQuality||'auto';
     const previous=request.previous.selectedFile;
     o.selectedImage=previous?o.items.findIndex(item=>item.file?.filename===previous.filename&&(item.file?.subfolder||'')===(previous.subfolder||'')&&(item.file?.type||'output')===(previous.type||'output')):-1;

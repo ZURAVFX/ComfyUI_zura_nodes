@@ -1,6 +1,7 @@
 """Real ProRes output: codec, working RGB, exact cadence and float limits."""
 import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -17,10 +18,35 @@ import v2_bootstrap
 name='ComfyUI_zura_nodes.artist_studio'
 if name not in sys.modules:
     package=types.ModuleType(name);package.__path__=[str(v2_bootstrap.ROOT/'artist_studio')];sys.modules[name]=package
+# Load only the real media resolver; importing the entire Paintout package
+# would register ComfyUI routes in this standalone test.
+paintout_name='ComfyUI_zura_nodes.paintout'
+if paintout_name not in sys.modules:
+    package=types.ModuleType(paintout_name);package.__path__=[str(v2_bootstrap.ROOT/'paintout')];sys.modules[paintout_name]=package
 prores=importlib.import_module(name+'.hdr_prores')
 
 @unittest.skipUnless(shutil.which('ffmpeg'),'FFmpeg required')
 class ProResTests(unittest.TestCase):
+    def test_portable_ffmpeg_writes_master_and_browser_preview_without_path(self):
+        ffmpeg = Path(shutil.which('ffmpeg')).resolve()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            local = root/'ffmpeg'/'bin'/('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg')
+            local.parent.mkdir(parents=True)
+            try:
+                local.hardlink_to(ffmpeg)
+            except OSError:
+                shutil.copy2(ffmpeg, local)
+            folder_paths = types.ModuleType('folder_paths')
+            folder_paths.base_path = str(root)
+            with patch.dict(sys.modules, {'folder_paths': folder_paths}), patch.object(shutil, 'which', return_value=None):
+                master = prores.write_prores4444([np.full((32,32,3),.5,dtype=np.float32)], root/'master.mov',
+                                                   width=32, height=32, count=1, fps=25, source_space='srgb_display')
+                preview = prores.make_sdr_preview(master)
+            self.assertEqual(prores.inspect_prores4444(master)['codec'],'prores4444')
+            with av.open(str(preview)) as container:
+                self.assertEqual(container.streams.video[0].codec_context.name, 'h264')
+
     def test_raw_rgb_and_fractional_cadence(self):
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'master.mov'

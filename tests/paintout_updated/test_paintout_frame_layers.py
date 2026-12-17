@@ -1,5 +1,7 @@
 """Clean-frame layers remain independent when earlier cumulative edits are deleted."""
+import base64
 import importlib.util
+import io
 import pathlib
 import sys
 import tempfile
@@ -15,6 +17,20 @@ layers=importlib.util.module_from_spec(spec);sys.modules[spec.name]=layers;spec.
 
 
 class PaintLayerTests(unittest.TestCase):
+    def test_solo_preview_shows_the_same_alpha_as_the_composite(self):
+        rgb = np.ones((16, 16, 3), dtype=np.float32)
+        mask = np.zeros((16, 16), dtype=np.float32)
+        mask[3:13, 3:13] = 1
+        protect = np.zeros_like(mask)
+        protect[8, 8] = 1
+        layer = rgb, mask, 4, 0, .75, 1
+        result = layers.solo_preview(layer, protect, False)
+        image = np.asarray(Image.open(io.BytesIO(base64.b64decode(result['preview'].split(',', 1)[1]))))
+        composite = layers.compose_pixels(np.zeros_like(rgb), [layer], protect)
+        np.testing.assert_array_equal(image[..., 3], np.round(composite[..., 0] * 255).astype(np.uint8))
+        self.assertEqual(image[8, 8, 3], 0)
+        self.assertGreater(image[7, 7, 3], image[7, 2, 3])
+
     def test_unmasked_second_edit_does_not_bake_in_lower_layer(self):
         original = np.zeros((12, 16, 3), dtype=np.float32)
         first = original.copy()

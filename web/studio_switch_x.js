@@ -27,6 +27,7 @@ export class SwitchXWorkspace {
     }catch{}
     const draft=saved.config||{};
     this.config=Object.fromEntries(Object.entries(initial).map(([key,value])=>[key,draft[key]??value]));
+    this.config.mainRatio=draft.mainRatio??(saved.config?'reference':'source');
     if(draft.scale==null && draft.side!=null)this.config.scale='legacy';
     this.config.pinnedFrames=draft.pinnedFrames||{};
     this.job=saved.job;
@@ -65,6 +66,7 @@ export class SwitchXWorkspace {
         <div class="zs-switch-tools"><label>Workflow<select class="zu-select" data-method><option value="native">Native Ref2VA</option><option value="masked">Mask-guided Ref2VA</option><option value="environment">Environment Swap</option></select></label>
           <label>Audio<select class="zu-select" data-audiomode><option value="source">Source audio</option><option value="upload">Choose audio</option><option value="mute">Silent</option></select></label>
           <label data-legacy-size><span class="zs-switch-scale-label">Processing resolution <span data-scale-label></span></span><input data-scale type="range" min="25" max="100" step="1"></label>
+          <label data-environment-ratio hidden>Framing<select aria-label="Main plate framing" data-mainratio><option value="source">Match source ratio</option><option value="reference">Match reference ratio</option></select></label>
           <label data-environment-size hidden><span class="zs-switch-scale-label">Main plate <output data-main-mp-label></output></span><input aria-label="Main plate megapixels" data-mainmegapixels type="range" min=".25" max="${maxMP}" step=".05"></label>
         </div><output data-processing-size class="zs-switch-size" aria-live="polite"></output>
         <div class="zs-switch-segments zs-switch-settings">
@@ -117,6 +119,9 @@ export class SwitchXWorkspace {
       };
       slider.onchange=()=>{clearTimeout(this.scaleTimer);this.render();};
     }
+    this.$('mainratio').onchange=event=>{
+      this.config.mainRatio=event.target.value;this.save();this.render();
+    };
     const scale=this.$('scale');
     this.syncScale();
     scale.oninput=()=>{
@@ -185,6 +190,7 @@ export class SwitchXWorkspace {
   reset(){
     if(this.busy())return false;
     this.config={...initial,method:this.config.method,refs:[],pinnedFrames:{}};
+    this.config.mainRatio='source';
     this.results={};this.result=null;this.view='source';this.sourceMeta=null;this.metaSource='';this.sizeError='';this.compareTime=0;
     for(const [key,value] of Object.entries(this.config)){
       const field=this.$(key);
@@ -212,6 +218,8 @@ export class SwitchXWorkspace {
     this.$('segment-length').hidden=!environment&&!this.config.segmented;
     this.$('legacy-size').hidden=environment;
     this.$('environment-size').hidden=!environment;
+    this.$('environment-ratio').hidden=!environment||!this.config.refs.length;
+    this.$('mainratio').value=this.config.mainRatio;
     this.$('framing-setting').hidden=!environment;
     this.syncMegapixels();
     this.renderSubjectDetail();
@@ -225,7 +233,9 @@ export class SwitchXWorkspace {
     this.$('shot-meta').textContent=meta?Math.round(meta.frames)+' frames · '+Number(meta.fps.toFixed(3))+' fps':'';
     const size=this.$('processing-size');
     const sourceDelivery=!environment&&(masked||this.config.segmented&&this.config.fasterSegments);
-    size.textContent=meta?`${meta.width} × ${meta.height} processing · ${sourceDelivery?meta.sourceWidth:meta.width} × ${sourceDelivery?meta.sourceHeight:meta.height} output`:this.sizeError||'';
+    const outputWidth=sourceDelivery?meta?.sourceWidth:meta?.outputWidth??meta?.width;
+    const outputHeight=sourceDelivery?meta?.sourceHeight:meta?.outputHeight??meta?.height;
+    size.textContent=meta?((meta.width===outputWidth&&meta.height===outputHeight?'':`Processing ${meta.width} × ${meta.height} · `)+`Output ${outputWidth} × ${outputHeight}`):this.sizeError||'';
     size.hidden=!size.textContent;
     this.$('selection-scrub').hidden=this.view!=='matte'||!this.config.source||!this.config.matte;
     const frame=Math.max(0,Math.min((meta?.frames||1)-1,Math.round((this.compareTime||0)*(meta?.fps||24))));
@@ -249,6 +259,7 @@ export class SwitchXWorkspace {
         const img=strip.ownerDocument.createElement('img');
         img.src=fileUrl({filename,subfolder:parts.join('/'),type:'input'});
         img.alt='Picture '+(i+1)+' · '+filename;img.title=img.alt;
+        img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-label','Preview '+img.alt);
         const card=strip.ownerDocument.createElement('div');
         const title=strip.ownerDocument.createElement('span');
         title.textContent='Picture '+(i+1);
@@ -365,7 +376,7 @@ export class SwitchXWorkspace {
   }
   sourceRequest(){
     const {source,scale,side,segmented,fasterSegments}=this.config;
-    if(this.environment)return {source,method:'environment',mainMegapixels:this.config.mainMegapixels,refs:this.config.refs.slice(0,1)};
+    if(this.environment)return {source,method:'environment',mainMegapixels:this.config.mainMegapixels,refs:this.config.refs.slice(0,1),...(this.config.mainRatio?{mainRatio:this.config.mainRatio}:{})};
     const request=scale==='legacy'?{source,side}:{source,scale:Number(scale)};
     return segmented&&fasterSegments?{...request,segmented,fasterSegments}:request;
   }

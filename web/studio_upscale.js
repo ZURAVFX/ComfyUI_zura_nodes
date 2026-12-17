@@ -23,12 +23,13 @@ const outputFile=(output,extension)=>Object.values(output||{}).flat().find(
 function completedVideo(entry,config){
   if(entry?.status?.status_str!=='success')return null;
   const outputs=entry.outputs||{};
-  const master=outputFile(outputs.zura_hdr_save_video||outputs.save,config.model===H3_IC_REFINE?/\.mp4$/i:/\.mov$/i);
+  const h3=config.model===H3_IC_REFINE||entry.prompt?.[2]?.save?.class_type==='H3VideoUpsamplerToFile';
+  const master=outputFile(outputs.zura_hdr_save_video||outputs.save,h3?/\.mp4$/i:/\.mov$/i);
   if(!master)return null;
   const preview=outputFile(outputs.zura_hdr_save_preview,/\.mp4$/i);
   const archive=outputFile(outputs.zura_hdr_archive,/\.zip$/i);
   const exports=captureResultExports(archive?{zura_exports:[{role:'exr',file:archive}]}:outputs.save);
-  return {file:preview?{...master,preview}:master,config,exports,tail:outputFile(outputs.save_tail,/\.mov$/i)};
+  return {file:preview?{...master,preview}:master,config:h3?{...config,model:H3_IC_REFINE}:config,exports,tail:outputFile(outputs.save_tail,/\.mov$/i)};
 }
 
 export class UpscaleWorkspace{
@@ -144,7 +145,7 @@ export class UpscaleWorkspace{
       this.updateAvailability();
       this.save();
       this.render();
-      void this.checkModels();
+      if(!this.modelInfo)void this.checkModels();
     };
     if(extending){
       this.extendSizePicker=new ResolutionPicker(this.$('extend-size'),{
@@ -170,7 +171,7 @@ export class UpscaleWorkspace{
         };
       }
       this.$('audio').checked=this.extension.audio;
-      this.$('audio').onchange=()=>{this.extension.audio=this.$('audio').checked;this.save();};
+      this.$('audio').onchange=()=>{this.extension.audio=this.$('audio').checked;this.updateAvailability();this.save();this.render();};
       this.$('tail-view').onclick=()=>this.preview(this.view==='tail'?'result':'tail');
     }
     this.$('prompt').value=this.prompt;
@@ -226,7 +227,7 @@ export class UpscaleWorkspace{
       if(this.$('status').textContent==='Preparing a browser preview…')this.message('');
     });
     this.nodeProgress=installOwnedNodeProgress(this.api,()=>this.job,(job,now)=>this.renderRunning(job,now));
-    this.view=this.result?'result':'source';
+    this.view=saved.view==='source'?'source':saved.view==='tail'&&this.result?.tail?'tail':this.result?'result':'source';
     this.render();
   }
 
@@ -294,7 +295,7 @@ export class UpscaleWorkspace{
   save(){
     try{
       const {source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}=this;
-      this.storage.setItem(this.key,JSON.stringify({extension:this.extension,extendOutput:this.extendOutput,source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}));
+      this.storage.setItem(this.key,JSON.stringify({extension:this.extension,extendOutput:this.extendOutput,view:this.view==='frame'?'source':this.view,source,range,detail,model,result,job,pendingSubmission,prompt,negativePrompt,refineScale,refineOutput,rtxScale,rtxQuality,rtxStrength,h3Megapixels}));
       return true;
     }catch{return false;}
   }
@@ -318,7 +319,8 @@ export class UpscaleWorkspace{
       this.render();
       return;
     }
-    this.view=view==='tail'&&this.result?.tail?'tail':view==='result'&&this.result?'result':'source';
+    const next=view==='tail'&&this.result?.tail?'tail':view==='result'&&this.result?'result':'source';
+    if(next!==this.view){this.view=next;this.save();}
     const file=this.view==='tail'?this.result.tail:this.view==='result'?this.result.file:null;
     const url=file?this.fileURL(playbackFile(file)):this.sourceURL();
     this.video.hidden=!url;
@@ -383,9 +385,9 @@ export class UpscaleWorkspace{
       const outputSize=plan?.output??extendOutputSize(source?.width,source?.height,this.extendOutput);
       const locked=!!this.modelInfo&&!supportsExtendOutput(this.modelInfo);
       const hint=locked?'Restart ComfyUI to change the output size.':plan
-        ?`H3 generates at ${plan.width} × ${plan.height}. Both exports use the selected output size. Different aspect ratios add padding.`
-        :'Add a video to match its resolution or proportions.';
-      this.extendSizePicker.sync(this.extendOutput,outputSize,{busy,locked,hint});
+        ?`H3 processing ${plan.width} × ${plan.height} px.${Math.abs(plan.output.width/plan.output.height-source.width/source.height)>.01?' The footage is fitted with padding.':''}`
+        :'Add a video to match its size.';
+      this.extendSizePicker.sync(this.extendOutput,outputSize,{busy,locked,hint,sourceAvailable:!!source?.width&&!!source?.height});
     }
     const output=this.$('refine-output'),canChooseOutput=this.model===HDR_REFINE;
     output.value=canChooseOutput?this.refineOutput:'sdr';
@@ -467,34 +469,42 @@ export class UpscaleWorkspace{
       if(!response.ok||!asset.id||!asset.file)throw Error(asset.error||'Could not upload this video.');
       const info=await this.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+'/ripple',{});
       if(this.disposed||controller.signal.aborted)return;
-      const hdr=HDR.has(info.resolved_colour);
-      const fps=Number(info.fps),duration=Number(asset.duration);
-      if(![fps,duration,info.width,info.height].every(value=>Number.isFinite(value)&&value>0)||!Number.isInteger(info.frames)||info.frames<1)throw Error('Could not read this clip’s dimensions or timing.');
-      this.source={id:asset.id,file:asset.file,name:asset.name||file.name,width:info.width,
-        height:info.height,frames:info.frames,fps,duration,hdr,thumbnailURL:asset.thumbnail_url||info.thumbnail_url};
-      this.setPlayback(info);
-      if(!this.extending&&(hdr&&this.model!==HDR_REFINE||!hdr&&this.model===HDR_REFINE)){
-        this.model=hdr?HDR_REFINE:DEFAULT_UPSCALE_MODEL;
-        this.$('model').value=this.model;
-        this.updateAvailability();
-      }
-      this.range=null;
-      this.result=this.frameReview=null;
-      if(this.extending)this.$('trim').open=true;
-      this.save();
-      this.preview('source');
+      this.setSourceAsset(asset,info);
     }catch(error){if(!this.disposed)this.message(controller.signal.aborted?'Upload cancelled.':error.message);}
     finally{this.uploadController=null;if(!this.disposed)this.render();}
   }
 
+  setSourceAsset(asset,info){
+    const hdr=HDR.has(info.resolved_colour);
+    const fps=Number(info.fps),duration=Number(asset.duration);
+    if(![fps,duration,info.width,info.height].every(value=>Number.isFinite(value)&&value>0)||!Number.isInteger(info.frames)||info.frames<1)throw Error('Could not read this clip’s dimensions or timing.');
+    this.source={id:asset.id,file:asset.file,name:asset.name||asset.file,width:info.width,
+      height:info.height,frames:info.frames,fps,duration,hdr,thumbnailURL:asset.thumbnail_url||info.thumbnail_url};
+    this.setPlayback(info);
+    if(!this.extending&&(hdr&&this.model!==HDR_REFINE||!hdr&&this.model===HDR_REFINE)){
+      this.model=hdr?HDR_REFINE:DEFAULT_UPSCALE_MODEL;
+      this.$('model').value=this.model;
+      this.updateAvailability();
+    }
+    this.range=null;
+    this.result=this.frameReview=null;
+    if(this.extending)this.$('trim').open=true;
+    this.save();
+    this.preview('source');
+  }
   updateAvailability(){
-    this.availability=this.modelInfo?(this.extending?extendAvailability:upscaleAvailability)(this.modelInfo,this.model):null;
+    this.availability=this.modelInfo?(this.extending?extendAvailability(this.modelInfo,this.model,this.extension):upscaleAvailability(this.modelInfo,this.model)):null;
     this.modelDownloads.setMissingContext(this.model,this.availability?.missing,this.models[this.model].label);
   }
-  async checkModels(){
+  checkModels(){
+    if(!this.modelCheck)this.modelCheck=this.readModelSetup().finally(()=>{this.modelCheck=null;});
+    return this.modelCheck;
+  }
+  async readModelSetup(){
     try{
-      this.modelInfo=await this.fetch('/object_info');
+      const info=await this.fetch('/object_info');
       if(this.disposed)return null;
+      this.modelInfo=info;
       if(!this.extending){
         const option=this.$('model').querySelector(`option[value="${H3_IC_REFINE}"]`);
         if(option)option.hidden=!upscaleAvailability(this.modelInfo,H3_IC_REFINE).ready;
@@ -693,7 +703,7 @@ export class UpscaleWorkspace{
          !entry.prompt[3]?.['zura_'+this.mode])return;
       const graph=entry.prompt[2];
       const start=graph?.trim?.inputs?.start_time??(Number(graph?.source?.inputs?.start_frame)||0)/source.fps;
-      const result=completedVideo(entry,{start});
+      const result=completedVideo(entry,{start,sourceId:source.id,fps:source.fps});
       if(result)this.showCompletedResult(result);
     }catch{/* The regular workspace remains available while history is offline. */}
     finally{this.restoringResult=false;}

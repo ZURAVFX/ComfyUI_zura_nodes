@@ -59,6 +59,7 @@ export function paintoutHDRFrameLimit(c){
 
 export function paintoutValidation(config={}){
   const c=normalise(config);
+  if(c.resolutionError)return c.resolutionError;
   if(!['targeted','full'].includes(c.mode))return 'Choose targeted paintout or a full-scene clean plate.';
   if(!absolutePath(c.source))return 'Choose the original footage or an image-sequence folder.';
   if(!whole(c.startFrame,0,100000))return 'Start frame must be a whole source-frame number, starting at 0.';

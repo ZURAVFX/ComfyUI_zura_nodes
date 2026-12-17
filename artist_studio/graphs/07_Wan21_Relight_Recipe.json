@@ -14,7 +14,7 @@
       "inputs": {
         "value": 81
       },
-      "class_type": "easy int",
+      "class_type": "PrimitiveInt",
       "_meta": {
         "title": "Inference window: 81 frames"
       }
@@ -140,7 +140,7 @@
       "inputs": {
         "value": 0
       },
-      "class_type": "easy int",
+      "class_type": "PrimitiveInt",
       "_meta": {
         "title": "First section"
       }

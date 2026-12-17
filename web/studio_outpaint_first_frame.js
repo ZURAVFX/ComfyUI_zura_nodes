@@ -103,9 +103,10 @@ export class OutpaintFirstFrame {
       const {config,showSource}=this.previous;
       o.imageArea?.restore(config.edit_area||null);
       if(o.editInputs)o.editInputs.showSource=showSource;
-      o.imageProcessingResolution=config.processingResolution;
+      o.imageSourceMP=config.sourceMegapixels;o.imageProcessingResolution=config.processingResolution;
       o.imageDeliveryResolution=config.deliveryResolution;
-      const quality=o.$('openai-quality');if(quality)quality.value=config.openAIQuality||'auto';
+    const background=o.$('openai-background');if(background)background.value=config.openAIBackground||'opaque';
+    const quality=o.$('openai-quality');if(quality)quality.value=config.openAIQuality||'auto';
     }
     this.request=null;this.previous=null;o.outpaintGuide=null;if(this.banner)this.banner.hidden=true;o.save();o.render();o.renderGallery();o.show('outpaint');
   }

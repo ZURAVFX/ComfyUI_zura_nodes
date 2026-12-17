@@ -33,9 +33,13 @@ const first=calls.find(call=>call.path==='/zura/studio/display/frame');
 assert.deepEqual(JSON.parse(first.options.body).source,{file:{filename:'source.png',subfolder:'images',type:'input'}});
 assert.equal(JSON.parse(first.options.body).colour_space,'auto','Default source detection must not invent an explicit colour override');
 assert.equal(display.view.slider.max,'8','Original media metadata controls the full preview range');
+assert.equal(display.view.playButton.disabled,false,'Discovered frames enable playback');
 display.view.slider.value='7';display.view.slider.oninput();clearTimeout(display.view.timer);assert.equal(display.view.position.textContent,'8 / 9');
 assert.equal(display.view.image.hidden,true,'The previous frame is hidden immediately when the slider changes');await display.view.render();assert.equal(display.view.image.hidden,false);
-await display.view.chooseTransform(JSON.stringify([config.config,'P3-D65','ACES 2.0']));await flush();
+const alternate={config:config.config,display:'P3-D65',view:'ACES 2.0'};
+await display.view.chooseTransform(JSON.stringify([alternate.config,alternate.display,alternate.view]));
+assert.equal(store.get().selection,null,'Raw preview stays independent of the legacy global colour catalogue');
+store.choose(alternate);await flush();
 assert.equal(store.get().selection.display,'P3-D65');
 assert.equal(display.select.value,JSON.stringify([config.config,'P3-D65','ACES 2.0']));
 assert.equal(JSON.parse(records.get('zura-studio-display-transform-v2')).selection.display,'P3-D65');
@@ -49,11 +53,11 @@ assert.equal(studioDisplaySource({file:'C:/private/frame.exr'}),null,'An absolut
 
 let release;
 delayedFrame=new Promise(resolve=>release=resolve);
-display.view.selectView.value='Raw';display.view.selectView.onchange();await flush();
+display.view.slider.value='2';const previousFrame=display.view.render();await flush();
 const oldView=display.view;
 display.closeViewer();source={file:'images/other.png',filename:'other.png',subfolder:'images'};
 await display.open();const shown=display.view.image.src,count=serial;
-release({ok:true,headers:{get:()=>null},blob:async()=>new Blob(['stale'])});await flush();
+release({ok:true,headers:{get:()=>null},blob:async()=>new Blob(['stale'])});await previousFrame;await flush();
 assert.equal(oldView.root,null);assert.equal(display.view.image.src,shown);assert.equal(serial,count,'A stale preview cannot allocate or show a new object URL');
 assert.ok(revoked.length>=1);
 source={file:'images/third.png'};display.sync();assert.equal(display.view,null,'A source switch closes the old colour preview');

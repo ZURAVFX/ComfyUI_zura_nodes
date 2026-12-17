@@ -1,4 +1,7 @@
 // Director samplers work at 24 fps. Editing, media trims and delivery use the timeline clock.
+// A guide must target the same native sample as the delivery frame, even
+// when the 24 fps sample stream is padded or delivered at another rate.
+export const directorSample=(frame,fps)=>Math.floor(frame*24/fps);
 export const DIRECTOR_RATES=[12,15,24,25,30,48,50,60];
 export const originalClip=c=>c.useOriginal===true&&(c.kind==='image'||c.kind==='video');
 
@@ -29,7 +32,7 @@ export function assembleDirectorTimeline(g,config,nativeFrames,assetPath){
   const video=g.video.inputs;
   let generated=video.images;
   if(fps!==24){
-    const indexes=Array.from({length:frames},(_,i)=>Math.min(nativeFrames-1,Math.floor(i*24/fps)));
+    const indexes=Array.from({length:frames},(_,i)=>Math.min(nativeFrames-1,directorSample(i,fps)));
     generated=node('timeline_rate','GetImagesFromBatchIndexed',{images:generated,indexes:indexes.join(',')},'Match generated frames to timeline FPS');
   }else if(frames<nativeFrames){
     generated=node('timeline_length','ImageFromBatch',{image:generated,batch_index:0,length:frames},'Trim model padding');

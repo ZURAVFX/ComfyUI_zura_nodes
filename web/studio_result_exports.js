@@ -7,7 +7,9 @@ const valid=file=>file?.type==='output'&&typeof file.filename==='string'&&!!file
 
 /** Auxiliaries are returned records, never candidates for the result master. */
 export function captureResultExports(output,previous=[]){
-  const values=[...(Array.isArray(previous)?previous:[]),...(Array.isArray(output?.zura_exports)?output.zura_exports:[])];
+  // Carry the repair masks into HDR, never its intermediate SDR frame or EXR.
+  const masks=Array.isArray(previous)?previous.filter(item=>item?.role==='mask'||item?.role==='mask_sequence'):[];
+  const values=[...masks,...(Array.isArray(output?.zura_exports)?output.zura_exports:[])];
   return [...new Map(values.filter(item=>roles.has(item?.role)&&valid(item.file)).map(item=>[item.role+':'+fileKey(item.file),{role:item.role,file:{filename:item.file.filename,subfolder:folder(item.file),type:'output'}}])).values()];
 }
 
@@ -15,10 +17,14 @@ export function paintoutExportLinks(result){
   if(!result||result.preview_only)return [];
   const actual=paintoutOutputRoles(result),movie=[actual.master,actual.hlgMaster,actual.sdrMaster].find(file=>valid(file)&&/\.(mov|mp4|mkv|webm)$/i.test(file.filename));
   const entries=[];
-  if(movie)entries.push({role:'video',file:movie,label:/\.mov$/i.test(movie.filename)?'Save ProRes MOV':'Save video',title:'Save the finished video master. The viewport uses its playback preview.'});
+  if(movie){
+    const working=movie.colour?.sceneLinear===true,clips=Number.isSafeInteger(movie.clippedSamples)&&movie.clippedSamples>0;
+    entries.push({role:'video',file:movie,label:working?(clips?'Save working RGB MOV (clipped)':'Save working RGB MOV'):/\.mov$/i.test(movie.filename)?'Save ProRes MOV':'Save video',
+      title:working?'Working RGB ProRes, not a tagged HLG or PQ master.'+(clips?' '+movie.clippedSamples.toLocaleString()+' values were clipped in the MOV; use float EXR to retain them.':''):'Save the finished video master. The viewport uses its playback preview.'});
+  }
   const returned=captureResultExports({zura_exports:result.exports||result.zura_exports});
   if(actual.archiveMaster&&!returned.some(item=>item.role==='exr'))returned.push({role:'exr',file:actual.archiveMaster});
-  const names={mask:'Save mask MOV',mask_sequence:'Save mask frames',exr:'Save EXR',image:'Save image'};
+  const names={mask:'Save mask MOV',mask_sequence:'Save mask frames',exr:'Save EXR master',image:'Save image'};
   const tips={mask:'The final compositing mask: white is the generated repair, black is the original plate. Includes expansion, feathering and protected areas.',mask_sequence:'Lossless 16-bit PNG frames of the final compositing mask.',exr:'Save the returned EXR master or frame archive.',image:'Save the returned single-frame image.'};
   for(const role of ['mask','mask_sequence','exr','image'])for(const item of returned.filter(item=>item.role===role))entries.push({...item,label:names[role],title:tips[role]});
   return [...new Map(entries.map(item=>[fileKey(item.file),item])).values()];

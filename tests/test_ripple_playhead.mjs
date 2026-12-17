@@ -39,8 +39,8 @@ ui.video.readyState=1;event('loadedmetadata');assert.equal(ui.video.currentTime,
 ui.video.currentTime=51/30;event('seeked');assert.equal(ui.state.playhead,51,'A later native scrub can override the completed programmatic seek');
 ui.$('engine').value='ltx';ui.$('engine').onchange();
 assert.equal(ui.timeline.addFrame.querySelector('span').textContent,'Add keyframe');
-const before=ui.anchors().length;ui.addAnchor(50);assert.equal(ui.anchors().length,before);assert.equal(ui.state.playhead,50);assert.equal(ui.config().anchors[0].frame,50,'LTX retains the chosen source-frame identity as its visual reference');
-ui.video.currentTime=51.5/30;ui.timeline.addFrame.click();assert.equal(ui.selected().frame,51,'LTX Add also uses the actual playhead');
+const before=ui.anchors().length;ui.addAnchor(50);assert.equal(ui.anchors().length,before);assert.equal(ui.state.playhead,51);assert.deepEqual(ui.config().anchors,[],'Later edits cannot become the LTX first frame');
+ui.video.currentTime=51.5/30;ui.timeline.addFrame.click();assert.equal(ui.anchors().some(a=>a.frame===51),false,'LTX does not add a later frame');
 ui.setSource({...info,fps:30000/1001});ui.video.currentTime=50/(30000/1001);event('pause');ui.timeline.addFrame.click();
 assert.equal(ui.state.playhead,50,'LTX also keeps the playhead frame at fractional source rates');
 ui.$('engine').value='h3';ui.$('engine').onchange();ui.seek(50);ui.video.currentTime=Math.floor(1e6*ui.video.currentTime)/1e6;event('pause');ui.timeline.addFrame.click();

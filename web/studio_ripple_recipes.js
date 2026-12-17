@@ -1,3 +1,4 @@
+import {videoPreflight} from './studio_core_video.js';
 import {applyAvailableAttention} from './studio_attention.js';
 import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availability, plateH3Validation} from './studio_plate_h3.js';
 // Dedicated Ripple workspace recipes. Keep the artist's source timeline intact;
@@ -43,6 +44,7 @@ export function rippleStudioAvailability(info={},engine='h3',config={}){
   return {ready:missing.length===0,missing:[...new Set(missing)]};
 }
 
+export const ltxFirstFrameNotice=(start,intent)=>`LTX ${intent==='relight'?'Relight':'Ripple'} uses only the first frame of the trimmed clip (source frame ${start}). Edit that frame or move the In point to the frame you edited.`;
 export function rippleStudioValidation(c={}){
   if(!['h3','ltx'].includes(c.engine))return 'Choose H3 or LTX Ripple.';
   if(typeof c.source!=='string'||!c.source.trim())return 'Add a source video.';
@@ -56,11 +58,12 @@ export function rippleStudioValidation(c={}){
   if(!['SDR video'].includes(c.outputMode||'SDR video'))return 'Choose SDR video for Ripple.';
   if(c.engine==='h3'&&c.plateH3Fill)return plateH3Validation(c);
   const anchors=anchorsOf(c);
-  if(!anchors.length)return 'Add an edited frame on the timeline.';
+  if(!anchors.length)return c.engine==='ltx'?ltxFirstFrameNotice(c.startFrame):'Add an edited frame on the timeline.';
   if(c.engine==='ltx'&&anchors.length!==1)return 'LTX Ripple uses one visual reference. Select one edited frame.';
   if(c.engine==='h3'&&anchors.length>16)return 'H3 Ripple supports up to 16 edited frames.';
   if(anchors.some(a=>typeof a.file!=='string'||!a.file.trim()))return 'Add an image for every edited frame.';
   if(anchors.some(a=>!Number.isInteger(Number(a.frame))||Number(a.frame)<c.startFrame||Number(a.frame)>=c.startFrame+c.frameCount))return 'Place every edited frame inside the selected clip.';
+  if(c.engine==='ltx'&&Number(anchors[0].frame)!==c.startFrame)return ltxFirstFrameNotice(c.startFrame);
   if(new Set(anchors.map(a=>Number(a.frame))).size!==anchors.length)return 'Use a different timeline frame for each edit.';
   if(c.rippleStrength!=null&&(!Number.isFinite(Number(c.rippleStrength))||Number(c.rippleStrength)<.1||Number(c.rippleStrength)>2))return 'Choose a Ripple strength between 0.1 and 2.';
   return '';
@@ -68,6 +71,10 @@ export function rippleStudioValidation(c={}){
 
 /** Build a graph for the selected model without changing source rate or range. */
 export function buildRippleStudioGraph(c,info={}){
+  return videoPreflight(compileRippleStudioGraph(c,info),info);
+}
+
+function compileRippleStudioGraph(c,info){
   const error=rippleStudioValidation(c);if(error)throw Error(error);
   const masked=c.engine==='h3'&&c.plateH3Fill;
   const frame=c.plateH3ReferenceFrame;
@@ -75,12 +82,8 @@ export function buildRippleStudioGraph(c,info={}){
   if(masked&&!timedGuide)return buildPlateH3Graph(c,info);
   const anchors=timedGuide?[{frame,file:c.plateH3Reference}]:anchorsOf(c).sort((a,b)=>Number(a.frame)-Number(b.frame));
   if(c.engine==='ltx'){
-    // LTX receives one prepended visual reference, not a timed mid-clip anchor.
-    // Map only its internal guide slot to the clip start: keep the artist's
-    // source-frame identity and full selected range untouched in the config.
-    // The approved prepend/hold-tail/drop-leading-frame recipe stays intact.
     const referenceFrame=Number(anchors[0].frame);
-    const ltx={...c,savePrefix:c.savePrefix||'ZURA STUDIO/ripple',seed:c.seed??42,allowLargeWorkingRaster:true,anchors:anchors.map(a=>({...a,frame:c.startFrame,rippleReviewedFile:a.file}))};
+    const ltx={...c,savePrefix:c.savePrefix||'ZURA STUDIO/ripple',seed:c.seed??42,allowLargeWorkingRaster:true,anchors:anchors.map(a=>({...a,rippleReviewedFile:a.file}))};
     const oldError=rippleValidation(ltx);if(oldError)throw Error(oldError);
     const graph=buildRippleGraph(ltx,info);
     graph.source.inputs.framing_mode='Full frame (stretch to working size)';

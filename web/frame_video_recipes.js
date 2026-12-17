@@ -13,11 +13,11 @@ export const FRAME_VIDEO_MODELS={
 // Keep the native 17k+5 grid. 362 frames is the trained ~15-second ceiling.
 export const FRAME_LENGTHS=Array.from({length:21},(_,i)=>22+i*17);
 export const FRAME_SIZE_PRESETS=[
-  {id:'landscape',label:'Landscape · 16:9',width:1344,height:768,ratio:16/9},
+  {id:'landscape',label:'Widescreen · 16:9',width:1344,height:768,ratio:16/9},
   {id:'portrait',label:'Portrait · 9:16',width:768,height:1344,ratio:9/16},
   {id:'square',label:'Square · 1:1',width:960,height:960,ratio:1},
-  {id:'standard',label:'Standard · 4:3',width:1152,height:864,ratio:4/3},
-  {id:'vertical',label:'Vertical · 3:4',width:864,height:1152,ratio:3/4},
+  {id:'standard',label:'Landscape · 4:3',width:1152,height:864,ratio:4/3},
+  {id:'vertical',label:'Portrait · 3:4',width:864,height:1152,ratio:3/4},
 ];
 export const FRAME_MEGAPIXELS=[0.25,0.5,0.75,1];
 export function frameVideoPresetSize(id,megapixels){
@@ -77,12 +77,14 @@ export function buildFrameVideoGraph(c,info){
   node('save','ZuraSaveProRes4444',{video:ref('video'),filename_prefix:'zura/first_last/result'});
   return applyAvailableAttention(g,info);
 }
-export function frameVideoAvailability(info){
+export function frameVideoAvailability(info,config={}){
   const options=(node,key)=>{const field=info[node]?.input?.required?.[key];return field?.[0]==='COMBO'?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
   const names={UNETLoader:['unet_name',FRAME_VIDEO_MODELS.model],CLIPLoader:['clip_name',FRAME_VIDEO_MODELS.text],LoraLoaderModelOnly:['lora_name',FRAME_VIDEO_MODELS.lora]};
   const missing=[];
   for(const [node,[key,file]] of Object.entries(names))if(!options(node,key).includes(file))missing.push(file);
   for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae])if(!options('VAELoader','vae_name').includes(file))missing.push(file);
-  for(const node of ['MiniMaxH3ImageToVideo','MiniMaxH3AddGuide','LoadAudio','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444'])if(!info[node])missing.push(node);
+  const nodes=['MiniMaxH3ImageToVideo','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444'];
+  if(config.audioEnabled)nodes.push('MiniMaxH3AddGuide','LoadAudio');
+  for(const node of nodes)if(!info[node])missing.push(node);
   return {ready:!missing.length,missing};
 }

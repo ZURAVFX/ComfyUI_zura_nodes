@@ -21,13 +21,23 @@ const fetch=async(path,body)=>{
   if(path==='/zura/studio/model-downloads/camera-install'){geometry.installed=h3.installed=true;return {phase:'done'};}
   throw Error(path);
 };
+const savedCamera={ready:true};
+const older=new PanoramaCameraWorkspace({root:document.querySelector('#root'),api:{},app:{},studio:{},fetch,storage:{
+  getItem:()=>JSON.stringify({state:{cameraRecipe:'temporal-scene-ltx25-v1',geometry:savedCamera,cameraReviewed:true,
+    size:'square',megapixels:6,selection:{width:1536,height:1536}}}),setItem(){},
+}});
+assert.equal(older.sizePicker.$('shape').value,'custom');
+assert.deepEqual(older.dimensions(),{width:1536,height:1536},'Prepared legacy geometry reopens at its actual rendered canvas');
+assert.deepEqual(older.state.geometry,savedCamera);
+older.close();
 const camera=new PanoramaCameraWorkspace({root:document.querySelector('#root'),api:{},app:{},studio:{},fetch});
 await camera.open();await camera.modelDownloads.load();
-assert.equal(camera.$('geometry-mode').value,'temporal_scene');
-assert.equal(camera.$('geometry-mode').parentElement.hidden,true,'Independent frame depth is no longer offered');
-camera.state.geometry={cached:true};camera.state.cameraReviewed=true;
+assert.equal(camera.config().geometry_mode,'temporal_scene');
+assert.equal(camera.$('geometry-mode'),null,'A single fixed geometry method needs no selector');
+camera.state.geometry={cached:true};camera.state.cameraReviewed=true;camera.state.result={filename:'old.mp4'};
 camera.$('two-stage').checked=true;camera.$('two-stage').onchange();
-assert.equal(camera.state.geometry,undefined);assert.equal(camera.state.cameraReviewed,undefined);
+assert.deepEqual(camera.state.geometry,{cached:true});assert.equal(camera.state.cameraReviewed,true,'The geometry key excludes the upscale stage when output dimensions stay the same');
+assert.equal(camera.state.result,undefined,'A changed generation setting needs a new render');
 assert.equal(JSON.parse(stored).state.config.two_stage,true);
 assert.equal(posts.length,0,'Selecting a mode only checks requirements');
 assert.equal(camera.modelDownloads.quick.hidden,false);

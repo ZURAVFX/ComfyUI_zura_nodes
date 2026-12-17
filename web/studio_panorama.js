@@ -3,14 +3,24 @@ import {openStudioGraph} from './studio_graph_view.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {workspaceStorage} from './studio_storage.js';
 import {frameSourceResolution} from './frame_source_resolution.js';
-import {resolutionSize} from './studio_resolution.js';
+import {RESOLUTION_SHAPES, ResolutionPicker} from './studio_resolution.js';
 import {openPanoramaEditor} from './studio_panorama_editor.js';
 import {ClipTrimmer} from './studio_trim.js';
 import {installOwnedExecuting} from './studio_progress.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 import {StudioModelDownloads} from './studio_model_download.js';
 const KEY='zura-panorama-camera-v1';
-const CAMERA_SIZE={dimensionStep:32,minDimension:256,maxDimension:4096,maxPixels:8_388_608};
+const CAMERA_SIZE={minDimension:256,maxDimension:4096,maxPixels:8_388_608,outputStep:8,minOutputDimension:256};
+const cameraPresets=Object.fromEntries(RESOLUTION_SHAPES.filter(([, , ratio])=>ratio).map(([id, , ratio])=>[id,ratio]));
+function cameraOutputChoice(state){
+  // Older drafts stored both source modes as 'source' and custom sizes as 'W,H'.
+  const legacy=/^(\d+),(\d+)$/.exec(state.size||'');
+  const megapixels=Math.min(8.35,Math.max(.25,Number(state.megapixels)||1));
+  if(legacy)return {shape:'custom',width:Number(legacy[1]),height:Number(legacy[2]),megapixels};
+  const preset=state.size||'source';
+  const shape=preset==='source'&&(state.sourceSize??!state.size)?'source_size':preset;
+  return {shape,megapixels,width:Number(state.width)||1920,height:Number(state.height)||1080};
+}
 // SaveVideo returns native Windows separators; the validated API uses URL paths.
 const mediaRef=file=>file?{...file,subfolder:(file.subfolder||'').replaceAll('\\','/')}:file;
 const view=file=>'/view?'+new URLSearchParams({filename:file.filename,subfolder:mediaRef(file).subfolder,type:file.type||'output'});
@@ -20,14 +30,22 @@ const sourceView=asset=>{
   return path?view({filename:path.slice(slash+1),subfolder:slash<0?'':path.slice(0,slash),type:'input'}):'';
 };
 
-/** A camera workspace in the existing shell, using native Panorama UI and H3. */
+/** A camera workspace in the existing shell, using the native Panorama editor and LTX 2.5. */
 export class PanoramaCameraWorkspace{
   constructor(owner){this.storage=workspaceStorage(owner);
     this.owner=owner;this.app=owner.app;this.api=owner.api;this.studio=owner.studio;
     let saved={};try{saved=JSON.parse(this.storage.getItem(KEY))||{};}catch{}
     this.state=saved.state||{};this.state.geometryMode='temporal_scene';if(this.state.cameraRecipe!=='temporal-scene-ltx25-v1'){for(const key of ['geometry','camera','cameraReviewed','warp','selection','guidePreview','opening','look','result'])delete this.state[key];}this.state.cameraRecipe='temporal-scene-ltx25-v1';this.job=saved.job||null;this.pendingSubmission=saved.pendingSubmission||null;
+    const selected=this.state.selection||this.job?.config?.selection||this.pendingSubmission?.config?.selection;
+    if(selected?.width&&selected?.height&&(this.state.geometry||this.job||this.pendingSubmission)){
+      // Keep previously prepared camera geometry, guides and renders on their saved canvas.
+      const canvas=this.dimensions();
+      if(canvas.width!==selected.width||canvas.height!==selected.height){
+        Object.assign(this.state,{size:'custom',width:selected.width,height:selected.height});
+      }
+    }
     this.page=document.createElement('section');this.page.className='zpc-page';
-    this.page.innerHTML=`<header class="zpc-heading"><div><strong>Change camera angle</strong><span data-steps>1 Source · 2 Camera · 3 Preview · 4 Render</span></div><button type="button" data-new>New shot</button></header>
+    this.page.innerHTML=`<header class="zpc-heading"><div><strong>Change camera angle</strong></div><button type="button" data-new>New shot</button></header>
       <div class="zpc-viewer"><div data-empty><h2>Find a new angle.</h2><p>Import a clip, then position the camera.</p></div><video data-result controls playsinline preload="metadata" hidden></video><span class="zpc-media-label" data-media-label hidden></span>
       <div class="zpc-progress" data-progress hidden><div><strong data-progress-title>Preparing</strong><button type="button" data-cancel>Cancel run</button></div><progress data-bar max="100" aria-label="Camera shot processing progress"></progress><span data-progress-detail role="status"></span></div></div>
       <form class="zpc-composer zc-prompt-card"><div class="zpc-title"><strong data-title>Prepare your camera shot</strong><button type="button" data-edit hidden>Edit camera</button></div>
@@ -35,8 +53,7 @@ export class PanoramaCameraWorkspace{
       <input data-source-file type="file" accept="video/*,.mov,.mkv" hidden><input data-look-file type="file" accept="image/png,image/jpeg,image/webp" hidden>
       <label class="zc-sr-only" for="zpc-prompt">Camera shot direction</label><textarea id="zpc-prompt" data-prompt placeholder="Describe the shot or lighting. The 3D editor controls the camera angle…" maxlength="12000"></textarea>
       <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><span class="zpc-model zc-tool" title="Shared scene + LTX 2.5 · 8 steps">LTX 2.5 · Camera</span>
-      <label class="zpc-geometry-mode" hidden><select data-geometry-mode><option value="temporal_scene">Shared scene</option></select></label>
-      <details class="zc-tool-popup zpc-resolution"><summary data-size-label>Resolution</summary><div class="zc-tool-panel"><label>Aspect ratio<select data-size><option value="source">Source aspect ratio</option><option value="landscape">Landscape · 16:9</option><option value="portrait">Portrait · 9:16</option><option value="square">Square · 1:1</option><option value="custom">Custom dimensions</option></select></label><label data-mp-control>Megapixels <output data-mp-value></output><input data-megapixels type="range" min="0.25" max="8.35" step="0.01" aria-label="Camera output megapixels"/></label><button type="button" data-source-size>Use source dimensions</button><div data-dimensions hidden><label>Width<input type="text" inputmode="numeric" data-width></label><label>Height<input type="text" inputmode="numeric" data-height></label></div><label class="zpc-two-stage"><input data-two-stage type="checkbox"/>Two-stage upscale</label><p data-size-note></p><small>Up to 8.39 MP. Higher resolutions need more memory. Source proportions are retained.</small></div></details>
+      <details class="zc-tool-popup zpc-resolution"><summary aria-label="Output resolution">Resolution</summary><div class="zc-tool-panel"></div></details>
       <details class="zc-tool-popup zpc-trim"><summary data-length>Trim footage</summary><div class="zc-tool-panel"><div data-timeline></div><p>Up to 5 seconds in this preview. Original timing and audio are retained.</p></div></details>
       </div><button class="zpc-primary" type="submit" data-generate>Prepare geometry</button></div><p data-message role="status" hidden></p></form>`;
     owner.root.append(this.page);
@@ -47,8 +64,28 @@ export class PanoramaCameraWorkspace{
     this.modelDownloads.mountQuick(this.page.querySelector('.zpc-composer'));
     const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Check setup';
     refresh.onclick=()=>this.refreshSetup();this.page.querySelector('.zc-prompt-tools').append(refresh);
-    this.$('prompt').value=this.state.prompt||'';this.$('geometry-mode').value=this.state.geometryMode;this.$('two-stage').checked=!!this.state.config?.two_stage;
-    this.$('size').value=['source','landscape','portrait','square','custom'].includes(this.state.size)?this.state.size:this.state.size?'custom':'source';this.$('megapixels').value=this.state.megapixels||1;this.state.sourceSize??=!this.state.size;const legacySize=String(this.state.size||'').split(',').map(Number);if(legacySize.length===2&&legacySize.every(n=>n>0)){this.state.width=legacySize[0];this.state.height=legacySize[1];}this.$('width').value=this.state.width||1920;this.$('height').value=this.state.height||1080;
+    this.$('prompt').value=this.state.prompt||'';
+    const details=this.page.querySelector('.zpc-resolution');
+    this.sizePicker=new ResolutionPicker(details,{
+      prefix:'zpc-resolution',cap:{step:8,min:256,max:4096,maxPixels:CAMERA_SIZE.maxPixels},
+      change:patch=>{
+        if(this.busy())return;
+        const previous=this.dimensions();
+        if(patch.shape){
+          this.state.size=patch.shape==='source_size'?'source':patch.shape;
+          this.state.sourceSize=patch.shape==='source_size';
+          if(patch.shape==='custom'){this.state.width=previous.width;this.state.height=previous.height;}
+        }
+        if(patch.megapixels!==undefined)this.state.megapixels=patch.megapixels;
+        if(patch.width!==undefined){this.state.width=patch.width;this.state.height=patch.height;}
+        this.applySize(previous);
+      },
+    });
+    const stageToggle=this.page.ownerDocument.createElement('label');
+    stageToggle.className='zpc-two-stage';
+    stageToggle.innerHTML='<input data-two-stage type="checkbox"/>Two-stage upscale';
+    this.sizePicker.$('hint').before(stageToggle);
+    this.$('two-stage').checked=!!this.state.config?.two_stage;
     this.trimmer=new ClipTrimmer(this.$('timeline'),{onCommit:range=>{this.state.config={...this.config(),...range};this.invalidate();},onSeek:time=>{this.showMedia('source');this.$('result').currentTime=time;}});
     this.attachmentPreview=new AttachmentPreview(this.page.querySelector('.zpc-viewer'));
     for(const key of ['source','look']){
@@ -66,12 +103,13 @@ export class PanoramaCameraWorkspace{
     this.$('create-look').onclick=()=>this.createLook();this.$('edit').onclick=()=>this.editCamera();this.$('original').onclick=()=>this.showMedia('source');this.$('warp').onclick=()=>this.showMedia('warp');
     this.$('cancel').onclick=()=>cancelOwnedJob(this);
     this.$('new').onclick=()=>{if(this.busy())return;this.reset();};
-    this.$('size').onchange=()=>{this.state.sourceSize=false;this.invalidate();};
-    this.$('megapixels').oninput=()=>{if(this.busy())return;this.state.megapixels=Number(this.$('megapixels').value);this.state.sourceSize=false;this.invalidate();};
-    this.$('source-size').onclick=()=>{if(this.busy()||!this.state.source)return;this.$('size').value='source';this.state.sourceSize=true;this.invalidate();};
-    this.$('two-stage').onchange=()=>{this.state.config={...this.config(),two_stage:this.$('two-stage').checked};this.invalidate();};
-    this.$('geometry-mode').onchange=()=>this.setGeometryMode(this.$('geometry-mode').value);
-    for(const id of ['width','height']){this.$(id).onfocus=e=>e.target.select();this.$(id).onchange=()=>this.invalidate();}
+    this.$('two-stage').onchange=()=>{
+      if(this.busy())return;
+      const previous=this.dimensions();
+      this.state.config={...this.state.config,two_stage:this.$('two-stage').checked};
+      delete this.state.result;
+      this.applySize(previous);
+    };
     this.$('prompt').oninput=()=>{this.state.prompt=this.$('prompt').value;delete this.state.result;this.save();};
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();this.generate();};
     this.page.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
@@ -86,16 +124,27 @@ export class PanoramaCameraWorkspace{
   busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.uploading||this.editor);}
   message(text){this.$('message').textContent=text||'';this.$('message').hidden=!text;}
   dimensions(){
-    const preset=this.$('size').value,source=this.state.source;
-    if(preset.includes(',')){const [width,height]=preset.split(',').map(Number);return{width,height};}
-    if(preset==='custom'){const snap=value=>Math.max(256,Math.min(4096,Math.round(Number(value||256)/8)*8));return{width:snap(this.$('width').value),height:snap(this.$('height').value)};}
-    if(preset==='source'&&source?.width&&source?.height){const size=frameSourceResolution(source,CAMERA_SIZE,this.state.sourceSize?null:Number(this.state.megapixels)||1);return{...size,width:Math.max(256,Math.ceil(size.outputWidth/8)*8),height:Math.max(256,Math.ceil(size.outputHeight/8)*8)};}
-    return resolutionSize(({landscape:16/9,portrait:9/16,square:1})[preset]||16/9,Number(this.state.megapixels)||1,CAMERA_SIZE);
+    const {shape,width,height,megapixels}=cameraOutputChoice(this.state);
+    if(shape==='custom'){
+      const snap=value=>Math.max(256,Math.min(4096,Math.round(value/8)*8));
+      return {width:snap(width),height:snap(height)};
+    }
+    const sourceMode=shape==='source_size'||shape==='source';
+    const ratio=cameraPresets[shape]||16/9;
+    const source=sourceMode&&this.state.source?.width&&this.state.source?.height?this.state.source:null;
+    const guide=source||{width:Math.round(144*ratio),height:144};
+    const dimensionStep=this.state.config?.two_stage?128:64;
+    const size=frameSourceResolution(guide,{...CAMERA_SIZE,dimensionStep},shape==='source_size'&&source?null:megapixels);
+    return {width:size.outputWidth,height:size.outputHeight};
   }
-  config(){const size=this.dimensions();return {start:0,duration:Math.min(2,this.state.source?.duration||2),...this.state.config,width:size.width,height:size.height,two_stage:!!this.$('two-stage')?.checked,geometry_mode:'temporal_scene'};}
+  applySize(previous){
+    const next=this.dimensions();
+    if(next.width!==previous.width||next.height!==previous.height)this.invalidate();
+    else{this.save();this.render();}
+  }
+  config(){const size=this.dimensions();return {start:0,duration:Math.min(2,this.state.source?.duration||2),...this.state.config,...size,two_stage:!!this.state.config?.two_stage,geometry_mode:'temporal_scene'};}
   save(){try{this.storage.setItem(KEY,JSON.stringify({state:this.state,job:this.job,pendingSubmission:this.pendingSubmission}));return true;}catch{this.message('Browser storage is full. Clear old Studio history before starting a run.');return false;}}
-  setGeometryMode(){this.state.geometryMode='temporal_scene';}
-  invalidate(){if(this.busy())return;this.state.size=this.$('size').value;this.state.megapixels=Number(this.$('megapixels').value)||this.state.megapixels||1;this.state.width=this.$('width').value;this.state.height=this.$('height').value;delete this.state.geometry;delete this.state.camera;delete this.state.cameraReviewed;delete this.state.warp;delete this.state.result;delete this.state.selection;delete this.state.look;delete this.state.opening;delete this.state.sourceOpening;delete this.state.guidePreview;this.save();this.render();if(this.state.source)this.showMedia('source');}
+  invalidate(){if(this.busy())return;delete this.state.geometry;delete this.state.camera;delete this.state.cameraReviewed;delete this.state.warp;delete this.state.result;delete this.state.selection;delete this.state.look;delete this.state.opening;delete this.state.sourceOpening;delete this.state.guidePreview;this.save();this.render();if(this.state.source)this.showMedia('source');}
   async open(){this.modelDownloads.resume();this.render();if(this.job||this.pendingSubmission)this.startPolling();await this.refreshSetup();}
   async refreshSetup(){
     try{
@@ -108,8 +157,7 @@ export class PanoramaCameraWorkspace{
   }
   acceptSourceAsset(asset){
     if(!asset?.id||typeof asset.file!=='string'||!asset.file||!Number.isFinite(asset.duration)||asset.duration<=0)throw Error('Choose a valid uploaded video.');
-    this.state.source=asset;this.state.config={start:0,duration:Math.min(2,asset.duration)};
-    if(this.$('size').value==='source')this.state.sourceSize=true;
+    this.state.source=asset;this.state.config={start:0,duration:Math.min(2,asset.duration),two_stage:!!this.state.config?.two_stage};
     for(const key of ['geometry','camera','cameraReviewed','warp','result','selection','look','opening','sourceOpening','guidePreview'])delete this.state[key];
     this.message('');this.save();this.showMedia('source');this.render();
   }
@@ -123,14 +171,20 @@ export class PanoramaCameraWorkspace{
     setAttachmentVideoThumbnail(source,s.source?.thumbnail_url&&this.api.apiURL(s.source.thumbnail_url),s.source&&sourceView(s.source));
     setAttachmentThumbnail(look,attachmentFileURL(this.api,s.look));this.$('remove-look').hidden=!s.look;
     this.$('title').textContent=stage==='geometry'?'Prepare your camera shot':stage==='warp'?'Adjust and preview the camera':'Render your new angle';
-    this.$('steps').textContent=stage==='geometry'?'1 Source → 2 Camera → 3 Preview → 4 Render':stage==='warp'?'Source ready → Camera → Preview → Render':'Source ready → Camera ready → Guide ready → Render';
     this.$('generate').textContent=busy?'Working…':stage==='geometry'?'Prepare geometry':stage==='warp'?(s.cameraReviewed?'Preview camera':'Choose camera angle'):'Render new angle';
     this.$('generate').disabled=busy||!s.source||!this.status?.ready;
     this.$('create-look').hidden=!s.opening;this.$('create-look').disabled=busy;this.$('edit').hidden=!s.geometry;this.$('edit').disabled=busy;
     this.$('original').hidden=!s.source;this.$('warp').hidden=!s.warp;
-    this.$('dimensions').hidden=this.$('size').value!=='custom';this.$('mp-control').hidden=this.$('size').value==='custom';const size=this.dimensions();this.$('size-label').textContent=`${size.width} × ${size.height}`;if(s.sourceSize&&this.$('size').value==='source'){s.megapixels=size.width*size.height/1e6;this.$('megapixels').value=s.megapixels;}this.$('mp-value').textContent=`${(size.width*size.height/1e6).toFixed(2)} MP`;this.$('size-note').textContent=`${size.width} × ${size.height} px${this.$('size').value==='source'?' · source aspect ratio':''}`;this.$('source-size').hidden=!s.source?.width;this.$('source-size').disabled=busy;
+    const size=this.dimensions(),choice=cameraOutputChoice(s),grid=s.config?.two_stage?128:64;
+    const pw=Math.ceil(size.width/grid)*grid,ph=Math.ceil(size.height/grid)*grid;
+    const oversized=pw*ph>CAMERA_SIZE.maxPixels;
+    const hint=oversized?'Reduce the width or height. LTX needs '+pw+' × '+ph+' px including padding, above the 8.39 MP limit.':
+      !s.source&&['source','source_size'].includes(choice.shape)?'Add a source video to match its size.':
+      size.width!==pw||size.height!==ph?'Processing '+pw+' × '+ph+' px before restoring the output size.':'';
+    this.sizePicker.sync(choice,size,{busy,hint,sourceAvailable:!!s.source?.width&&!!s.source?.height});
+    if(oversized)this.$('generate').disabled=true;
     this.$('download').hidden=!s.result;if(s.result)this.$('download').href=view(s.result);
-    for(const id of ['source','look','remove-look','new','size','width','height','prompt','geometry-mode','megapixels','two-stage'])this.$(id).disabled=busy;
+    for(const id of ['source','look','remove-look','new','prompt','two-stage'])this.$(id).disabled=busy;
     this.trimmer.update(s.source,this.config(),{disabled:busy,maximum:5});
     this.$('length').textContent=s.source?`Trim · ${this.config().duration.toFixed(2)}s`:'Trim footage';
     this.$('progress').hidden=!this.job&&!this.pendingSubmission&&!this.submitting;
@@ -164,7 +218,7 @@ export class PanoramaCameraWorkspace{
       owner.message('Choose an image model, generate a camera look, then use it for your shot. The full video warp remains the motion guide.');
     }catch(error){this.message(error.message);}
   }
-  reset(){if(this.busy())return false;this.attachmentPreview.close();this.state={geometryMode:'temporal_scene',cameraRecipe:'temporal-scene-ltx25-v1',sourceSize:true,megapixels:1};this.$('prompt').value='';this.$('size').value='source';this.$('megapixels').value=1;this.$('geometry-mode').value='temporal_scene';this.$('two-stage').checked=false;this.save();this.render();this.$('result').pause();this.$('result').removeAttribute('src');this.$('result').poster='';this.$('result').hidden=true;this.$('media-label').hidden=true;this.$('empty').hidden=false;this.message('');return true;}
+  reset(){if(this.busy())return false;this.attachmentPreview.close();this.state={geometryMode:'temporal_scene',cameraRecipe:'temporal-scene-ltx25-v1',sourceSize:true,megapixels:1};this.$('prompt').value='';this.$('two-stage').checked=false;this.save();this.render();this.$('result').pause();this.$('result').removeAttribute('src');this.$('result').poster='';this.$('result').hidden=true;this.$('media-label').hidden=true;this.$('empty').hidden=false;this.message('');return true;}
   async graph(){const stage=this.state.warp?'render':this.state.geometry?'warp':'geometry',prepared=await this.requestGraph(stage);await openStudioGraph(this.studio,prepared.graph,'Panorama camera · '+stage,'camera');}
   close(){this.modelDownloads?.close();this.editor?.cancel();this.editor=null;this.save();this.stopPolling();this.disposeExecuting?.();this.api.removeEventListener?.('progress',this.progress);}
 }

@@ -40,6 +40,7 @@ ui.startPolling=()=>{};await ui.generate();assert.equal(submissions[0].high_mode
 assert.equal(ui.$('engine').disabled,true);assert.equal(ui.job.config.engine,'wan');
 events.get('executing')({detail:{prompt_id:ui.job.id,node:'low_sample'}});assert.match(ui.$('progress-title').textContent,/low-noise/);
 ui.job=null;ui.render();change('ltx');assert.equal(ui.config().width,736);assert.equal(ui.config().frames,49);assert.equal(ui.config().steps,8);assert.equal(ui.$('steps').disabled,true);assert.equal(ui.$('audio-enabled').closest('label').hidden,false);
+assert.equal(ui.config().audioEnabled,true,'Switching back to a model with audio restores the chosen soundtrack');
 ui.$('audio-enabled').checked=true;ui.render();await ui.generate();assert.equal(submissions[1].model.inputs.unet_name,ltx.model);assert.equal(submissions[1].guide_last.inputs.frame_idx,48);assert.deepEqual(submissions[1].video.inputs.audio,['trim_audio',0]);
 ui.job=null;ui.render();ui.save();const restored=new FrameVideoWorkspace({...owner,root:document.createElement('section')});assert.equal(restored.config().engine,'ltx');assert.equal(restored.config().frames,49);assert.equal(restored.config().width,736);restored.close();
 assert.equal(ui.$('remove-audio').hidden,false);ui.$('remove-audio').click();
@@ -61,5 +62,15 @@ for(const engine of ['h3','wan','ltx']){
   if(engine==='wan')assert.equal(graph.endpoints.inputs.length,361);
   if(engine==='ltx')assert.equal(graph.guide_last.inputs.frame_idx,360);
 }
+change('h3');ui.$('steps').value='12';ui.$('length').value='158';ui.$('length').dispatchEvent(new window.Event('change'));
+change('wan');assert.equal(ui.config().frames,157);assert.equal(ui.config().steps,4);
+change('ltx');assert.equal(ui.config().frames,161);
+change('h3');assert.equal(ui.config().frames,158);assert.equal(ui.config().steps,12);
+delete ui.modelInfo.LoadAudio;ui.selectAvailability();assert.equal(ui.availability.ready,true,'Unused audio input nodes do not block H3');
+ui.$('audio-enabled').checked=true;ui.$('audio-enabled').dispatchEvent(new window.Event('change'));
+assert.ok(ui.availability.missing.includes('LoadAudio'));
+change('ltx');ui.$('audio-enabled').checked=false;ui.$('audio-enabled').dispatchEvent(new window.Event('change'));
+delete ui.modelInfo.LTXVAddGuide;ui.selectAvailability();assert.ok(ui.availability.missing.includes('LTXVAddGuide'));
+ui.removeFrame('last');assert.equal(ui.availability.ready,true,'LTX can run a first-frame-only shot without the unused last-frame or audio nodes');
 ui.close();
 console.log('Endpoint UI: model switching, native lengths/steps, per-model grid, audio restrictions, draft recovery, selected graph submission and partial node availability pass.');

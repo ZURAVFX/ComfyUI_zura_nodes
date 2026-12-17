@@ -162,11 +162,15 @@ export const LTX_FRAME_VIDEO_TWO_STAGE_NODES=LTX_FRAME_VIDEO_FAST_NODES;
 export function ltxFrameVideoAvailability(info={},config={}){
   const options=(node,key)=>{const field=info[node]?.input?.required?.[key];return field?.[0]==='COMBO'?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
   const missing=[];
-  const stageMode=config.fast===true||config.twoStage===true,optionalNodes=new Set(LTX_FRAME_VIDEO_FAST_NODES);
-  for(const node of LTX_FRAME_VIDEO_CAPABILITIES.nodeTypes)if(node!=='ModelAttentionBackend'&&(stageMode||!optionalNodes.has(node))&&!info[node])missing.push(node);
+  const stageMode=config.fast===true||config.twoStage===true;
+  const unused=new Set(['ModelAttentionBackend',...(stageMode?[]:LTX_FRAME_VIDEO_FAST_NODES)]);
+  if(!config.last?.file)unused.add('LTXVAddGuide');
+  const inactiveAudio=config.audioEnabled?['LTXVEmptyLatentAudio','LTXVAudioVAEDecode']:
+    ['LoadAudio','TrimAudioDuration','EmptyAudio','AudioConcat','LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'];
+  for(const node of inactiveAudio)unused.add(node);
+  for(const node of LTX_FRAME_VIDEO_CAPABILITIES.nodeTypes)if(!unused.has(node)&&!info[node])missing.push(node);
   for(const [node,key,file] of [['UNETLoader','unet_name',LTX_FRAME_VIDEO_MODELS.model],['CLIPLoader','clip_name',LTX_FRAME_VIDEO_MODELS.text],['VAELoader','vae_name',LTX_FRAME_VIDEO_MODELS.videoVae],['VAELoader','vae_name',LTX_FRAME_VIDEO_MODELS.audioVae]])if(!options(node,key).includes(file))missing.push(file);
   if(stageMode){
-    for(const node of LTX_FRAME_VIDEO_FAST_NODES)if(!info[node])missing.push(node);
     if(info.LatentUpscaleModelLoader&&!options('LatentUpscaleModelLoader','model_name').includes(LTX_FRAME_VIDEO_MODELS.latentUpscaler))missing.push(LTX_FRAME_VIDEO_MODELS.latentUpscaler);
   }
   if(info.KSamplerSelect&&!options('KSamplerSelect','sampler_name').includes('euler_ancestral'))missing.push('Euler ancestral sampler');

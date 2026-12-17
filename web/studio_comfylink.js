@@ -55,10 +55,11 @@ export class StudioAEBridge {
   constructor(studio,api,session,onLeave){
     this.studio=studio;this.api=api;this.session=session;this.onLeave=onLeave;this.closed=false;this.revision=0;this.loaded=new Map();
     const doc=studio.container.ownerDocument;this.root=doc.createElement('section');this.root.className='zc-ae-session';this.root.setAttribute('aria-label','After Effects session');
-    this.root.innerHTML='<div class="zc-ae-context"><strong data-ae-label></strong><span data-ae-meta></span></div><span class="zc-ae-status" role="status" aria-live="polite"></span><div class="zc-ae-actions"><button type="button" data-ae-view>View source</button><button type="button" data-ae-source>Load AE source</button><button type="button" data-ae-recover hidden>Use saved result</button><button type="button" data-ae-send>Send to AE</button><button type="button" data-ae-leave>Leave AE mode</button></div>';
+    this.root.innerHTML='<div class="zc-ae-context"><strong data-ae-label></strong><span data-ae-meta></span></div><span class="zc-ae-status" role="status" aria-live="polite"></span><div class="zc-ae-actions"><button type="button" data-ae-view>View source</button><button type="button" data-ae-source>Load AE source</button><button type="button" data-ae-recover hidden>Use saved result</button><button type="button" data-ae-send>Send to AE</button><button type="button" data-ae-playhead title="Import the selected master as a new layer in the active composition">Add at playhead</button><button type="button" data-ae-leave>Leave AE mode</button></div>';
     studio.container.querySelector('.gs-top').after(this.root);studio.container.classList.add('zc-ae-mode');
     this.label=this.root.querySelector('[data-ae-label]');this.meta=this.root.querySelector('[data-ae-meta]');this.status=this.root.querySelector('[role=status]');this.send=this.root.querySelector('[data-ae-send]');this.sourceButton=this.root.querySelector('[data-ae-source]');
     this.recoveryButton=this.root.querySelector('[data-ae-recover]');this.recoveryCandidates=[];this.recoveryChecked=false;this.recoveryLoading=false;this.recovering=false;
+    this.playheadButton=this.root.querySelector('[data-ae-playhead]');this.playheadButton.hidden=session.context?.capabilities?.playheadImport!==true;this.playheadButton.onclick=()=>void this.sendAtPlayhead();
     this.recoveryButton.onclick=()=>void this.useSavedResult();
     this.label.textContent='After Effects session · '+(session.context?.target?.label||session.label||'Disconnected');
     this.root.querySelector('[data-ae-leave]').onclick=()=>this.leave();this.sourceButton.onclick=()=>void this.loadSource(true);this.send.onclick=()=>void this.sendResult();
@@ -90,14 +91,15 @@ export class StudioAEBridge {
   }
   async request(suffix,body){
     const capability=this.session?.capability;if(this.closed||!this.session?.id||!capability)throw Error(ENDED_LINK);
-    const response=await this.api.fetchApi(ROOT+'/'+encodeURIComponent(this.session.id)+suffix,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-ComfyLink-Studio-Session':capability},...(body===undefined?{}:{body:JSON.stringify(body)}),...(['/source','/model-source'].includes(suffix)?{timeoutMs:SOURCE_REQUEST_TIMEOUT_MS}:{})});
+    const response=await this.api.fetchApi(ROOT+'/'+encodeURIComponent(this.session.id)+suffix,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-ComfyLink-Studio-Session':capability},...(body===undefined?{}:{body:JSON.stringify(body)}),...(['/source','/model-source','/playhead','/import-to-comp'].includes(suffix)?{timeoutMs:SOURCE_REQUEST_TIMEOUT_MS}:{})});
     if(!response.ok&&[401,403,410].includes(response.status))throw Object.assign(Error(ENDED_LINK),{status:response.status});
     let data;
     try{data=await response.json();}catch{
       if(response.status===422)throw Error(suffix==='/prepare-graph'?'This edit cannot match the AE source range or dimensions. Load the AE source again and check this mode’s supported range':'This source or result cannot be transferred. Your original media and Studio result are retained');
+      if(suffix==='/result')throw Error('The linked return could not be confirmed. Check the AE comp. Use Add at playhead to import the selected master as a new layer.');
       throw Error('ComfyUI could not complete this action. Check the connection and try again; your Studio result is retained');
     }
-    if(!response.ok)throw Error(data.diagnostic||data.error||'This action could not complete. Your Studio result is retained');return data;
+    if(!response.ok)throw Object.assign(Error(data.diagnostic||data.error||'This action could not complete. Your Studio result is retained'),{status:response.status});return data;
   }
   sourceClockKey(){const c=this.studio.creative,id=activeStudioMode(c),w=studioModeAdapter(id)?.resolveWorkspace(c);return id+':'+(id==='paintout'?(c.plate?.propagation?.()?'guide':'repair'):'source')+':'+(aeFramePolicy(id,typeof w?.config==='function'?w.config():w?.config||{},w||{}).nativeFPS||'source');}
   ownedResultReady(){const c=this.studio.creative,adapter=studioModeAdapter(activeStudioMode(c));return !!(this.source&&adapter&&this.loaded.get(adapter.id)===adapter.resolveWorkspace(c)&&adapter.getSelectedOutput(c));}
@@ -108,15 +110,14 @@ export class StudioAEBridge {
     this.resetSources.add(id);
     return ()=>this.resetSources.delete(id);
   }
-  modeChanged(){this.updateMeta();this.updateRecoveryButton();if(this.closed)return;const c=this.studio.creative,id=activeStudioMode(c),adapter=studioModeAdapter(id),workspace=adapter?.resolveWorkspace(c);if(this.pending&&this.ownedResultReady()&&!this.sending&&!this.importPolling)this.send.disabled=this.rawReturnHeld();if(this.resetSources?.has(id)||id==='image'&&(c.rippleImage?.request||c.outpaintGuide?.request))return;if(!this.pending&&(this.sourceMode!==id||this.sourceWorkspace!==workspace||this.loadedClock!==this.sourceClockKey())){this.sourceMode=id;this.sourceWorkspace=workspace;void this.loadSource();if(!this.pending)void this.findSavedResults();}}
+  modeChanged(){if(this.disconnected)return;this.updateMeta();this.updateRecoveryButton();if(this.closed)return;const c=this.studio.creative,id=activeStudioMode(c),adapter=studioModeAdapter(id),workspace=adapter?.resolveWorkspace(c);if(this.pending&&this.ownedResultReady()&&!this.sending&&!this.importPolling)this.send.disabled=this.rawReturnHeld();if(this.resetSources?.has(id)||id==='image'&&(c.rippleImage?.request||c.outpaintGuide?.request))return;if(!this.pending&&(this.sourceMode!==id||this.sourceWorkspace!==workspace||this.loadedClock!==this.sourceClockKey())){this.sourceMode=id;this.sourceWorkspace=workspace;void this.loadSource();if(!this.pending)void this.findSavedResults();}}
   async loadSource(force=false){
     const creative=this.studio.creative,id=activeStudioMode(creative),adapter=studioModeAdapter(id),workspace=adapter?.resolveWorkspace(creative);
-    if(this.closed||this.pending||!adapter)return;
+    if(this.closed||this.disconnected||this.pending||!adapter)return;
     if(this.resetSources?.has(id)){
       if(!force)return;
       this.resetSources.delete(id);
     }
-    if(id==='paint_vfx'){if(!this.sending&&!this.importPolling)this.message('Paint VFX creates a new clip. Your AE source remains linked.');return;}
     // Borrowed frame edits own their uploaded still, not the parent AE video.
     if(id==='image'&&(creative.rippleImage?.request||creative.outpaintGuide?.request))return;
     if(!force&&this.source&&this.loadedClock===this.sourceClockKey()&&this.loaded.get(id)===workspace&&adapter.matchesInput(creative,this.source)){
@@ -207,8 +208,31 @@ export class StudioAEBridge {
     this.send.setAttribute?.('aria-busy',String(busy));
     this.send.textContent=stage==='sending'?'Sending to AE…':stage==='importing'?'Importing in AE…':this.importPending?'Check transfer':'Send to AE';
   }
+  async sendAtPlayhead(sourceComp=false){
+    if(this.closed||this.sending||this.addingLayer)return;
+    const creative=this.studio.creative,adapter=studioModeAdapter(activeStudioMode(creative));
+    const selected=adapter?.getSelectedOutput(creative);
+    if(!selected?.master)return this.message('Select a finished image, movie or audio master first.');
+    const master={filename:selected.master.filename,type:selected.master.type,subfolder:(selected.master.subfolder||'').replaceAll('\\','/')};
+    const identity=JSON.stringify([master,sourceComp]);
+    if(this.playheadAttempt?.identity!==identity)this.playheadAttempt={identity,id:crypto.randomUUID().replaceAll('-','')};
+    this.addingLayer=true;this.playheadButton.disabled=true;this.message(sourceComp?'Adding footage to its AE composition…':'Adding a new layer at the AE playhead…');
+    try{
+      const reply=await this.request(sourceComp?'/import-to-comp':'/playhead',{master,requestId:this.playheadAttempt.id});
+      if(reply.status!=='imported'||!reply.layerId)throw Error('After Effects has not confirmed a new layer.');
+      this.playheadAttempt=null;this.message(sourceComp?'Footage added to the linked composition.':'Added a new layer at the AE playhead.');
+    }catch(error){
+      if(error.status===422)this.playheadAttempt=null;
+      this.message(error.message);
+    }finally{this.addingLayer=false;this.playheadButton.disabled=false;}
+  }
   async sendResult(){
-    if(this.closed||this.pending&&!this.ownedResultReady()||this.sending||this.importPolling)return;
+    if(this.closed||this.pending&&!this.ownedResultReady()||this.sending||this.addingLayer||this.importPolling)return;
+    const creative=this.studio.creative;
+    const selected=studioModeAdapter(activeStudioMode(creative))?.getSelectedOutput(creative);
+    if(!this.importPending&&this.session?.context?.capabilities?.playheadImport&&((selected?.kind==='video'&&/\.(mov|mp4)$/i.test(selected.master?.filename||''))||(selected?.kind==='image'&&/\.(png|jpe?g|tiff?|webp|exr)$/i.test(selected.master?.filename||''))))
+      return this.sendAtPlayhead(true);
+    if(this.returnedOnce&&this.session?.context?.capabilities?.playheadImport)return this.sendAtPlayhead();
     if(this.rawReturnHeld())return this.message(RAW_RETURN_UNQUALIFIED);
     if(this.importPending){this.message('Checking the AE transfer…');this.watchImport();return;}
     const adapter=studioModeAdapter(activeStudioMode(this.studio.creative));
@@ -229,14 +253,14 @@ export class StudioAEBridge {
       return this.message('Only a finished Image Edit master can return from this one-frame PNG transfer.');
     if(this.rawNumericSource()&&!nativeStill&&body.kind!=='native_video')return this.message(RAW_RETURN_UNQUALIFIED);
     this.sending=true;this.send.disabled=true;this.setSendActivity('sending');this.message('Sending the selected master to After Effects…');
-    try{const reply=await this.request('/result',body);if(this.closed)return;this.message(reply.status==='sent'?'Sent to After Effects':(reply.diagnostic||'After Effects import pending. Your result is retained'));if(reply.status==='sent')this.lease?.dispose();if(reply.status==='import_pending'){this.importPending=true;this.watchImport();}}
+    try{const reply=await this.request('/result',body);if(this.closed)return;if(reply.status==='use_playhead'){this.returnedOnce=true;this.sending=false;return await this.sendAtPlayhead();}this.message(reply.status==='sent'?'Sent to After Effects':(reply.diagnostic||'After Effects import pending. Your result is retained'));if(reply.status==='sent')this.returnedOnce=true;if(reply.status==='import_pending'){this.importPending=true;this.watchImport();}}
     catch(error){this.message(error.message||'Could not send. Your Studio result is retained');}
     finally{this.sending=false;if(!this.closed){this.send.disabled=!!this.importPolling||this.rawReturnHeld();if(!this.importPolling)this.setSendActivity();}}
   }
   stopImportWatch(){clearTimeout(this.importTimer);this.importTimer=null;this.importPolling=false;this.importRevision=(this.importRevision||0)+1;}
   watchImport(){
     this.stopImportWatch();const revision=this.importRevision,started=Date.now();this.importPolling=true;this.send.disabled=true;this.setSendActivity('importing');
-    const finish=(message,sent=false)=>{if(this.closed||revision!==this.importRevision)return;this.stopImportWatch();if(sent){this.importPending=false;this.lease?.dispose();}this.message(message);this.send.disabled=this.rawReturnHeld();this.setSendActivity();};
+    const finish=(message,sent=false)=>{if(this.closed||revision!==this.importRevision)return;this.stopImportWatch();if(sent){this.importPending=false;this.returnedOnce=true;}this.message(message);this.send.disabled=this.rawReturnHeld();this.setSendActivity();};
     const poll=async()=>{
       if(this.closed||revision!==this.importRevision)return;
       try{
@@ -254,6 +278,15 @@ export class StudioAEBridge {
     if(this.closed)return;fenceAEWorkspace(this.studio);this.stopImportWatch();this.lease?.dispose();this.lifecycle?.dispose();const {id,capability}=this.session;this.closed=true;++this.revision;this.display.close();delete this.session.capability;this.source=null;this.studio.creative?.outputSettings?.delivery?.endAETransfer?.();this.root.remove();this.studio.container.classList.remove('zc-ae-mode');
     // Local exit does not wait for a broker or network response.
     if(release&&capability)try{void Promise.resolve(this.api.fetchApi(ROOT+'/'+encodeURIComponent(id)+'/leave',{method:'POST',headers:{'Content-Type':'application/json','X-ComfyLink-Studio-Session':capability},body:'{}'})).catch(()=>{});}catch{}
+  }
+  disconnect(){
+    if(this.closed||this.disconnected)return;
+    this.disconnected=true;++this.revision;
+    fenceAEWorkspace(this.studio);this.stopImportWatch();this.lease?.dispose();this.lifecycle?.dispose();
+    delete this.session.capability;
+    this.sourceButton.disabled=true;this.send.disabled=true;this.playheadButton.disabled=true;
+    this.label.textContent='After Effects disconnected · '+(this.session.context?.target?.label||'Current shot');
+    this.message('This AE link ended. Your shot is still open. Send the comp again to reconnect, or choose Leave AE mode.');
   }
   cancelAndLeave(){
     if(this.cancelPromise)return this.cancelPromise;

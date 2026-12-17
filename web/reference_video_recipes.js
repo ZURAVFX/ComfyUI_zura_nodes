@@ -1,3 +1,4 @@
+import {frameOutputSize} from './frame_source_resolution.js';
 import {applyAvailableAttention} from './studio_attention.js';
 import {VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 // Native MiniMax H3 Ref2Video recipe. References are ingredients for identity,
@@ -181,11 +182,12 @@ export function nextReferenceVideoFrameCount(frames){
   return Math.min(REFERENCE_VIDEO_CAPABILITIES.maxFrames,clampFramesUp(Math.ceil(requested)));
 }
 
-function normaliseConfig(c={}){
+export function validateReferenceVideoConfig(c={}){
+  if(['source','source_size'].includes(c.sizePreset)&&!frameOutputSize(c))throw Error('Add an image or video with known dimensions, or choose a size preset.');
   const caps=REFERENCE_VIDEO_CAPABILITIES;
-  const images=list(c.images||[],'Image references');
-  const videos=list(c.videos||[],'Video references');
-  const audios=list(c.audios||[],'Audio references');
+  const images=list(c.images||[],'Image references').map(image=>({...image}));
+  const videos=list(c.videos||[],'Video references').map(video=>({...video}));
+  const audios=list(c.audios||[],'Audio references').map(audio=>({...audio}));
   const firstFrame=c.firstFrame??'';
   if(typeof firstFrame!=='string'||firstFrame&&!images.some(image=>image.file===firstFrame)){
     throw new Error('Choose an uploaded picture as the first frame, or select References only.');
@@ -208,9 +210,13 @@ function normaliseConfig(c={}){
     video.start=Number(video.start??0);
     video.duration=Number(video.duration??caps.defaultVideoSeconds);
     if(!Number.isFinite(video.start)||video.start<0)throw new Error(`Reference video ${index+1} has an invalid start time.`);
+    if(video.sourceDuration>0&&video.sourceDuration-video.start+1e-6<5/caps.fps){
+      throw new Error(`Reference video ${index+1} needs at least five frames after the start time. Its source is ${Number(video.sourceDuration).toFixed(2)}s long.`);
+    }
     if(!Number.isFinite(video.duration)||video.duration<caps.minVideoSeconds||video.duration>caps.maxVideoSeconds){
       throw new Error(`Reference video ${index+1} must use ${caps.minVideoSeconds}-${caps.maxVideoSeconds} seconds.`);
     }
+    if(video.sourceDuration>0)video.duration=Math.min(video.duration,video.sourceDuration-video.start);
     if(video.audioFile)video.audioFile=safeFile(video.audioFile,`soundtrack for reference video ${index+1}`);
   });
   audios.forEach((audio,index)=>{
@@ -253,7 +259,7 @@ function normaliseConfig(c={}){
 }
 
 export function buildReferenceVideoGraph(config={},info){
-  const c=normaliseConfig(config),caps=REFERENCE_VIDEO_CAPABILITIES;
+  const c=validateReferenceVideoConfig(config),caps=REFERENCE_VIDEO_CAPABILITIES;
   const graph={};
   const node=(id,class_type,inputs,nodeTitle)=>{
     graph[id]={class_type,inputs,_meta:{title:title(nodeTitle)}};
@@ -324,7 +330,7 @@ export function buildReferenceVideoGraph(config={},info){
   if(c.firstFrame){
     const imageIndex=c.images.findIndex(image=>image.file===c.firstFrame);
     const fitted=node('fit_first','ImageScale',{
-      image:ref(`image_${imageIndex+1}`),upscale_method:'lanczos',width:c.width,height:c.height,crop:'center',
+      image:ref(`image_${imageIndex+1}`),upscale_method:'lanczos',width:c.width,height:c.height,crop:c.outputWidth?'disabled':'center',
     },'Fit the selected first frame without stretching');
     positive=node('first_guide','MiniMaxH3AddGuide',{
       positive,latent:ref('references',1),vae:videoVae,image:fitted,frame_idx:0,
@@ -355,7 +361,11 @@ export function buildReferenceVideoGraph(config={},info){
     const noise=node('noise','RandomNoise',{noise_seed:c.seed},'Choose variation seed');
     samples=node('sample','SamplerCustomAdvanced',{noise,guider,sampler,sigmas:scheduler,latent_image:ref('references',1)},'Generate video and audio');
   }
-  const decoded=node('decode','VAEDecode',{samples,vae:videoVae},'Decode H3 video');
+  let decoded=node('decode','VAEDecode',{samples,vae:videoVae},'Decode H3 video');
+  const output=frameOutputSize(c);
+  if(output&&(output.width!==c.width||output.height!==c.height)){
+    decoded=node('restore_size','ImageScale',{image:decoded,...output,crop:'disabled',upscale_method:'lanczos'},'Restore reference proportions');
+  }
   const decodedAudio=followedAudio||node('decode_audio','VAEDecodeAudio',{samples,vae:audioVae},'Decode H3 audio');
   const video=node('video','CreateVideo',{images:decoded,audio:decodedAudio,fps:caps.fps,bit_depth:8,color_space:'sRGB',codec:'none'},'Assemble video with audio');
   node('save','ZuraSaveProRes4444',{video,filename_prefix:fast?'zura/reference/fasth3_draft':'zura/reference/h3'},'Save reference video');
@@ -381,6 +391,7 @@ export function referenceVideoAvailability(info={},config={}){
   if(fast)requiredNodes.push('SelfLiftH3Sampler','BlockSparseAttention','ConditioningZeroOut');
   else requiredNodes.push('BasicGuider','RandomNoise','SamplerCustomAdvanced');
   if(speedup==='turbo')requiredNodes.push('LoraLoaderModelOnly');
+  if(config.outputWidth&&(config.outputWidth!==config.width||config.outputHeight!==config.height))requiredNodes.push('ImageScale');
   if(config.firstFrame)requiredNodes.push('ImageScale','MiniMaxH3AddGuide');
   if(config.audioDriver)requiredNodes.push('MiniMaxH3AddGuide','EmptyAudio','AudioConcat','TrimAudioDuration','H3ReferenceAudio','LoadAudio');
   else requiredNodes.push('VAEDecodeAudio');

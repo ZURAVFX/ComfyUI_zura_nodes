@@ -40,7 +40,9 @@ from .multicam_v4_clean import NODE_CLASS_MAPPINGS as CLEAN_NODES, NODE_DISPLAY_
 from .idv2v_control import NODE_CLASS_MAPPINGS as CONTROL_NODES, NODE_DISPLAY_NAME_MAPPINGS as CONTROL_NAMES
 from .h3_single_angle import NODE_CLASS_MAPPINGS as SINGLE_ANGLE_NODES, NODE_DISPLAY_NAME_MAPPINGS as SINGLE_ANGLE_NAMES
 
-NODE_CLASS_MAPPINGS = {}
+from .artist_studio.director_cloud_graph import ZuraDirectorTimelineAssets
+
+NODE_CLASS_MAPPINGS = {"ZuraDirectorTimelineAssets": ZuraDirectorTimelineAssets}
 NODE_CLASS_MAPPINGS.update(DRIVING_NODES)
 NODE_CLASS_MAPPINGS.update(MASK_NODES)
 NODE_CLASS_MAPPINGS.update(RENDER_NODES)
@@ -53,7 +55,7 @@ NODE_CLASS_MAPPINGS.update(SINGLE_ANGLE_NODES)
 NODE_CLASS_MAPPINGS.update(LONGCAT_NODES)
 NODE_CLASS_MAPPINGS.update(QWEN_DESIGN_NODES)
 
-NODE_DISPLAY_NAME_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {"ZuraDirectorTimelineAssets": "Resolve Director timeline media"}
 NODE_DISPLAY_NAME_MAPPINGS.update(DRIVING_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(MASK_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(RENDER_NAMES)
@@ -68,7 +70,7 @@ NODE_DISPLAY_NAME_MAPPINGS.update(QWEN_DESIGN_NAMES)
 
 WEB_DIRECTORY = "./web"
 PACKAGE_ROOT = Path(__file__).resolve().parent
-__version__ = "1.3.95"
+__version__ = "1.4.0"
 
 
 def _register_routes():
@@ -328,3 +330,4 @@ if getattr(PromptServer, "instance", None) is not None:
     register_switch_x(PromptServer.instance.routes)
     from .artist_studio.switchx_colab_jobs import register as register_switchx_colab
     register_switchx_colab(PromptServer.instance.routes)
+    # Director Credits use the native ComfyUI partner-node queue only.

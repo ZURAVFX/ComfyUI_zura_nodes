@@ -120,15 +120,35 @@ def compose_pixels(original, layers, protection=None, linear=False, inferred_mas
         blend_pixels = validate_blend_pixels(layer[2] if len(layer) >= 3 else 0)
         if pixels.shape != original.shape or mask.shape != original.shape[:2] or not np.isfinite(pixels).all() or not np.isfinite(mask).all() or np.any((mask < 0) | (mask > 1)):
             raise ValueError('Each layer and mask must match the finite original frame.')
-        expanded = expanded_layer_mask(mask, layer[5] if len(layer) >= 6 else 0)
-        alpha = inward_layer_alpha(expanded, blend_pixels) * validate_opacity(layer[4] if len(layer) >= 5 else 1)
-        if protection is not None:
-            if protection.shape != mask.shape or not np.isfinite(protection).all():
-                raise ValueError('The protection mask must match the frame.')
-            alpha[protection > .001] = 0
+        alpha = layer_alpha(mask, blend_pixels, layer[4] if len(layer) >= 5 else 1,
+                            layer[5] if len(layer) >= 6 else 0, protection)
         active = alpha > 0
         result[active] = result[active]*(1-alpha[active,None]) + adjust_brightness(pixels[active], brightness_ev, linear)*alpha[active,None]
     return result
+
+
+def layer_alpha(mask, blend_pixels, opacity, expand_pixels, protection=None):
+    alpha = inward_layer_alpha(expanded_layer_mask(mask, expand_pixels), blend_pixels)
+    alpha *= validate_opacity(opacity)
+    if protection is not None:
+        if protection.shape != mask.shape or not np.isfinite(protection).all():
+            raise ValueError('The protection mask must match the frame.')
+        alpha[protection > .001] = 0
+    return alpha
+
+
+def solo_preview(layer, protection, hdr):
+    pixels, mask, blend, brightness, opacity, expand = layer
+    alpha = layer_alpha(mask, blend, opacity, expand, protection)
+    rgb = adjust_brightness(pixels, brightness, hdr)
+    if hdr:
+        rgb = sdr_view(torch.from_numpy(rgb), True).numpy()
+    rgba = np.concatenate((rgb, alpha[..., None]), axis=2)
+    image = Image.fromarray(np.round(np.clip(rgba, 0, 1) * 255).astype(np.uint8))
+    image.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+    stream = io.BytesIO()
+    image.save(stream, format='PNG')
+    return {'preview': 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii')}
 
 
 def compose_layers(body):
@@ -142,6 +162,9 @@ def compose_layers(body):
     if not isinstance(layers, list) or not 1 <= len(layers) <= 32:
         raise ValueError('Compose between 1 and 32 clean-frame layers.')
     derive = body.get('derive_mask_for')
+    solo = body.get('solo') is True
+    if solo and (len(layers) != 1 or derive is not None):
+        raise ValueError('Choose one saved or draft layer to preview.')
     if derive is not None and (type(derive) is not int or not 0 <= derive < len(layers)):
         raise ValueError('Choose one image layer to derive a mask for.')
     inferred_masks = [] if derive is not None else None
@@ -183,7 +206,7 @@ def compose_layers(body):
             blend_pixels = validate_blend_pixels(layer.get('blend_pixels', 0))
             expand_pixels = validate_expand_pixels(layer.get('expand_pixels', 0))
             brightness_ev = validate_brightness_ev(layer.get('brightness_ev', 0))
-            if not layer.get('enabled', True):
+            if not solo and not layer.get('enabled', True):
                 if index != derive:
                     continue
                 opacity = 0
@@ -191,6 +214,8 @@ def compose_layers(body):
             pixels = to_linear(torch.from_numpy(pixels.copy()).float(), colour).numpy() if hdr else working(torch.from_numpy(pixels.copy())[None].float(), colour, 'SDR (sRGB)')[0].numpy()
             mask = None if index == derive else decode_mask(layer['mask'], description['width'], description['height'])
             yield pixels, mask, blend_pixels, brightness_ev, opacity, expand_pixels
+    if solo:
+        return solo_preview(next(prepared_layers()), protection, hdr)
     result = compose_pixels(original, prepared_layers(), protection, linear=hdr, inferred_masks=inferred_masks)
     if source_identity(str(source), describe(str(source))) != before:
         raise ValueError('The source changed while composing. Reload the footage.')

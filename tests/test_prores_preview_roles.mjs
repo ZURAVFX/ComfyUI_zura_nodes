@@ -5,6 +5,7 @@ import {ReferenceVideoWorkspace} from '../web/studio_references.js';
 import {DirectorWorkspace} from '../web/studio_director.js';
 import {PaintVFXWorkspace} from '../web/studio_paint_vfx.js';
 import {ArtistStudio} from '../web/studio_core.js';
+import {CreativeWorkspace} from '../web/studio_create.js';
 import {studioModeAdapter} from '../web/studio_mode_adapters.js';
 import {paintoutOutputRoles} from '../web/paintout_studio/paintout_outputs.js';
 const {document,window}=parseHTML('<html><body></body></html>');Object.assign(globalThis,{document,window});
@@ -29,6 +30,21 @@ for(const Class of [FrameVideoWorkspace,ReferenceVideoWorkspace]){
  assert.match(f.$('result').src,/clip_preview\.mp4/);assert.match(f.$('download').href,/clip\.mov/);assert.equal(f.selectedResult.file,master);
 }
 const take={asset:master,url:'legacy-master-url'};
+{
+ const studio=Object.create(ArtistStudio.prototype);
+ const latest={asset:{...master,filename:'latest.mov',preview:{...preview,filename:'latest.mp4'}}};
+ Object.assign(studio,{api,project:{results:[take,latest]},compareActive:true,compareKind:'video',$:()=>document.createElement('span')});
+ studio.compareResult=studio.resultPlaybackURL(take);
+ const root=document.createElement('section');
+ root.innerHTML='<span class="zc-take-drawer"></span><span class="zc-viewer-views"></span><span id="take-count"></span><a id="download-take"><span></span></a>';
+ const ui={studio,api,root,$:id=>root.querySelector('#'+id)};
+ CreativeWorkspace.prototype.syncVideoSurface.call(ui);
+ assert.equal(ui.$('download-take').download,'clip.mov');
+ assert.match(ui.$('download-take').href,/filename=clip\.mov/);
+ studio.compareActive=false;
+ CreativeWorkspace.prototype.syncVideoSurface.call(ui);
+ assert.equal(ui.$('download-take').download,'latest.mov');
+}
 assert.match(ArtistStudio.prototype.resultPlaybackURL.call({api},take),/clip_preview\.mp4/);assert.match(ArtistStudio.prototype.resultMasterURL.call({api},take),/clip\.mov/);
 const roles=paintoutOutputRoles({files:[master],config:{outputMode:'SDR video'}});assert.equal(roles.master,master);assert.equal(roles.preview,preview);
 console.log('ProRes previews: frame/reference/Director/Paint VFX/main Studio play returned MP4 companions while Download and AE retain MOV masters.');

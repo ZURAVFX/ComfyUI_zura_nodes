@@ -1,3 +1,4 @@
+import {installedVideoModel} from './studio_core_video.js';
 import {RESOLUTION_SHAPES,resolutionSize,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 
 export const EXTEND_DEFAULT='h3_extend_turbo';
@@ -24,11 +25,12 @@ const optionList=(info,node,key)=>{
 };
 function installed(info,mode){
   return Object.fromEntries(Object.entries(models).filter(([id])=>id!=='turbo'||mode===EXTEND_DEFAULT)
-    .map(([id,[node,key,file]])=>[id,optionList(info,node,key).find(name=>String(name).split(/[\\/]/).pop()===file)]));
+    .map(([id,[node,key,file]])=>[id,installedVideoModel(optionList(info,node,key),file)]));
 }
-export function extendAvailability(info,mode=EXTEND_DEFAULT){
-  const choices=installed(info,mode);
-  const missing=[...new Set([...nodes,...Object.keys(choices).map(key=>models[key][0])])].filter(node=>!info[node]);
+export function extendAvailability(info,mode=EXTEND_DEFAULT,{audio=true}={}){
+  let choices;
+  try {choices=installed(info,mode);} catch(error){return {ready:false,missing:[],error:error.message};}
+  const missing=[...new Set([...nodes,...Object.keys(choices).map(key=>models[key][0])])].filter(node=>(audio||node!=='VAEDecodeAudio')&&!info[node]);
   for(const [id,choice] of Object.entries(choices))if(!choice)missing.push(models[id][2]);
   if(info.KSamplerSelect&&!optionList(info,'KSamplerSelect','sampler_name').includes('er_sde'))missing.push('ER-SDE sampler');
   return {ready:!missing.length,missing};
@@ -52,7 +54,8 @@ export function extendOutputSize(width,height,choice=EXTEND_OUTPUT_DEFAULT){
   if(!shape)throw Error('Choose an output resolution.');
   const megapixels=Number(choice.megapixels);
   if(!Number.isFinite(megapixels)||megapixels<.25||megapixels>8.35)throw Error('Choose 0.25 to 8.35 output megapixels.');
-  return resolutionSize(shape[2]||(width>0&&height>0?width/height:16/9),megapixels,cap);
+  if(choice.shape==='source'&&!(width>0&&height>0))return null;
+  return resolutionSize(shape[2]||width/height,megapixels,cap);
 }
 export function extendPlan(config){
   const {width,height,seconds,context,megapixels,steps,seed,turboStrength}=config;
@@ -72,7 +75,7 @@ export function buildExtendGraph(config,info){
   if(typeof file!=='string'||!file||file.includes('\\')||file.includes(':')||file.split('/').some(part=>!part||part==='.'||part==='..'))
     throw Error('Add a video to extend.');
   if(![start,duration].every(Number.isFinite)||start<0||duration<0)throw Error('Choose a valid clip range.');
-  if(!EXTEND_MODELS[model]||!extendAvailability(info,model).ready)throw Error('Complete MiniMax H3 setup before extending.');
+  if(!EXTEND_MODELS[model]||!extendAvailability(info,model,config).ready)throw Error('Complete MiniMax H3 setup before extending.');
   const {width,height,contextFrames,frames,output}=extendPlan(config),weights=installed(info,model);
   const resize=output.width!==config.width||output.height!==config.height;
   if(resize&&!supportsExtendOutput(info))throw Error('Restart ComfyUI to enable custom Extend Length output sizes.');

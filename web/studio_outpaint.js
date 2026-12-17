@@ -13,6 +13,9 @@ import {outpaintHDRTake} from './studio_outpaint_hdr.js';
 import {AttachmentPreview,removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {composerIcons} from './studio_composer.js';
 import {OutpaintLayers} from './studio_outpaint_layers.js';
+import {RESOLUTION_SHAPES, ResolutionPicker, resolutionSize} from './studio_resolution.js';
+const CANVAS_LIMITS={step:64,min:128,max:1920,maxPixels:1920*1920};
+const CANVAS_SHAPES=RESOLUTION_SHAPES.filter(([id])=>id!=='source_size');
 // Experimental workspace. The owner must deliberately enable the entry point.
 // The server validates the current canvas and source on submission.
 export class OutpaintWorkspace {
@@ -27,10 +30,22 @@ export class OutpaintWorkspace {
       </div>
       <div class="zo-composer"><div class="zo-sources"><button type="button" data-source>${composerIcons.video}<span>Add video</span></button><button type="button" data-hdr>HDR import</button><input type="file" accept="video/*,.mov,.mkv" hidden/><label>Method <select data-mode><option value="expand">Expand canvas</option><option value="black">Use black areas</option></select></label><label data-hdr-option hidden><input type="checkbox" data-hdr-output/> HDR output · preview</label><span data-source-info></span></div>
       <p data-help>Drag the footage to position it inside the new frame.</p><p data-canvas-info aria-live="polite"></p><p data-method-info>Full-resolution frame extension follows the source footage. The original scene can also change.</p>
-      <div class="zo-settings"><label>Width <input type="number" data-width min="128" max="1920" step="64" value="1152"/></label><label>Height <input type="number" data-height min="128" max="1920" step="64" value="640"/></label><label class="zo-scale">Footage size <span class="zo-scale-controls"><input type="range" data-scale min="5" max="1000" step="1" value="72" aria-label="Footage size percentage"/><span class="zo-scale-value"><input type="number" data-scale-percent min="5" max="1000" step="1" value="72" aria-label="Exact footage size percentage"/><span>%</span></span><button type="button" data-scale-fit title="Fit the entire source inside the canvas (100%)">Fit</button></span></label><label>Start (seconds) <input type="number" data-start min="0" step="0.041667" value="0"/></label><label>Length (seconds) <input type="number" data-duration min="0.125" max="5" step="0.041667" value="2"/></label></div>
+      <div class="zo-settings"><label class="zo-scale">Footage size <span class="zo-scale-controls"><input type="range" data-scale min="5" max="1000" step="1" value="72" aria-label="Footage size percentage"/><span class="zo-scale-value"><input type="number" data-scale-percent min="5" max="1000" step="1" value="72" aria-label="Exact footage size percentage"/><span>%</span></span><button type="button" data-scale-fit title="Fit the entire source inside the canvas (100%)">Fit</button></span></label><label>Start (seconds) <input type="number" data-start min="0" step="0.041667" value="0"/></label><label>Length (seconds) <input type="number" data-duration min="0.125" max="5" step="0.041667" value="2"/></label></div>
       <textarea data-prompt placeholder="Describe the extended scene" aria-label="Video prompt"></textarea>
-      <div class="zo-action"><span class="zo-model">LTX 2.5</span><select data-delivery hidden aria-label="Output format"><option value="sdr">SDR</option><option value="hlg_video">HDR · ProRes 4444 MOV</option><option value="hlg_and_exr">HDR · ProRes 4444 + EXR</option><option value="acescg_exr">HDR · EXR</option></select><details data-model-downloads class="zc-tool-popup gs-model-help"></details><a data-download download="zura-frame-extension.mp4" hidden>Download</a><a data-download-exr download hidden>Download EXR frames</a><a data-download-sdr download="zura-frame-extension-sdr.mp4" hidden>Download SDR</a><button type="button" data-retry-hdr hidden>Retry HDR</button><button type="button" data-generate class="gs-primary" disabled>Generate video</button></div></div>`;
+      <div class="zo-action"><span class="zo-model">LTX 2.5</span><details class="zc-tool-popup" data-canvas-size><summary aria-label="Canvas resolution">Resolution</summary><div class="zc-tool-panel"></div></details><select data-delivery hidden aria-label="Output format"><option value="sdr">SDR</option><option value="hlg_video">HDR · ProRes 4444 MOV</option><option value="hlg_and_exr">HDR · ProRes 4444 + EXR</option><option value="acescg_exr">HDR · EXR</option></select><details data-model-downloads class="zc-tool-popup gs-model-help"></details><a data-download download="zura-frame-extension.mp4" hidden>Download</a><a data-download-exr download hidden>Download EXR frames</a><a data-download-sdr download="zura-frame-extension-sdr.mp4" hidden>Download SDR</a><button type="button" data-retry-hdr hidden>Retry HDR</button><button type="button" data-generate class="gs-primary" disabled>Generate video</button></div></div>`;
     this.root.append(this.page);this.stage=this.page.querySelector('.zo-stage');this.canvas=this.page.querySelector('.zo-canvas');this.video=this.canvas.querySelector('video');this.result=this.page.querySelector('.zo-result');
+    this.canvasChoice={shape:'custom',megapixels:.75,width:1152,height:640};
+    this.sizePicker=new ResolutionPicker(this.$('canvas-size'),{
+      prefix:'zo-resolution',cap:CANVAS_LIMITS,shapes:CANVAS_SHAPES,title:'Canvas resolution',
+      change:patch=>{
+        if(this.mode==='black'||this.job||this.submitting||this.hdrBusy())return;
+        const previous=this.dimensions();
+        this.canvasChoice={...this.canvasChoice,...(patch.shape==='custom'?previous:{}),...patch};
+        const next=this.dimensions();
+        if(previous.width!==next.width||previous.height!==next.height){this.reframe();this.invalidate();}
+        this.paint();
+      },
+    });
     this.loras=new LTXLoras(this.page.querySelector('.zo-composer'),path=>this.fetch(path),()=>!!this.job||this.submitting);this.$('prompt').after(this.loras.root);
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.checkCapabilities());
     this.modelDownloads.mountQuick(this.page.querySelector('.zo-composer'));
@@ -59,7 +74,6 @@ export class OutpaintWorkspace {
     this.$('scale-percent').onchange=()=>this.setScale(this.$('scale-percent').value);
     this.$('scale-percent').addEventListener('focus',()=>this.$('scale-percent').select());
     this.$('scale-fit').onclick=()=>this.setScale(100);
-    for(const id of ['width','height']){this.$(id).oninput=()=>{if(this.$(id).value!==''){this.reframe();this.invalidate();this.paint();}};this.$(id).onchange=()=>{this.snap(id);this.reframe();this.invalidate();this.paint();};}
     this.resizeObserver=typeof ResizeObserver==='function'?new ResizeObserver(()=>this.fitCanvas()):null;this.resizeObserver?.observe(this.stage);
     this.trim=new OutpaintTrim(this);
     this.firstFrame=new OutpaintFirstFrame(this);
@@ -72,7 +86,7 @@ export class OutpaintWorkspace {
     const geometry=this.page.querySelector('.zo-settings');geometry.prepend(this.$('mode').closest('label'));sources.after(geometry);
     const help=document.createElement('div');help.className='zo-canvas-help';geometry.after(help);help.append(this.$('help'),this.$('canvas-info'),this.$('method-info'));
     const tools=document.createElement('div');tools.className='zc-prompt-tools';action.prepend(tools);
-    tools.append(this.page.querySelector('.zo-model'),this.$('delivery'),this.loras.root);
+    tools.append(this.page.querySelector('.zo-model'),this.$('canvas-size'),this.$('delivery'),this.loras.root);
     const actions=document.createElement('div');actions.className='zo-run-actions';action.append(actions);
     for(const id of ['download','download-exr','download-sdr','retry-hdr','generate'])actions.append(this.$(id));
     actions.append(this.layers.root);
@@ -122,11 +136,12 @@ export class OutpaintWorkspace {
     ].filter(Boolean).join(' · ');
   }
   get mode(){return this.$('mode').value;}
-  snap(key){const node=this.$(key),value=Number(node.value);node.value=String(Math.max(128,Math.min(1920,Math.round((Number.isFinite(value)?value:128)/64)*64)));}
   dimensions(){
     if(this.mode==='black'&&this.source)return {width:this.source.width,height:this.source.height};
-    const dimension=id=>{const value=Number(this.$(id).value);return Math.max(128,Math.min(1920,Math.round((Number.isFinite(value)?value:128)/64)*64));};
-    return {width:dimension('width'),height:dimension('height')};
+    const {shape,megapixels,width,height}=this.canvasChoice;
+    if(shape==='custom'||shape==='source'&&!this.source)return {width,height};
+    const ratio=shape==='source'?this.source.width/this.source.height:CANVAS_SHAPES.find(([id])=>id===shape)[2];
+    return resolutionSize(ratio,megapixels,CANVAS_LIMITS);
   }
   fitCanvas(){
     if(!this.source)return;const {width,height}=this.dimensions(),sw=this.stage.clientWidth,sh=this.stage.clientHeight;
@@ -142,7 +157,7 @@ export class OutpaintWorkspace {
   reframe(){
     if(!this.source)return;
     const {width:w,height:h}=this.dimensions();
-    if(this.mode==='black'){this.$('width').value=this.source.width;this.$('height').value=this.source.height;this.box={left:0,top:0,right:0,bottom:0};return;}
+    if(this.mode==='black'){this.box={left:0,top:0,right:0,bottom:0};return;}
     const amount=Number(this.$('scale').value)/100,fit=Math.min(w*amount/this.source.width,h*amount/this.source.height),sw=Math.max(1,Math.round(this.source.width*fit)),sh=Math.max(1,Math.round(this.source.height*fit));
     this.box={left:Math.floor((w-sw)/2),top:Math.floor((h-sh)/2),right:w-sw-Math.floor((w-sw)/2),bottom:h-sh-Math.floor((h-sh)/2)};
   }
@@ -161,7 +176,9 @@ export class OutpaintWorkspace {
     return !!this.trim?.long || area>2100000&&area*padded>40000000;
   }
   paint(){
-    const has=!!this.source,black=this.mode==='black',covered=!!this.box&&!black&&Object.values(this.box).every(value=>value<=0),busy=!!this.job||this.submitting||this.hdrSubmitting||!!this.hdrDelivery?.busy||!!this.layers?.busy,hdr=this.$('hdr-output').checked;this.$('width').disabled=black||busy;this.$('height').disabled=black||busy;
+    const has=!!this.source,black=this.mode==='black',covered=!!this.box&&!black&&Object.values(this.box).every(value=>value<=0),busy=!!this.job||this.submitting||this.hdrSubmitting||!!this.hdrDelivery?.busy||!!this.layers?.busy,hdr=this.$('hdr-output').checked;
+    this.$('canvas-size').hidden=black;
+    this.sizePicker.sync(this.canvasChoice,this.dimensions(),{busy:busy||black,sourceAvailable:!!this.source?.width,hint:'Expanded canvases use a 64 px grid.'});
     const blackOption=this.$('mode').querySelector('option[value=black]');if(blackOption)blackOption.disabled=!!this.isHDRSource&&!this.capabilities?.hdr_black_experiment;
     this.$('hdr-output').disabled=busy||!!this.isHDRSource;this.loras.root.hidden=hdr;
     this.$('delivery').disabled=busy||hdr;
@@ -191,7 +208,8 @@ export class OutpaintWorkspace {
     if(!has||!this.box)return;
     const {width:w,height:h}=this.dimensions(),b=this.box;
     this.canvas.style.aspectRatio=`${w}/${h}`;this.fitCanvas();
-    this.$('canvas-info').textContent=`Output ${w} × ${h} px${black?' · source resolution':' · dimensions round to 64 px'}`;
+    this.$('canvas-info').textContent=black?`Output ${w} × ${h} px · source resolution`:'';
+    this.$('canvas-info').hidden=!black;
     Object.assign(this.video.style,{left:`${100*b.left/w}%`,top:`${100*b.top/h}%`,width:`${100*(w-b.left-b.right)/w}%`,height:`${100*(h-b.top-b.bottom)/h}%`});
     Object.assign(this.canvas.querySelector('.zo-border').style,{left:this.video.style.left,top:this.video.style.top,width:this.video.style.width,height:this.video.style.height});
   }

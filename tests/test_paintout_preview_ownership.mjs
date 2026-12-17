@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {PaintoutWorkspace} from '../web/paintout_studio/studio_paintout.js';
+import {WatermarkWorkspace} from '../web/paintout_studio/watermark_workspace.js';
 import {PaintoutEditor} from '../web/paintout_studio/paintout_editor.js';
 
 const {document}=parseHTML('<html><body><section><div class="zf-viewer"></div></section></body></html>');
 globalThis.document=document;
 const deferred=()=>{let resolve,reject;return {promise:new Promise((a,b)=>{resolve=a;reject=b;}),resolve,reject};};
-function workspace(){
+function workspace(Workspace=PaintoutWorkspace){
   const page=document.querySelector('section').cloneNode(true),controls=new Map();
   for(const key of ['message','comparison','image-slot','empty','history']){const e=document.createElement('div');controls.set(key,e);page.append(e);}
   const video=document.createElement('video');video.pause=()=>{};controls.set('video',video);page.append(video);
   const stages=[];
-  const w=Object.assign(Object.create(PaintoutWorkspace.prototype),{page,state:{source:'old.mkv',mask:'',sourceColour:'auto',anchors:[],editorStage:'trim',mode:'targeted'},sourceInfo:{path:'old.mkv',width:512,height:320},playhead:0,view:'source',modelInfo:{},nativeSamplePreview:{clear(){},dispose(){}},
+  const w=Object.assign(Object.create(Workspace.prototype),{page,state:{source:'old.mkv',mask:'',sourceColour:'auto',anchors:[],editorStage:'trim',mode:'targeted'},sourceInfo:{path:'old.mkv',width:512,height:320},playhead:0,view:'source',modelInfo:{},nativeSamplePreview:{clear(){},dispose(){}},
     $(id){return controls.get(id);},url:path=>path,fps:()=>29.97,render(){},save(){},stopPolling(){},editor:{active:false,stage:'trim',sequence:0,previewSequence:0,async setStage(stage){stages.push(stage);},close(){}},stages});
   return w;
 }
@@ -45,6 +46,14 @@ function workspace(){
   video.videoWidth=1280;video.videoHeight=720;video.onloadeddata();
   assert.equal(video.hidden,false);assert.equal(slot.hidden,true);
   assert.equal(video.currentTime,63/w.fps());
+}
+for(const Workspace of [PaintoutWorkspace,WatermarkWorkspace]){
+  const w=workspace(Workspace),read=deferred(),info=w.sourceInfo;
+  w.info=()=>read.promise;
+  const opening=w.open();w.page.hidden=true;
+  read.resolve({path:'old.mkv',width:800,height:600});await opening;
+  assert.equal(w.sourceInfo,info,'A hidden workspace cannot replace the source metadata or reopen the editor');
+  assert.equal(w.stages.length,0);
 }
 {
   const w=workspace();w.state.sourceColour='srgb_display';w.info=async()=>({path:'old.mkv',width:512,height:320,resolved_colour:'auto'});await w.open();

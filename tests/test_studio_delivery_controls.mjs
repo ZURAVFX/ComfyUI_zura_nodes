@@ -166,6 +166,19 @@ function fixture(storage=memoryStorage()){
   f.controls.changeInput('sdr');assert.match(f.controls.$('status').textContent,/After Effects/);f.close();
 }
 {
+  const f=fixture();await Promise.resolve();
+  const workspace={state:{sourceColour:'rec709_oetf'},generate(){this.generated=true;},message(text){this.lastMessage=text;}};
+  const ae={colour:{encoding:'ae_project_icc',sceneLinear:true},sourceTransfer:{schemaVersion:2,kind:'native_video'},
+    frameCount:89,fps:30,mediaInfo:{kind:'video',resolved_colour:'rec709_oetf'}};
+  f.c.studio.aeBridge={source:ae};f.controls.output='sdr';f.controls.bind(workspace,'paintout');
+  workspace.generate();assert.equal(workspace.generated,true,'Native ProRes SDR replace can generate from an inspected movie');
+  assert.equal(f.controls.configure(workspace,{sourceColour:workspace.state.sourceColour},'paintout').sourceColour,'rec709_oetf');
+  delete ae.mediaInfo.resolved_colour;workspace.generated=false;workspace.generate();
+  assert.equal(workspace.generated,false,'Unknown colour still requires an interpretation');
+  assert.match(workspace.lastMessage,/actual HDR source/);f.close();
+}
+
+{
   const store=memoryStorage(),f=fixture(store);await Promise.resolve();f.controls.output='hdr';f.controls.save();f.close();
   const next=fixture(store);await Promise.resolve();assert.equal(next.controls.$('output').value,'hdr','Output choice survives reopening within its own workspace store');
   await next.controls.convert('alpha',next.c,{kind:'alpha_extract',master:{filename:'manifest.json',type:'output'}},{});

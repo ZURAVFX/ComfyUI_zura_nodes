@@ -33,7 +33,7 @@ await finish('attempt-1.exr');
 assert.equal(anchor.editMask,'painted-people','Successful cleanup retains the editable mask');
 assert.equal(anchor.layers.length,1);
 assert.equal(anchor.editSeed,43);
-assert.equal(anchor.versions.length,1);
+assert.equal(typeof editor.selectVersion,'undefined','The per-frame Result chooser has no restoration handler');
 assert.match(editor.message,/Try again/);
 
 await editor.cleanFrame();
@@ -42,14 +42,10 @@ assert.equal(queued.graph.frame_sample.inputs.seed,43,'Retry varies the seed');
 await finish('attempt-2.exr');
 assert.equal(anchor.layers.length,1,'Alternative attempts do not accumulate as paint layers');
 assert.equal(anchor.layers[0].file,'attempt-2.exr');
-assert.deepEqual(anchor.versions.map(v=>v.file),['attempt-1.exr','attempt-2.exr']);
-await editor.selectVersion('attempt-1.exr');
-assert.equal(anchor.file,'attempt-1.exr');
-assert.equal(anchor.layers[0].file,anchor.file,'Selecting an alternative restores its matching layer stack');
+assert.equal(anchor.file,'attempt-2.exr');
 assert.equal(anchor.cleanAttempt.base_file,'');
 await editor.cleanFrame();await finish('attempt-3.exr');
 assert.equal(anchor.layers.length,1);
-assert.equal(anchor.versions.length,3);
 
 // New repair starts on the chosen plate; its retries keep that base frozen.
 editor.newPaintArea();
@@ -69,23 +65,16 @@ assert.equal(anchor.layers.length,2);
 assert.equal(anchor.layers[0].file,'attempt-3.exr');
 assert.equal(anchor.layers[1].file,'repair-2-try-2.exr');
 
-// Persistence and choosing an earlier result retain the right base, mask and layers.
+// A reopened retry retains its base, mask and layers.
 state.anchors[0]=JSON.parse(JSON.stringify(anchor));
 selection={...selection,mask:state.anchors[0].editMask};
 await editor.cleanFrame();assert.equal(queued.graph.frame_crop.inputs.base_file,'attempt-3.exr');
 await finish('reopened-try.exr');
-await editor.selectVersion('attempt-2.exr');
-assert.equal(state.anchors[0].layers.length,1);
-assert.equal(state.anchors[0].editMask,'painted-people');
-assert.equal(state.anchors[0].cleanAttempt.base_file,'');
+assert.equal(state.anchors[0].layers.length,2);
+assert.equal(state.anchors[0].editMask,'second-area');
+assert.equal(state.anchors[0].cleanAttempt.base_file,'attempt-3.exr');
 assert.equal(state.mask,'shot-mask.mp4');assert.equal(state.maskRevision,7,'Guide attempts never change the shot mask');
 
-// Imported edits save only their fully composed plate, not an intermediate patch.
-const current=state.anchors[0];
-editor.addPaintLayer(current,{file:'import-patch.exr',layer_mask:'import-mask',colour_space:'srgb_display',method:'manual'},null,false);
-current.file='composed-import.exr';editor.saveFrameVersion(current);
-assert.ok(!current.versions.some(v=>v.file==='import-patch.exr'));
-assert.equal(current.versions.at(-1).layers.length,2);
 const legacy={frame:50,file:'old-attempt.exr',editMask:'old-blank-mask',layers:[{file:'old-attempt.exr',method:'flux3',layer_mask:'saved-selection'}],versions:[]};
 assert.equal(editor.recoverFrameRetry(legacy,false),true,'Old drafts recover the erased selection');
 assert.equal(legacy.editMask,'saved-selection');assert.equal(legacy.cleanAttempt.base_file,'');
@@ -95,4 +84,4 @@ for(const mode of ['inpaint','ripple']){
   assert.equal(draft.mode,'targeted');assert.equal(draft.source,state.source);assert.equal(draft.mask,state.mask);assert.deepEqual(draft.anchors,state.anchors);
   assert.equal(paintoutDraft({mode}).mode,mode,'Dedicated legacy editors retain their own explicit mode');
 }
-console.log('Paintout retries, result selection, new areas, persistence and import snapshots passed');
+console.log('Paintout retries, new areas and persistence snapshots passed');

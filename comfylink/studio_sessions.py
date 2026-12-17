@@ -42,7 +42,8 @@ _ORIGINAL_TYPES = {".exr": "image/x-exr", ".png": "image/png", ".jpg": "image/jp
                    ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime",
                    ".mkv": "video/x-matroska", ".webm": "video/webm", ".zip": "application/zip"}
 _STUDIO_MODES = {"swap", "ripple", "viewport", "camera", "relight", "paintout", "watermark", "alpha",
-                 "outpaint", "hdr", "director", "frames", "references", "image"}
+                 "outpaint", "hdr", "director", "frames", "references", "image", "passes", "paint_vfx",
+                 "face_fix", "interpolation", "upscale", "extend_length", "switch_x"}
 _BROKER_DIAGNOSTICS = {"float import needs a known colour profile; the result remains available",
                        "float import requires verified straight alpha",
                        "HDR master retained. Choose a scene-linear AE working space such as ACEScg for verified HDR transfer.",
@@ -393,6 +394,8 @@ def _grant(value, origin, broker):
     # and tokens are not copied into the public context.
     context = {"target": {"label": target["label"]}, "capabilities": {
         "source": capabilities["source"], "transfer": capabilities["transfer"]}}
+    if capabilities.get("playheadImport") is True:
+        context["capabilities"]["playheadImport"] = True
     if capabilities.get("renew") is True:
         context["capabilities"]["renew"] = True
     if 'sdr32ImageReturn' in capabilities and type(capabilities['sdr32ImageReturn']) is not bool:
@@ -439,6 +442,7 @@ class Session:
     preview_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     created_at: float = field(default_factory=time.time)
     max_expires: float = 0
+    playhead_requests: dict = field(default_factory=dict)
     renew_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -1048,8 +1052,13 @@ class StudioSessions:
             self.active(session)
             try:
                 session.source = await self.stage_source(session, data)
-            except (ValueError, OSError):
-                raise web.HTTPUnprocessableEntity(text="Source validation failed; the AE source is retained")
+            except (ValueError, OSError) as error:
+                import logging
+                logging.getLogger(__name__).warning("AE source intake failed: %s", type(error).__name__)
+                registration = str(error) == "Native Studio movie import unavailable"
+                message = ("Studio could not register the work-area movie. Check that the ComfyUI output folder is writable, then click Load AE source."
+                           if registration else "Studio could not prepare the AE source. The capture is retained. Click Load AE source to retry.")
+                return web.json_response({"error": message}, status=422)
             self.active(session)
             return web.json_response(session.source)
 
@@ -2029,6 +2038,56 @@ class StudioSessions:
                     prepared.rmdir()
                     private.rmdir()
 
+    async def playhead(self, request):
+        from .playhead_import import import_master, MEDIA
+        session = self.authorize(request)
+        body = await _bounded_json(request.content, 8192)
+        if session.context['capabilities'].get('playheadImport') is not True:
+            return web.json_response({'error':'Reconnect using the updated ComfyLink helper to import at the playhead.'},status=409)
+        key = body.get('requestId')
+        if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}',key):
+            raise web.HTTPBadRequest(text='Invalid import request')
+        async with session.lock:
+            self.active(session)
+            try:
+                path = self.resolve_master(body.get('master'))
+                if path.suffix.lower() not in MEDIA:
+                    raise ValueError('Choose an image, movie or audio master. Archive and manifest files need the linked return.')
+                target = await self.broker_json(session,'/playhead-target',{})
+                self.active(session)
+                project = target.get('project')
+                if not isinstance(project,str) or not Path(project).is_absolute():
+                    raise ValueError('Reconnect the project from After Effects.')
+                placement = None
+                if request.path.endswith('/import-to-comp'):
+                    if path.suffix.lower() not in MEDIA - {'.wav','.aif','.aiff'}:
+                        raise ValueError('Select a finished image or movie for this composition.')
+                    name = session.context.get('target',{}).get('label')
+                    if not name:
+                        raise ValueError('Reconnect the composition or use Add at playhead.')
+                    clock = (session.source.get('sourceTransfer') or session.source.get('manifest') or {}).get('sourceStart') or {}
+                    start = None
+                    if type(clock.get('numerator')) is int and type(clock.get('denominator')) is int and clock['denominator']>0:
+                        start = clock['numerator']/clock['denominator']
+                    placement = {'name':name,'start':start}
+                    if type(target.get('compId')) is int and target['compId']>0:
+                        placement['compId']=target['compId']
+                elif 'placement' in body:
+                    raise ValueError('Unsupported AE placement.')
+                identity = (path, request.path)
+                cached = session.playhead_requests.get(key)
+                if cached:
+                    if cached[0]!=identity:raise ValueError('This import request already selected another file.')
+                    task=cached[1]
+                else:
+                    if len(session.playhead_requests)>=512:raise ValueError('Reconnect this Studio session before importing more layers.')
+                    task=asyncio.create_task(asyncio.to_thread(import_master,path,project,placement))
+                    session.playhead_requests[key]=(identity,task)
+                layer_id=await asyncio.shield(task)
+                return web.json_response({'status':'imported','layerId':layer_id})
+            except ValueError as error:
+                return web.json_response({'error':str(error)},status=422)
+
     async def result(self, request):
         session = self.authorize(request)
         if not session.context["capabilities"]["transfer"]:
@@ -2070,7 +2129,16 @@ class StudioSessions:
                 return web.json_response({"ok": False, "status": "pending", "diagnostic":diagnostic}, status=422)
             try:
                 self.active(session)
-                response = await self.broker_json(session, "/result", descriptor)
+                try:
+                    response = await self.broker_json(session, "/result", descriptor)
+                except web.HTTPBadGateway:
+                    if session.context['capabilities'].get('playheadImport') is not True:
+                        raise
+                    status = await self.broker_json(session, '/status')
+                    if status.get('status') != 'sent':
+                        raise
+                    return web.json_response({'ok':True, 'status':'use_playhead'})
+
                 self.active(session)
                 # Broker output is untrusted; never echo download capabilities.
                 sent = response.get("ok") is True and response.get("status") == "sent"
@@ -2270,6 +2338,8 @@ def register(server, instance_id="", **options):
     server.routes.post(PREFIX + "/sessions/{id}/retained-images")(service.retained_images)
     server.routes.get(PREFIX + "/sessions/{id}/display-config")(service.display_config)
     server.routes.get(PREFIX + "/sessions/{id}/display-frame")(service.display_frame)
+    server.routes.post(PREFIX + "/sessions/{id}/playhead")(service.playhead)
+    server.routes.post(PREFIX + "/sessions/{id}/import-to-comp")(service.playhead)
     server.routes.post(PREFIX + "/sessions/{id}/result")(service.result)
     server.routes.get(PREFIX + "/sessions/{id}/status")(service.status)
     server.routes.post(PREFIX + "/sessions/{id}/prepare-graph")(service.prepare_graph)

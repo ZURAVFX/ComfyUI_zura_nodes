@@ -445,7 +445,8 @@ def prepare_frame_contract_graph(graph, contract, mode, *, output_nodes=None):
         return graph
     modes = {'image', 'frames', 'references', 'director', 'alpha', 'ripple',
         'relight', 'paintout', 'watermark', 'hdr', 'outpaint',
-        'camera', 'viewport', 'swap'}
+        'camera', 'viewport', 'swap', 'passes', 'paint_vfx', 'switch_x',
+        'face_fix', 'interpolation', 'upscale', 'extend_length'}
     if mode not in modes:
         raise ValueError('Choose a supported AE Studio mode.')
     checked = normalise_frame_contract(contract)

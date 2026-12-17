@@ -40,7 +40,7 @@ def build_graph(project, check_asset=lambda asset: None):
         raise ValueError("Select up to five seconds for this OpenJutsu test.")
     if source.get("duration"):
         available = float(source["duration"]) - start
-        if available <= 0 or duration > available + 1/24:
+        if not math.isfinite(available) or available <= 0 or duration > available + 1e-6:
             raise ValueError("The selected range extends past the end of the source video. Choose a shorter range.")
     tier = c.get("openjutsu_resolution", "480")
     if str(tier) not in ("480", "768"):

@@ -3,9 +3,40 @@
 #genj-studio .zi-image-layers[hidden]{display:none!important}
 #genj-studio .zi-image-layers-empty{display:grid;gap:6px;font-size:12px}
 #genj-studio .zi-image-layers-empty p{margin:0;color:var(--gs-muted);line-height:1.5}
-#genj-studio .zi-image-layers .zp-editor-paint-layers>ol{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 16px}
+#genj-studio .zi-image-layers .zp-editor-paint-layers>ol{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 #genj-studio .zi-image-layers .zp-editor-paint-layers li{min-width:0;border-bottom:1px solid var(--gs-line)}
 #genj-studio .zc-image-scroll:has(>.zi-image-layers:not([hidden])){grid-template-rows:auto minmax(256px,1fr) auto;overflow:visible}
 #genj-studio .zc-image-scroll>.zi-image-layers{grid-row:3;grid-column:1}
 #genj-studio .zc-image-scroll:has(>.zo-guide-handoff:not([hidden])):has(>.zi-image-layers:not([hidden])){grid-template-rows:auto auto minmax(256px,1fr) auto}
 #genj-studio .zc-image-scroll:has(>.zo-guide-handoff:not([hidden]))>.zi-image-layers{grid-row:4}
+
+/* Keep the preview aligned with the prompt when the outer gutter can hold the stack. */
+#genj-studio .zc-image-main{container: image-workspace / inline-size}
+#genj-studio .zc-image-scroll>.zi-image-layers{max-height:35dvh;overflow:auto;overscroll-behavior:contain}
+@container image-workspace (min-width: 760px){
+  #genj-studio.image-composer-refined[data-workspace=image] .zc-image-scroll:has(>.zi-image-layers:not([hidden])){
+    --layer-rail:clamp(240px,18cqi,288px);
+    --rail-gap:12px;
+    grid-template-columns:minmax(0,1fr) var(--layer-rail);
+    grid-template-rows:auto minmax(256px,1fr);
+    column-gap:var(--rail-gap);
+    max-width:calc(var(--zc-image-width) + var(--layer-rail) + var(--rail-gap));
+    margin-inline-start:clamp(0px,calc((100% - var(--zc-image-width))/2),calc(100% - var(--zc-image-width) - var(--layer-rail) - var(--rail-gap)));
+  }
+  #genj-studio.image-composer-refined[data-workspace=image] .zc-image-scroll:has(>.zi-image-layers:not([hidden])):has(>.zo-guide-handoff:not([hidden])){
+    grid-template-rows:auto auto minmax(256px,1fr);
+  }
+  #genj-studio.image-composer-refined[data-workspace=image] .zc-image-scroll>.zi-image-layers{
+    grid-column:2;
+    grid-row:2;
+    align-self:stretch;
+    contain:size;
+    min-height:0;
+    max-height:none;
+    margin:0;
+    padding:12px;
+  }
+  #genj-studio.image-composer-refined[data-workspace=image] .zc-image-scroll:has(>.zo-guide-handoff:not([hidden]))>.zi-image-layers{grid-row:3}
+  #genj-studio .zc-image-scroll:has(>.zi-image-layers:not([hidden]))>.zc-image-heading{grid-column:1}
+}
+#genj-studio .zc-image-scroll>.zi-image-layers:not([hidden]){display:block}

@@ -1,6 +1,6 @@
 // Operation drafts belong to one shot, not to the shared video backend mode.
 export const REMOVE_PROMPT = 'remove the ';
-const defaults = () => ({paint:'', remove:REMOVE_PROMPT, replace:''});
+const defaults = () => ({paint:'', remove:REMOVE_PROMPT, remove_full:'', replace:''});
 export function platePromptDrafts(state) {
   const source = String(state.source || '');
   const current = state.platePrompts;
@@ -14,6 +14,6 @@ export function platePrompt(state, action) {
   return typeof values[action] === 'string' ? values[action] : defaults()[action] || '';
 }
 export function savePlatePrompt(state, action, value) {
-  if (!['paint','remove','replace'].includes(action)) return;
+  if (!['paint','remove','remove_full','replace'].includes(action)) return;
   platePromptDrafts(state).values[action] = String(value ?? '');
 }

@@ -11,11 +11,43 @@ export function selectionPreviewPixels(mask,width,height,{scale=1}={}){
   return out;
 }
 
+/** Replace the viewer's tint with the same outline in both frame editors. */
+export function installEditSelectionPreview(viewer, selection){
+  if(!viewer.root?.ownerDocument)return;
+  const draw=viewer.draw.bind(viewer),canvas=viewer.root.ownerDocument.createElement('canvas');
+  let lastKey='',lastSource=null;
+  viewer.draw=()=>{
+    const opacity=viewer.opacity,active=viewer.image&&selection();
+    if(!active){draw();return;}
+    viewer.opacity=0;
+    try{draw();}finally{viewer.opacity=opacity;}
+    if(!opacity)return;
+    const t=viewer.transform();
+    const source=active.effective?(viewer.effectiveOverlay||viewer.overlay):viewer.maskCanvas;
+    const scale=t.scale*viewer.width/source.width;
+    const key=[viewer.maskVersion,viewer.overlayKey,Math.min(32,Math.max(1,Math.ceil(1.25/Math.max(.04,scale))))].join(':');
+    if(source!==lastSource||key!==lastKey){
+      lastSource=source;lastKey=key;
+      canvas.width=source.width;canvas.height=source.height;
+      const ctx=canvas.getContext('2d'),pixels=source.getContext('2d').getImageData(0,0,source.width,source.height);
+      if(active.effective)for(let i=0;i<pixels.data.length;i+=4)pixels.data[i]=pixels.data[i+3];
+      pixels.data.set(selectionPreviewPixels(pixels.data,source.width,source.height,{scale}));
+      ctx.putImageData(pixels,0,0);
+    }
+    const ctx=viewer.ctx;ctx.save();
+    try{ctx.imageSmoothingEnabled=false;ctx.drawImage(canvas,t.x,t.y,viewer.width*t.scale,viewer.height*t.scale);}
+    finally{ctx.restore();}
+  };
+  viewer.draw();
+}
+
 /** Read-only shot preview, isolated from the native removal mask and undo stack. */
 export function installShotSelectionPreview(viewer,current,load){
   const draw=viewer.draw.bind(viewer);let key='',raster=null,epoch=0;
   viewer.draw=()=>{
-    draw();const state=current();
+    const state=current(),opacity=viewer.opacity;
+    if(state)viewer.opacity=0;
+    try{draw();}finally{viewer.opacity=opacity;}
     if(!state){key='';raster=null;epoch++;return;}
     if(state.key!==key){
       key=state.key;raster=null;const token=++epoch;
@@ -27,7 +59,7 @@ export function installShotSelectionPreview(viewer,current,load){
     if(!raster)return;
     const t=viewer.transform(),ctx=viewer.ctx;ctx.save();try{ctx.imageSmoothingEnabled=false;
       if(raster.sketch){ctx.globalAlpha=1;ctx.drawImage(raster.sketch,t.x,t.y,viewer.width*t.scale,viewer.height*t.scale);}
-      ctx.globalAlpha=Number.isFinite(viewer.opacity)?viewer.opacity:.45;ctx.drawImage(raster.selection||raster,t.x,t.y,viewer.width*t.scale,viewer.height*t.scale);
+      ctx.globalAlpha=1;ctx.drawImage(raster.selection||raster,t.x,t.y,viewer.width*t.scale,viewer.height*t.scale);
     }finally{ctx.restore();}
   };
 }

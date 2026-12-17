@@ -5,6 +5,13 @@ import {nativeSwitchGraph} from '../web/switch_x_recipe.js';
 import {SwitchXWorkspace} from '../web/studio_switch_x.js';
 const cfg={source:'performance.mov',refs:['carriage.jpg'],steps:8,prompt:'Edit <Video 1> using <Picture 1>.',audioMode:'source'};
 const src={duration:124/24,width:1024,height:576,hasAudio:false};
+test('ordinary SwitchX restores the selected output size and keeps the selected soundtrack',()=>{
+  const g=nativeSwitchGraph(cfg,{...src,width:704,height:320,outputWidth:686,outputHeight:294,hasAudio:true});
+  assert.deepEqual([g.restore_size.inputs.width,g.restore_size.inputs.height],[686,294]);
+  assert.equal(g.restore_size.inputs.crop,'disabled');
+  assert.deepEqual(g.video.inputs.images,['restore_size',0]);
+  assert.deepEqual(g.video.inputs.audio,g.vocal_guide.inputs.audio);
+});
 test('the preferred visual graph is the native Ref2VA recipe',()=>{
   const expected=buildReferenceVideoGraph({model:'ref2va',speedup:'turbo',width:1024,height:576,
     frames:124,steps:8,seed:42,images:[{file:'carriage.jpg'}],videos:[{file:'performance.mov',start:0,duration:124/24}],prompt:cfg.prompt});

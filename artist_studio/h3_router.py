@@ -61,8 +61,13 @@ def published_range(payload, tariff, billing):
     rates = re.fullmatch(r"(\d+(?:\.\d+)?) / sec(?:, plus (\d+(?:\.\d+)?) / image over 5)? \|", row)
     if not conversion or not rates or (category == "Reference" and not rates[2]):
         raise ValueError("Comfy's published H3 rates are unavailable.")
-    if videos and "2s per video, up to 15s total" not in tariff:
-        raise ValueError("Cannot verify H3 reference-video charges.")
+    if videos:
+        terms = next((line for line in tariff.splitlines()
+                      if line.startswith("| MiniMax H3 Reference to Video | Adds ")), "")
+        if ("Each reference video counts as at least 2 seconds, up to 15 seconds total." not in terms
+                or f"**{rates[1]}** credits/sec at {resolution}" not in terms
+                or f"Adds **{rates[2]}** credits per reference image beyond 5." not in terms):
+            raise ValueError("Cannot verify H3 reference-video charges. Use Local or check the price again later.")
     per_usd, rate, extra = Decimal(conversion[1]), Decimal(rates[1]), Decimal(rates[2] or "0")
     if per_usd <= 0 or rate <= 0 or (images > 5 and extra <= 0):
         raise ValueError("Invalid H3 rate.")
@@ -92,10 +97,16 @@ class Router:
         if key:
             headers["Idempotency-Key"] = key
         params = {"model_provider": provider} if provider else {}
+        if method == "POST" and path == "/requests":
+            params["reject_unknown_fields"] = "true"
         async with session.request(method, BASE + path, params=params, headers=headers, data=payload,
                                    allow_redirects=False) as response:
             if response.status == 401:
-                raise ValueError("Comfy Router rejected the credentials. Sign in or check COMFY_API_KEY.")
+                raise ValueError("Your Comfy session expired. Sign in again to use Comfy Credits.")
+            if response.status == 402 or response.headers.get("X-Comfy-Error-Type") == "insufficient_credits":
+                raise ValueError("Your Comfy workspace has insufficient credits. Check its balance or use Local.")
+            if response.status == 403:
+                raise ValueError("This Comfy workspace cannot access H3 through Router. Check workspace permissions or use Local.")
             if not 200 <= response.status < 300:
                 raise ValueError(f"Comfy Router returned HTTP {response.status}. Check workspace access, credits and H3 media limits.")
             if response.headers.get("X-Comfy-Router-Dropped-Params", "[]") not in ("", "[]"):
@@ -121,7 +132,7 @@ class Router:
                         and quote.get("currency") == "USD" and quote.get("provider") in ("comfy", "minimax")
                         and quote.get("reason") in ("not_quotable", "unpriced_model")):
                     return await published_price(session, payload)
-                return price(quote, provider), provider, quote["provider"]
+                return price(quote, provider), provider, quote
 
             outcomes = await asyncio.gather(*(estimate(p) for p in routes), return_exceptions=True)
             valid = [result for result in outcomes if isinstance(result, tuple)]
@@ -132,8 +143,14 @@ class Router:
                 error = outcomes[0]
                 detail = str(error) if isinstance(error, ValueError) else "Check the network connection."
                 raise ValueError(f"No usable H3 price. {detail} No render was submitted.")
-            cost, provider, served = min(valid)
-            return {"provider": provider, "quoted_provider": served, "usd": str(cost), "compared": len(valid)}
+            cost, provider, chosen = min(valid, key=lambda result: result[0])
+            result = {"provider": provider, "quoted_provider": chosen["provider"],
+                      "usd": format(cost, "f"), "compared": len(valid)}
+            if chosen["source"] == "estimated":
+                result["min_usd"] = str(chosen["min_amount"])
+            elif re.fullmatch(r"\d{1,12}(\.\d{1,8})?", str(chosen.get("credits", ""))):
+                result["credits"] = str(chosen["credits"])
+            return result
 
     async def submit(self, session, payload, provider, identity):
         result = await self.call(session, "POST", "/requests", payload=payload, provider=provider, key=identity)
@@ -153,6 +170,10 @@ class Router:
             raise ValueError("Unexpected H3 status receipt.")
         if status["status"] != "COMPLETED":
             return False
+        if status.get("error_type") == "cancelled":
+            raise ValueError("Comfy confirmed that this shot was cancelled.")
+        if status.get("error_type") == "insufficient_credits":
+            raise ValueError("Your Comfy workspace has insufficient credits. Check its balance or use Local.")
         if status.get("error_type"):
             raise ValueError("Cloud generation did not complete. Check the request in Comfy before retrying.")
         result = await self.call(session, "GET", path)

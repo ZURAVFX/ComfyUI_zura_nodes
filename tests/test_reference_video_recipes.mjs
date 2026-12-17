@@ -33,6 +33,11 @@ const config={
 };
 
 const tags=referencePromptTags(config);
+const shortSource={...config.videos[0],start:1.5,duration:3,sourceDuration:2.375};
+const shortGraph=buildReferenceVideoGraph({...config,videos:[shortSource]});
+assert.equal(shortGraph.video_window_1.inputs.duration,.875,'The video window ends at the end of the available source');
+assert.equal(shortGraph.video_audio_window_1.inputs.duration,.875,'The paired soundtrack uses the same interval');
+assert.equal(shortSource.duration,3,'Resolving the graph never rewrites the requested window');
 assert.deepEqual(tags.map(item=>item.tag),[
   '<Picture 1>','<Picture 2>','<Audio 1>','<Video 1>','<Audio 2>',
 ]);

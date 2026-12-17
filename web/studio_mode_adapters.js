@@ -4,7 +4,7 @@ import {referenceVideoDimensions,REFERENCE_VIDEO_CAPABILITIES} from './reference
 import {paintoutOutputDescriptor,paintoutPreviewFile} from './paintout_studio/paintout_outputs.js';
 import {deliveryVideoColour} from './studio_delivery_formats.js';
 // Native Studio modes. Data crosses typed workspace methods, never a DOM preview.
-const definitions=[['swap','Character replacement','Video'],['ripple','Ripple editing','Video'],['viewport','Viewport to final','Video'],['camera','Change camera angle','Video'],['relight','Relight','Video'],['paintout','Paintout / clean plate','Video'],['watermark','Watermark removal','Video'],['alpha','Extract alpha','Video'],['passes','Extract passes','Video'],['outpaint','Frame extension','Video'],['hdr','Convert to HDR','Video'],['paint_vfx','Paint VFX','Painted'],['director','Director','Authored'],['frames','First & last frame','Endpoint'],['references','Reference to video','Reference'],['image','Image','Image']];
+const definitions=[['swap','Character replacement','Video'],['ripple','Ripple editing','Video'],['viewport','Viewport to final','Video'],['camera','Change camera angle','Video'],['relight','Relight','Video'],['paintout','Paintout / clean plate','Video'],['watermark','Watermark removal','Video'],['alpha','Extract alpha','Video'],['passes','Extract passes','Video'],['outpaint','Frame extension','Video'],['hdr','Convert to HDR','Video'],['paint_vfx','Paint VFX','Painted'],['director','Director','Authored'],['frames','First & last frame','Endpoint'],['references','Reference to video','Reference'],['face_fix','Face Fix','Video'],['interpolation','Frame interpolation','Video'],['upscale','Upscale video','Video'],['extend_length','Extend length','Video'],['switch_x','Zura SwitchX','Video'],['image','Image','Image']];
 const mainModes=new Set(['swap','viewport']);
 export async function navigateStudioMode(creative,id){
   if(id==='audio')return creative.studio.host?.kind==='comfy'&&!creative.studio.aeSession?creative.show('audio'):undefined;
@@ -17,7 +17,7 @@ export async function navigateStudioMode(creative,id){
   if(id==='hdr')return creative.openHDR();
   if(id==='relight')return creative.selectRelightEngine(creative.relightEngine||'wan21');
   if(mainModes.has(id)||id==='environment_swap'||id==='switch_x')return creative.videoComposer.selectWorkflow(id);
-  if(['home','video',...definitions.map(d=>d[0])].includes(id))return creative.show(id);
+  if(['home','video','interpolation','upscale','extend_length'].includes(id)||definitions.some(([mode])=>mode===id))return creative.show(id);
 }
 export function activeStudioMode(creative){
   if(creative.mode==='image'&&creative.rippleImage?.request?.workspace?.platePrimary)return 'paintout';
@@ -27,7 +27,7 @@ export function activeStudioMode(creative){
 }
 function workspace(creative,id){
   if(mainModes.has(id)||id==='relight'&&creative.mode==='video')return creative.studio;
-  return ({image:creative,camera:creative.panorama,hdr:creative.studio.hdrTool,references:creative.referencesVideo,relight:creative.ripple})[id]||creative[id];
+  return ({switch_x:creative.switchX,extend_length:creative.extendLength,image:creative,camera:creative.panorama,hdr:creative.studio.hdrTool,references:creative.referencesVideo,relight:creative.ripple})[id]||creative[id];
 }
 function busy(w){return (!!w&&(typeof w.busy==='function'?!!w.busy():!!w.busy))||!!(w?.imageLayers?.busy||w?.job||w?.pendingSubmission||w?.submitting||w?.uploading||w?.picking||w?.exporting||w?.project?.phase==='working'||w?.hdrDelivery?.busy||w?.hdrOutput?.busy);}
 const validFile=file=>file&&typeof file.filename==='string'&&file.type==='output';
@@ -87,7 +87,7 @@ function selectedOutput(c,id,w){
     return hdrOutput(delivery)||hdrOutput(result)||output(result?.asset);
   }
   if(w.result?.stage==='repair'&&/\.(zip|exr)$/i.test(w.result?.master?.filename||''))return null;
-  if(id==='paintout')return paintoutOutputDescriptor(w.result);
+  if(id==='paintout'||id==='watermark')return paintoutOutputDescriptor(w.result);
   return output(w.result);
 }
 function requireValue(value,message){if(!value)throw Error(message);return value;}
@@ -166,13 +166,15 @@ function matchesInput(c,id,source){
     if(w.state?.sourceColour!==info.resolved_colour||Math.abs(Number(w.state?.sequenceFps)-source.fps)>1e-8)return false;
   }
   if(isRawNumericProcessingInput(source)&&['paintout','watermark'].includes(id))return !!input.mediaInfo?.path&&w?.state?.source===input.mediaInfo.path&&w?.sourceInfo?.path===input.mediaInfo.path;
-  if(['ripple','relight','alpha','passes','paintout','watermark'].includes(id)){
+  if(['ripple','relight','alpha','passes','face_fix','interpolation','paintout','watermark'].includes(id)){
     if(input.mediaInfo?.path&&w?.source?.path===input.mediaInfo.path)return true;
     if(input.mediaInfo?.path&&(w?.sourceInfo?.path===input.mediaInfo.path||w?.state?.source===input.mediaInfo.path))return true;
     return !!input.studioAsset?.id&&w?.state?.studioAsset?.id===input.studioAsset.id;
   }
   if(id==='camera')return !!input.studioAsset?.id&&w?.state?.source?.id===input.studioAsset.id;
-  if(id==='outpaint')return !!input.studioAsset?.id&&w?.source?.id===input.studioAsset.id;
+  if(id==='switch_x')return !!input.studioAsset?.file&&w?.config?.source===input.studioAsset.file;
+  if(id==='paint_vfx')return !!fileIdentity(input.stills?.first||input.stills?.[0])&&fileIdentity(w?.state?.backgroundImage)===fileIdentity(input.stills?.first||input.stills?.[0]);
+  if(['upscale','extend_length','outpaint'].includes(id))return !!input.studioAsset?.id&&w?.source?.id===input.studioAsset.id;
   if(id==='hdr')return !!input.studioAsset?.id&&(w?.ownAsset?.id===input.studioAsset.id||w?.sequenceAsset?.id===input.studioAsset.id);
   const stills=input.stills||{},first=Array.isArray(stills)?stills[0]:stills.first,last=Array.isArray(stills)?stills.at(-1):stills.last||first,key=fileIdentity(first);
   if(id==='frames'&&preferNativeHDRSource(c,id,source))return !!key&&w?.assets?.first?.aeNativeSourceKey===key&&w?.assets?.last?.aeNativeSourceKey===fileIdentity(last);
@@ -231,7 +233,7 @@ function resetSDRSourceColour(workspace,info){
 }
 export const isNativeVideoSource=source=>source?.sourceTransfer?.kind==='native_video'&&source.sourceTransfer.schemaVersion===2;
 export function assertStudioSourceMode(source,id,creative=null){
-  if(id==='paint_vfx')throw Error('Paint VFX creates an independent asset and does not accept an AE source shot. Leave the AE session to use this mode.');
+  if(id==='paint_vfx'&&!(studioProcessingInput(source,id,creative).stills?.first||studioProcessingInput(source,id,creative).stills?.[0]))throw Error('Paint VFX needs a still from the comp as its background for this independent asset.');
   isRawNumericProcessingInput(source);
   const input=studioProcessingInput(source,id,creative),asset=input.studioAsset;
   if((input.precision?.sourceBitDepth>8||asset?.native_hdr_video||asset?.native_hdr)&&id!=='hdr'&&!isNativeVideoSource(source)&&!preferNativeHDRSource(creative,id,source)){
@@ -245,7 +247,7 @@ async function accept(c,id,w,source,isActive){
   assertStudioSourceMode(source,id,c);
   const input=studioProcessingInput(source,id,c),asset=input.studioAsset,stills=input.stills||{},frames=(Array.isArray(stills)?stills:[stills.first,stills.last].filter(Boolean)).map(frame=>sourceFrameDimensions(source,frame));
   let info=input.mediaInfo;
-  if(!info&&asset?.id&&['ripple','relight','alpha','passes','paintout','watermark'].includes(id)&&w!==c.studio){
+  if(!info&&asset?.id&&['upscale','extend_length','ripple','relight','alpha','passes','face_fix','interpolation','paintout','watermark'].includes(id)&&w!==c.studio){
     // The paintout asset endpoint deliberately accepts HDR only. All ordinary
     // SDR video editors share the verified native SDR inspection endpoint.
     info=await c.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+(preferNativeHDRSource(c,id,source)?'/paintout':'/ripple'),preferNativeHDRSource(c,id,source)?{colour_space:source.resolved_colour||'auto',sequence_fps:source.fps}:{});
@@ -266,9 +268,23 @@ async function accept(c,id,w,source,isActive){
     if(imported&&w.trim){if(source.frameCount>w.trim.maxFrames())w.trim.longMode.checked=true;w.trim.commit({start:0,duration});}
     return;
   }
-  if(id==='ripple'||id==='relight'||id==='alpha'||id==='passes'){
+  if(['upscale','extend_length'].includes(id)){
+    requireValue(asset,'Add an AE video source.');
+    w.setSourceAsset(asset,requireValue(info,'Could not inspect the AE video.'));w.render();return;
+  }
+  if(id==='switch_x'){
+    w.config.source=requireValue(asset?.file,'SwitchX needs an AE video source.');
+    w.results={};w.result=null;w.sourceMeta=null;w.metaSource='';w.compareTime=0;w.view='source';w.save();w.render();return;
+  }
+  if(id==='paint_vfx'){
+    const frame=frames[0],parts=(frame.file||'').split('/');
+    await w.flushKey();if(!isActive())return;
+    w.state.backgroundImage=frame.filename?frame:{...frame,filename:parts.pop(),subfolder:parts.join('/'),type:'input'};
+    w.result=null;w.review=false;w.invalidateControls();await w.loadKey();w.save();return;
+  }
+  if(['ripple','relight','alpha','passes','face_fix','interpolation'].includes(id)){
     w.setSource(studioSourceMediaInfo(source,input,requireValue(info,'This source has no native media input for this mode'),native));
-    if(imported){w.state.startFrame=0;w.state.frameCount=source.frameCount;w.save();w.render();}return;
+    if(imported&&!['face_fix','interpolation'].includes(id)){w.state.startFrame=0;w.state.frameCount=source.frameCount;w.save();w.render();}return;
   }
   if(id==='paintout'||id==='watermark'){
     info=studioSourceMediaInfo(source,input,requireValue(info,'This source has no paintout media input'),native);
@@ -322,12 +338,13 @@ export const STUDIO_MODE_ADAPTERS=Object.freeze(definitions.map(([id,label,compa
   async acceptInput(c,source,{sessionId,bindRawStill=false,isActive=()=>true}={}){assertStudioSourceMode(source,id,c);if(!isActive())return;await navigateStudioMode(c,id);if(!isActive())return;const w=workspace(c,id);if(busy(w))throw Error('Finish the current operation before loading the AE source');const rawNumeric=isRawNumericProcessingInput(source),ownedStill=rawNumeric&&bindRawStill&&id==='image'&&source.frameCount===1&&source.sourceTransfer?.kind==='native_still'&&['png8','png16'].includes(source.sourceTransfer.profile);if((rawNumeric&&!ownedStill)||isNativeVideoSource(source))clearAEFrameWorkspace(c,w);await accept(c,id,w,source,isActive);if(sessionId&&isActive()&&!isNativeVideoSource(source)&&(!rawNumeric||ownedStill))bindAEFrameWorkspace(c,id,w,sourceAEFrameContract(source,sessionId));},
   getSelectedOutput:c=>{
     const w=workspace(c,id),raw=selectedOutput(c,id,w),delivery=c.outputSettings?.delivery;if(delivery?.readingOutput)return raw;
-    // Paintout has explicit delivery roles. A display proxy is never a lower
+    const repair=id==='paintout'||id==='watermark';
+    // Repair workspaces have explicit delivery roles. A display proxy is never a lower
     // precision substitute when the requested SDR/HDR master is unavailable.
-    if(id==='paintout'&&raw&&delivery?.output==='sdr')return transferFileRefs(paintoutOutputDescriptor(w.result,{output:'sdr'}));
-    if(id==='paintout'&&raw?.hdrMaster&&delivery?.output==='hdr')return transferFileRefs(paintoutOutputDescriptor(w.result,{output:'hdr',hdrFormat:delivery.hdrFormat}));
+    if(repair&&raw&&delivery?.output==='sdr')return transferFileRefs(paintoutOutputDescriptor(w.result,{output:'sdr'}));
+    if(repair&&raw?.hdrMaster&&delivery?.output==='hdr')return transferFileRefs(paintoutOutputDescriptor(w.result,{output:'hdr',hdrFormat:delivery.hdrFormat}));
     const result=delivery?delivery.outputFor(id,raw):raw;
-    if(id==='paintout'&&result&&paintoutPreviewFile(result.master,raw?.preview))return null;
+    if(repair&&result&&paintoutPreviewFile(result.master,raw?.preview))return null;
     return transferFileRefs(result);
   },
 })));

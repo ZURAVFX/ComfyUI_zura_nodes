@@ -136,6 +136,25 @@ ltxReady.CLIPLoader.input.required.clip_name=[[LTX_FRAME_VIDEO_MODELS.text]];
 ltxReady.VAELoader.input.required.vae_name=[[LTX_FRAME_VIDEO_MODELS.videoVae,LTX_FRAME_VIDEO_MODELS.audioVae]];
 assert.equal(directorAvailability(ltxReady,{engine:'ltx'}).ready,true);
 
+for(const [engine,decoder] of [['ltx','LTXVAudioVAEDecode'],['h3','VAEDecodeAudio']]){
+  for(const config of [
+    {fps:30,frames:49,clips:[{kind:'audio',startFrame:0,endFrame:16,asset:{file:'voice.wav'}}]},
+    {fps:24,frames:49,outputWidth:510,outputHeight:286,clips:[]},
+    {fps:24,frames:49,clips:[{kind:'image',startFrame:0,endFrame:49,useOriginal:true,asset:{file:'still.png'}}]},
+  ]){
+    const shot={engine,prompt:'Test',width:512,height:288,...config};
+    const graph=buildDirectorGraph(shot);
+    const registry={...ltxReady,...readyInfo};
+    // Both test registries share loader classes but list different models.
+    Object.assign(registry,engine==='ltx'?ltxReady:readyInfo);
+    registry.MiniMaxH3DirectorCS={};
+    if(config.clips[0]?.kind==='audio')delete registry[decoder];
+    for(const node of Object.values(graph))registry[node.class_type]??={};
+    const readiness=directorAvailability(registry,shot);
+    assert.deepEqual(readiness.missing,[],engine+' must only require nodes its graph uses');
+    if(config.outputWidth){delete registry.ImageScale;assert.ok(directorAvailability(registry,shot).missing.includes('ImageScale'));}
+  }
+}
 console.log('Director frame grids, exclusive clip ranges, native timeline payloads, attention patch routing, node pruning, reference validation and model availability pass.');
 
 for(const engine of ['ltx','h3']){

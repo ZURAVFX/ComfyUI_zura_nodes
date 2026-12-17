@@ -1,8 +1,11 @@
 // Legacy enum values remain readable by saved workflows. New video masters are MOV.
 export const deliveryFormatLabel=value=>({
-  'HLG video':'ProRes 4444 MOV',
-  'EXR + HLG video':'EXR + ProRes 4444',
+  'HLG video':'Working RGB ProRes 4444',
+  'EXR + HLG video':'Float EXR + working RGB ProRes 4444',
 })[value]||value;
+
+export const workingRgbDelivery=value=>value==='HLG video'||value==='EXR + HLG video';
+export const workingRgbNote='Working RGB, not a tagged HLG or PQ master. Keep float EXR for out-of-range values.';
 
 export const deliveryVideoFile=files=>{
   const values=(files||[]).filter(file=>file?.type==='output'&&typeof file.filename==='string');

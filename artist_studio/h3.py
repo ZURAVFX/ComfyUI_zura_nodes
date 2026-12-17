@@ -564,6 +564,12 @@ def build_h3_viewport_graph(project):
         else:
             role = H3_VIEWPORT_ROLES.get(reference.get("role", "auto"), H3_VIEWPORT_ROLES["auto"])
             role_lines.append(f"<Picture {index + 1}> is {role}. Use it only for the depicted design details.")
+    automatic_opening = original and use_union and not h3_viewport_direct(project) and finished_frame_index is None
+    if automatic_opening and len(references) < 9:
+        role_lines.append(
+            f"<Picture {len(references) + 1}> is the finished scene image supplied by the artist. Use it for the scene's "
+            "materials, lighting and overall visual treatment; the viewport video remains authoritative for "
+            "camera, framing, layout and motion.")
     video_direction = (
         "<Video 1> is the grey 3D viewport/blockout for the shot. Use it as the guide for the exact camera path, "
         "perspective, framing, timing, object placement, scale, scene layout and motion. Recreate the whole frame "
@@ -597,6 +603,10 @@ def build_h3_viewport_graph(project):
     if finished_frame_index is not None:
         prompt += (f" <Picture {finished_reference_index + 1}> is also the artist's finished frame for output "
                    f"frame {finished_frame_index + 1} of {selected_frames}. Match it at that exact point in time; "
+                   "use the viewport video to guide motion and camera movement between frames.")
+    elif automatic_opening and len(references) < 9:
+        prompt += (f" <Picture {len(references) + 1}> is also the artist's finished frame for output "
+                   f"frame 1 of {selected_frames}. Match it at that exact point in time; "
                    "use the viewport video to guide motion and camera movement between frames.")
     if c.get("remove_text"):
         prompt += " Remove all on-screen text, subtitles, labels and interface overlays. Rebuild their former areas as part of the finished scene."
@@ -644,6 +654,16 @@ def build_h3_viewport_graph(project):
         image_refs[f"ref_images.ref_image_{index}"] = node(
             f"h3_viewport_image_{index + 1}", "LoadImage", image=reference["file"])
 
+    if automatic_opening:
+        opening_clip = node("h3_footage_start", "Video Slice", video=footage, start_time=0.0,
+                            duration=0.125, strict_duration=False)
+        opening_images = node("h3_footage_start_frames", "GetVideoComponents", video=opening_clip)
+        footage_opening = node("h3_footage_opening", "GetImageRangeFromBatch",
+                              images=opening_images, start_index=0, num_frames=1)
+        if len(image_refs) < 9:
+            image_refs[f"ref_images.ref_image_{len(image_refs)}"] = footage_opening
+
+
     model = node("h3_model", "UNETLoader", unet_name=H3_MODELS["h3"][1], weight_dtype="default")
     fast = c.get("h3_preset", "take_quality").endswith("_fast")
     if fast:
@@ -656,11 +676,19 @@ def build_h3_viewport_graph(project):
     audio_vae = node("h3_audio_vae", "VAELoader", vae_name=H3_MODELS["h3_audio_vae"][1])
     if still:
         from PIL import Image
+        from .enhancement import target_dimensions
         with Image.open(source_path) as image:
             source_width, source_height = image.size
         edge = h3_generation_resolution(c)
-        scale = edge / max(source_width, source_height)
-        width, height = (max(32, round(size * scale / 32) * 32) for size in (source_width, source_height))
+        output_width, output_height = target_dimensions(source_width, source_height, edge)
+        width, height = ((side + 31) // 32 * 32 for side in (output_width, output_height))
+        restore_still = (width, height) != (output_width, output_height)
+        if restore_still:
+            # Treat the entire layout as one frame on the model grid, then
+            # reverse that fit after sampling. No edge of the plate is lost.
+            image_refs["ref_images.ref_image_0"] = node(
+                "h3_layout_working", "ImageScale", image=image_refs["ref_images.ref_image_0"],
+                upscale_method="bicubic", width=width, height=height, crop="disabled")
         length = max(124, valid_length(selected_frames))
     else:
         width, height, length = (["h3_viewport_data", index] for index in (1, 2, 3))
@@ -678,8 +706,11 @@ def build_h3_viewport_graph(project):
     latent = ["h3_references", 1]
     if finished_frame_index is not None:
         positive = node("h3_finished_frame", "MiniMaxH3AddGuide", positive=positive, latent=latent,
-                        vae=vae, image=[f"h3_viewport_image_{finished_reference_index + 1}", 0],
+                        vae=vae, image=image_refs[f"ref_images.ref_image_{finished_reference_index}"],
                         frame_idx=finished_frame_index)
+    elif automatic_opening:
+        positive = node("h3_footage_anchor", "MiniMaxH3AddGuide", positive=positive, latent=latent,
+                        vae=vae, image=footage_opening, frame_idx=0)
     if selected_audio:
         positive = node("h3_viewport_speech", "MiniMaxH3AddGuide", positive=positive, latent=latent,
                         audio_vae=audio_vae, audio=selected_audio, frame_idx=0)
@@ -698,6 +729,9 @@ def build_h3_viewport_graph(project):
     cropped = trimmed if still else node("h3_crop", "ImageCrop", image=trimmed,
                    width=["h3_viewport_data", 7], height=["h3_viewport_data", 8],
                    x=["h3_viewport_data", 5], y=["h3_viewport_data", 6])
+    if still and restore_still:
+        cropped = node("h3_layout_restore", "ImageScale", image=trimmed, upscale_method="bicubic",
+                       width=output_width, height=output_height, crop="disabled")
     if still or audio_mode != "auto":
         if audio_mode in ("auto", "generate"):
             soundtrack = node("h3_generated_audio", "VAEDecodeAudio", samples=sampled, vae=audio_vae)

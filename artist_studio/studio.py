@@ -47,7 +47,7 @@ DEFAULTS = {"engine": "local", "background": "keep", "scope": "person", "prompt"
             "h3_character_method": "control", "openjutsu_resolution": "480",
             "openjutsu_background": "keep", "openjutsu_direct": False,
             "opening_model": "klein9b",
-            "opening_api_quality": "auto",
+            "opening_api_quality": "auto", "opening_api_background": "opaque",
             "opening_width": 0, "opening_height": 0, "opening_shape": "source_size", "opening_megapixels": 1.0,
             "relight_width": 0, "relight_height": 0, "relight_shape": "source", "relight_megapixels": 0.9,
             "relight_return_source_resolution": True,
@@ -154,6 +154,8 @@ def clean_config(value):
     from .opening_models import MODELS as OPENING_MODELS, raster_limits
     if c['opening_model'] not in OPENING_MODELS:
         raise ValueError("Choose an available starting-image model.")
+    if c['opening_api_background'] not in ('opaque','transparent','auto'):
+        raise ValueError('Choose a supported GPT image background.')
     if c['opening_api_quality'] not in ('auto', 'low', 'medium', 'high', 'xhigh', 'max'):
         raise ValueError("Choose a supported OpenAI image quality.")
     opening_limits = raster_limits(c['opening_model'])
@@ -306,7 +308,8 @@ def clean_config(value):
         c["delivery_mode"] = "native"
         c["preserve_identity"] = False
         c["remove_text"] = False
-    if c["resolution"] not in ((1024,) if head_swap_setup(c) else (832,) if c["engine"] == "wan2" else (256, 512, 768, 960, 1280, 1920)):
+    viewport_size = c["engine"] == "h3" and c["workflow_mode"] == "viewport" and c["resolution"] in range(256, 1921, 64)
+    if not viewport_size and c["resolution"] not in ((1024,) if head_swap_setup(c) else (832,) if c["engine"] == "wan2" else (256, 512, 768, 960, 1280, 1920)):
         if head_swap_setup(c):
             c["resolution"] = 1024
         else:
@@ -318,7 +321,7 @@ def clean_config(value):
     if c["engine"] != "h3" or c["resolution"] != 1920:
         c["delivery_mode"] = "native"
     h3_sizes = (512, 768, 1280, 1920) if c["h3_viewport_guide"] in ("clay", "depth") else (1280, 1920)
-    if c["engine"] == "h3" and not head_swap_setup(c) and c["resolution"] not in h3_sizes:
+    if c["engine"] == "h3" and not viewport_size and not head_swap_setup(c) and c["resolution"] not in h3_sizes:
         c["resolution"] = 1280
     if c["h3_character_method"] == "openjutsu":
         c.update(quality="fast", h3_steps=8, h3_attention="kitchen", delivery_mode="native")
@@ -428,6 +431,7 @@ class Store:
         return value
 
     def save(self, project):
+        self.root.mkdir(parents=True, exist_ok=True)
         project["updated"] = time.time()
         path = self.root / (project["id"] + ".json")
         temporary = path.with_suffix(".tmp")
@@ -935,7 +939,7 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
                     check_asset(ref)
                 graph.update(browser_node(c['opening_model'], graph['still_prompt']['inputs']['text'],
                     source, refs, c['camera_width'], c['camera_height'], identity='still_decode',
-                    quality=c.get('opening_api_quality', 'auto')))
+                    quality=c.get('opening_api_quality', 'auto'), background=c.get('opening_api_background','opaque')))
                 graph['zura_browser_camera_size'] = {'class_type': 'ImageScale', 'inputs': {
                     'image': ['still_decode', 0], 'width': c['camera_width'], 'height': c['camera_height'],
                     'upscale_method': 'lanczos', 'crop': 'center'}}
@@ -1300,7 +1304,7 @@ def _build_native_graph(project, stage, use_cache=True, run_id=None):
         from .opening_models import MODELS as opening_models, apply_model
         apply_model(graph, c.get("opening_model", "klein9b"), references,
                     dimensions=(c['opening_width'], c['opening_height']) if c.get('opening_width') and c.get('opening_height') else None,
-                    quality=c.get('opening_api_quality', 'auto'))
+                    quality=c.get('opening_api_quality', 'auto'), background=c.get('opening_api_background','opaque'))
         graph = apply_opening_loras(project, graph)
         if c.get("opening_width") and c.get("opening_height"):
             # apply_model already registered Image 1 and every reference on
@@ -2331,7 +2335,7 @@ class Studio:
                                                video["filename"]):
                     raise ValueError("The ProRes master does not belong to this viewport run.")
             else:
-                video = next(a for value in outputs.values() for a in value.get("gifs", []) if a.get("subfolder") == "genj/final")
+                video = next(a for value in outputs.values() for a in value.get("gifs", []) if a.get("subfolder", "").replace("\\", "/") == "genj/final")
             item = {"stage": stage, "url": media_url(video), "asset": video, "created": time.time(),
                     "action_id": action["id"],
                     "render_size": action.get("render_size", 0), "h3_preset": action.get("h3_preset"),
@@ -2477,7 +2481,7 @@ class Studio:
                 p["opening_approval"] = None
                 p.pop("ltx25_run", None)
             if p.get("look_mode") != "ready" and (any(prior[k] != config[k] for k in ("openjutsu_direct", "openjutsu_background", "h3_character_method")) or prior["opening_model"] != config["opening_model"] or prior["h3_viewport_direct"] != config["h3_viewport_direct"] or prior["workflow_mode"] != config["workflow_mode"] or prior["image_prompt"] != config["image_prompt"] or (prior["prompt"] != config["prompt"] and not config["image_prompt"])
-                    or any(prior.get(k) != config[k] for k in ("camera_preset", "camera_prompt", "camera_width", "camera_height", "opening_width", "opening_height", "opening_loras", "opening_api_quality"))):
+                    or any(prior.get(k) != config[k] for k in ("camera_preset", "camera_prompt", "camera_width", "camera_height", "opening_width", "opening_height", "opening_loras", "opening_api_quality", "opening_api_background"))):
                 p.update(opening_input=None, opening_key=None, opening_url=None, opening_approval=None)
             p["phase"] = ("opening" if p.get("opening_input") and p["config"]["engine"] in ("local", "h3", "wan", "wan2")
                           else "approved" if p.get("approval") else "review" if p.get("review") else "new")
@@ -2733,7 +2737,8 @@ class Studio:
                               h3_preset="head_face_8step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)))
             elif stage == "h3" and h3_viewport_still(p):
                 raster = {key: graph["h3_references"]["inputs"][key] for key in ("width", "height")}
-                action.update(generation_raster=raster, base_output_raster=raster,
+                restored = graph.get("h3_layout_restore", {}).get("inputs", raster)
+                action.update(generation_raster=raster, base_output_raster={key: restored[key] for key in ("width", "height")},
                               expected_frames=graph["h3_trim"]["inputs"]["num_frames"],
                               h3_viewport_native_export=True)
             elif stage == "h3":
@@ -2884,8 +2889,10 @@ def register():
 
     from .output_settings import register as register_outputs
     outputs = register_outputs(server, routes, response)
-    from .h3_cloud import register as register_h3_cloud
+    from .h3_cloud import register as register_h3_cloud, readiness as h3_router_readiness
     register_h3_cloud(studio, routes, response)
+    from .director_cloud_routes import register as register_director_cloud
+    register_director_cloud(routes)
     from .display_view_routes import register as register_display_views
     register_display_views(studio, routes, response, check_asset)
     from .model_view import register as register_model_views
@@ -3033,6 +3040,7 @@ def register():
         openjutsu = installed_readiness(nodes.NODE_CLASS_MAPPINGS)
         from .ltx25_hdr_input import enabled as hdr_performance_enabled
         return web.json_response({**hardware_snapshot(), "models": models, "h3_models": h3_models, "wan_models": wan_models, "speech": readiness(),
+            "h3_router": h3_router_readiness(request),
             "h3_text_cleanup": text_cleanup_readiness(),
             "h3_head_swap": head_swap, "wan2": wan2, "h3_camera": camera, "h3_viewport_footage": True,
             "ltx_viewport_camera": True,
@@ -3188,7 +3196,7 @@ def register():
         if file.parent != root or file.suffix.lower() not in (".mp4", ".mov", ".mkv", ".webm") or not file.is_file():
             raise ValueError("This uploaded reference is no longer available.")
         info = await asyncio.to_thread(describe_media, str(file))
-        return web.json_response({key: info[key] for key in ("thumbnail_url", "media_url", "playback_url") if key in info})
+        return web.json_response({key: info[key] for key in ("thumbnail_url", "media_url", "playback_url", "width", "height") if key in info})
 
     @routes.get("/zura/studio/assets/{identity}/preview")
     @routes.get("/genj/studio/assets/{identity}/preview")

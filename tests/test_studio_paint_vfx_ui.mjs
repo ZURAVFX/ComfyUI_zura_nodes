@@ -22,6 +22,14 @@ assert(w.$('background').closest('details.zvfx-background'),'Background controls
 assert.equal(w.$('add-key').querySelectorAll('svg').length,1,'Frame actions use the same icon system');
 assert.equal(w.page.querySelector('[data-vfx=remove-key]'),null,'Frame removal belongs to the frame card');
 assert.equal(w.$('key-frame').parentElement,w.$('add-key').parentElement,'Frame selection and Add form one grouped control');
+const matchOption=w.resolutionPicker.$('shape').querySelector('option[value="source"]');
+assert.equal(matchOption.hidden,true,'Paint has no source ratio without a background');
+w.state.backgroundImage={file:'test.png',width:1080,height:1920};w.render();
+assert.equal(matchOption.hidden,false);
+await w.resizeCanvas({shape:'source',megapixels:1});
+assert.ok(Math.abs(w.state.width/w.state.height-9/16)<.04);
+assert.ok(w.state.width%64===0&&w.state.height%64===0);
+w.state.backgroundImage=null;await w.resizeCanvas({shape:'custom',width:512,height:512});
 w.state.keys.push({frame:8});w.render();
 const remove=w.page.querySelector('[aria-label="Remove frame 8"]');assert(remove,'An intermediate frame has a corner removal button');
 await remove.onclick();assert(!w.state.keys.some(key=>key.frame===8),'Removing a frame keeps endpoint frames intact');

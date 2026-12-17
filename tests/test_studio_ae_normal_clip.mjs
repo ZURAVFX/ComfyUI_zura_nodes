@@ -45,8 +45,8 @@ function paintout(Workspace=PaintoutWorkspace){
   return {w,events,nativeMask};
 }
 function creative(paint=paintout().w){
-  const plain=()=>({state:{},config:{engine:'h3',fps:24},assets:{images:[]},references:[],draft:{clips:[]},save(){},render(){},syncForm(){},preview(){},showMedia(){},selectAvailability(){},setSource(info){this.source=info;},setSourceAsset(value){this.source=value;},setOwnAsset(value){this.ownAsset=value;},setImageOperation(){},clearImageResult(){},$(id){this.fields??=new Map();if(!this.fields.has(id))this.fields.set(id,{value:''});return this.fields.get(id);}});
-  const c={...plain(),mode:'paintout',studio:plain(),paintout:paint,watermark:paintout(WatermarkWorkspace).w,ripple:plain(),alpha:plain(),passes:plain(),outpaint:plain(),panorama:plain(),frames:plain(),referencesVideo:plain(),director:plain(),show(id){this.mode=id;},openHDR(){this.mode='hdr';},selectRelightEngine(){this.mode='video';this.studio.config.workflow_mode='relight';},videoComposer:{selectWorkflow(id){c.mode='video';c.studio.config.workflow_mode=id;}}};
+  const plain=()=>({state:{},config:{engine:'h3',fps:24},assets:{images:[]},references:[],draft:{clips:[]},save(){},render(){},syncForm(){},preview(){},showMedia(){},selectAvailability(){},flushKey(){},invalidateControls(){},loadKey(){},setSource(info){this.source=info;},setSourceAsset(value){this.source=value;},setOwnAsset(value){this.ownAsset=value;},setImageOperation(){},clearImageResult(){},$(id){this.fields??=new Map();if(!this.fields.has(id))this.fields.set(id,{value:''});return this.fields.get(id);}});
+  const c={...plain(),mode:'paintout',studio:plain(),paintout:paint,watermark:paintout(WatermarkWorkspace).w,ripple:plain(),alpha:plain(),passes:plain(),outpaint:plain(),panorama:plain(),frames:plain(),referencesVideo:plain(),paint_vfx:plain(),face_fix:plain(),interpolation:plain(),upscale:plain(),extendLength:plain(),switchX:plain(),director:plain(),show(id){this.mode=id;},openHDR(){this.mode='hdr';},selectRelightEngine(){this.mode='video';this.studio.config.workflow_mode='relight';},videoComposer:{selectWorkflow(id){c.mode='video';c.studio.config.workflow_mode=id;}}};
   c.studio.hdrTool=plain();c.studio.creative=c;for(const w of [c.paintout,c.watermark,c.ripple,c.alpha,c.passes,c.outpaint,c.panorama]){w.owner=c;w.studio=c.studio;}return c;
 }
 
@@ -57,7 +57,7 @@ for(const mutate of [s=>s.processingInput.sourceProcessingPrecision='float32',s=
 }
 for(const adapter of STUDIO_MODE_ADAPTERS){
   const c=creative();
-  if(adapter.id==='paint_vfx'){await assert.rejects(adapter.acceptInput(c,source,{sessionId:'raw-session'}),/independent asset/);continue;}
+
   if(adapter.id==='image'){await assert.rejects(adapter.acceptInput(c,source,{sessionId:'raw-session'}),/one frame/);continue;}
   await adapter.acceptInput(c,source,{sessionId:'raw-session'});
   assert.equal(adapter.matchesInput(c,source),true,`${adapter.id} receives its real normal input`);
@@ -92,10 +92,14 @@ for(const Workspace of [PaintoutWorkspace,WatermarkWorkspace]){
 {
   const root=document.createElement('section');document.body.append(root);
   const make=()=>new PanoramaCameraWorkspace({root,storage:store,api:{},app:{},studio:{},fetch:async()=>({})});
-  const manual=make(),received=make();manual.status=received.status={ready:true};manual.$('size').value=received.$('size').value='source';
+  const manual=make(),received=make();manual.status=received.status={ready:true};for(const camera of [manual,received]){
+    const shape=camera.sizePicker.$('shape');shape.value='source';shape.onchange();
+  }
   manual.api.fetchApi=async()=>({ok:true,json:async()=>asset});await manual.upload('source',new Blob(['fixture'],{type:'video/x-matroska'}));
   const c=creative();c.panorama=received;await studioModeAdapter('camera').acceptInput(c,source,{sessionId:'raw-session'});
   assert.deepEqual(received.state,manual.state,'Camera uses its exact ordinary upload acceptance method');
+  assert.equal(received.sizePicker.$('shape').value,'source','AE intake preserves the selected ratio mode');
+  assert.deepEqual(received.dimensions(),manual.dimensions());
   assert.equal(received.$('result').src,asset.preview_url);assert.equal(received.$('generate').disabled,false,'Real source plus ready setup enables the normal geometry step');
   received.status={ready:false};received.render();assert.equal(received.$('generate').disabled,true,'Missing setup is not bypassed');
   manual.modelDownloads.dispose();received.modelDownloads.dispose();

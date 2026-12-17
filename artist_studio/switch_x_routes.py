@@ -15,7 +15,9 @@ from .switch_x_refinement import face_model_path
 def processing_size(width, height, config):
     if config.get("method") == "environment" or config.get("environmentSwap"):
         refs = config.get("refs") or []
-        if refs:
+        # Before this choice existed the first appearance reference set the
+        # framing. Preserve that interpretation for previously queued graphs.
+        if refs and config.get("mainRatio", "reference") == "reference":
             width, height, _, _ = source_info(input_path(refs[0]))
         gw, gh = megapixel_size(width, height, config.get("mainMegapixels", .60))
         return max(gw, gh), gw, gh
@@ -35,6 +37,11 @@ def processing_size(width, height, config):
     if max(gw, gh) > 4096 or gw * gh > 8_388_608:
         raise ValueError("This size exceeds the H3 canvas. Choose a lower processing resolution.")
     return side, gw, gh
+
+
+def native_output_size(width, height, side):
+    scale = min(1, side / max(width, height))
+    return tuple(max(2, 2 * round(size * scale / 2)) for size in (width, height))
 
 
 def build(config):
@@ -88,8 +95,16 @@ def build(config):
     if audio_file:
         input_path(audio_file)
     if not masked:
-        return native_context_graph(config, path, refs, instruction, gw, gh, side,
-                                    total, source_frames, seed, steps, audio_file)
+        graph = native_context_graph(config, path, refs, instruction, gw, gh, side,
+                                     total, source_frames, seed, steps, audio_file)
+        if not config.get("environmentSwap") and not config.get("fasterSegments"):
+            width, height = native_output_size(w, h, side)
+            if (width, height) != (gw, gh):
+                graph["restore_size"] = {"class_type": "ImageScale", "inputs": {
+                    "image": ["decode", 0], "width": width, "height": height,
+                    "upscale_method": "bicubic", "crop": "disabled"}}
+                graph["finish"]["inputs"].update(images=["restore_size", 0], generated_canvas=True)
+        return graph
     if segmented:
         faster_segments = config.get("fasterSegments", False)
         windows = list(context_windows(
@@ -393,13 +408,17 @@ def register(routes):
             width, height, count, rate = await asyncio.to_thread(source_info, path)
             with opened(path) as media:
                 has_audio = bool(media.streams.audio)
-            _, gw, gh = await asyncio.to_thread(processing_size, width, height, config)
+            side, gw, gh = await asyncio.to_thread(processing_size, width, height, config)
+            ow, oh = ((gw, gh) if config.get("method") == "environment"
+                      else native_output_size(width, height, side))
             return web.json_response(
                 {
                     "width": gw,
                     "height": gh,
                     "sourceWidth": width,
                     "sourceHeight": height,
+                      "outputWidth": ow,
+                      "outputHeight": oh,
                     "frames": count,
                     "fps": float(rate),
                     "duration": float(count / rate),

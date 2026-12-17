@@ -91,11 +91,59 @@ export function unavailableGraphApp(){
 export function createComfyGraphHost(app,{request,tidy,attach}){
   return {available:true,app,async openApiGraph(exported){
     if(typeof app.loadApiJson!=='function')throw new Error('Update the ComfyUI frontend to open editable API graphs.');
-    const previous=(app.rootGraph||app.graph)?.serialize?.();
+    const previousGraph=app.rootGraph||app.graph;
+    const previous=previousGraph?.serialize?.();
+    const previousWorkflow=app.extensionManager?.workflow?.activeWorkflow;
+    const filename=`${exported.name} - ${crypto.randomUUID().slice(0,8)}.json`;
+    const load=async()=>{
+      const loaded=await app.loadApiJson(exported.graph,filename);
+      if(loaded===false)throw new Error('ComfyUI cancelled the graph import.');
+    };
     if(!previous||typeof app.loadGraphData!=='function')throw new Error('Update ComfyUI to open Graph view without replacing your current workflow.');
-    try{await app.loadApiJson(exported.graph,`${exported.name} · ${crypto.randomUUID().slice(0,8)}.json`);if(!exported.verbatim)await tidy(app,exported.graph,exported.stage);}
-    catch(error){await app.loadGraphData(previous);throw new Error('Could not arrange this stage into an artist graph. Your previous workflow has been restored. '+error.message);}
-    if(exported.project_id)attach(app,{projectId:exported.project_id,stage:exported.stage,context:exported.context,progress:exported.progress,request,tidy});
+    const restore=async(error)=>{
+      // Prefer the existing workflow identity so an unsaved tab keeps its
+      // name, graph and history. Old hosts only accept the serialized graph.
+      try{
+        const loaded=await app.loadGraphData(previous,true,true,previousWorkflow??null);
+        if(loaded===false)throw new Error('ComfyUI cancelled the restore.');
+      }catch{
+        throw new Error('Could not open this graph. Switch to your previous workflow tab to continue. '+error.message);
+      }
+      throw new Error('Could not open this graph. Your previous workflow has been restored. '+error.message);
+    };
+    try{await load();}catch(error){return restore(error);}
+    const active=app.extensionManager?.workflow?.activeWorkflow;
+    const imported=app.rootGraph||app.graph;
+    let rawLayout=false;
+    if(!exported.verbatim){
+      const importedGraph=app.rootGraph||app.graph;
+      const importedWorkflow=app.extensionManager?.workflow?.activeWorkflow;
+      const raw=importedGraph?.serialize?.();
+      try{await tidy(app,exported.graph,exported.stage);}
+      catch(error){
+        // The imported draft is already intact and editable before optional
+        // subgraph layout. Roll back only that draft, never the artist's tab.
+        if(importedWorkflow&&app.extensionManager?.workflow?.activeWorkflow!==importedWorkflow)
+          throw new Error('The active ComfyUI tab changed while preparing the graph. Open Graph view again when ready.');
+        if(!raw||importedGraph===previousGraph||!importedWorkflow||importedWorkflow===previousWorkflow)return restore(error);
+        try{
+          const loaded=await app.loadGraphData(raw,true,true,importedWorkflow);
+          if(loaded===false)throw new Error('ComfyUI cancelled the raw graph restore.');
+        }catch{return restore(error);}
+        rawLayout=true;
+        console.warn('Zura Studio opened the editable graph without the optional artist layout:',error);
+      }
+    }
+    if(exported.project_id&&!rawLayout)attach(app,{projectId:exported.project_id,stage:exported.stage,context:exported.context,progress:exported.progress,request,tidy});
+    // The initial Comfy fit precedes our optional layout. Reframe the imported
+    // tab only, without moving the artist's view if they have already switched.
+    if(active&&active!==previousWorkflow&&app.extensionManager?.command?.execute){
+      try{
+        if(app.extensionManager.workflow.activeWorkflow===active&&(app.rootGraph||app.graph)===imported)
+          await app.extensionManager.command.execute('Comfy.Canvas.FitView');
+      }catch{/* Framing is optional. The graph is already editable. */}
+    }
+    return {rawLayout};
   }};
 }
 

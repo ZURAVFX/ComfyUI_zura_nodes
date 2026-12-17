@@ -72,6 +72,19 @@ jobs:
           python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           python -m pip install numpy scipy pillow requests soundfile aiohttp av opencv-python-headless safetensors OpenImageIO opencolorio psutil huggingface_hub
           npm install --prefix "$GITHUB_WORKSPACE/../ui-check" --ignore-scripts --no-audit --no-fund linkedom@0.18.13
+      - name: Check Studio cloud graphs, reviews and recovery without credentials
+        run: |
+          node tests/test_director_credits.mjs
+          node tests/test_director_ltx_credits.mjs
+          node tests/test_studio_frames_credits.mjs
+          node tests/test_studio_credit_session.mjs
+          node tests/test_studio_viewport_credits.mjs
+          node tests/test_studio_cloud_build.mjs
+          node tests/test_studio_shared_setup.mjs
+          node tests/test_studio_render_routes.mjs
+          node tests/test_studio_upload_dom.mjs
+          python -m unittest discover -s tests -p 'test_director_cloud*.py'
+          python -m unittest discover -s tests -p 'test_director_deploy.py'
       - name: Check local bridge, exact frames and real EXR precision
         run: |
           python -m unittest discover -s tests -p 'test_comfylink_adapter.py'

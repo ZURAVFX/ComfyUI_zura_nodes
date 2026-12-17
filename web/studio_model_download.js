@@ -1,3 +1,5 @@
+import {isStudioOpenAI} from './studio_openai.js';
+import {coreProfile} from './studio_core_profile.js';
 import {groupMissingNodes} from './studio_node_setup.js';
 import {ModelStorage} from './studio_model_storage.js';
 import {ModelAccess,importModelFile} from './studio_model_access.js';
@@ -33,6 +35,7 @@ export const MODEL_OPTION_PACKAGES={
   h3_camera:['h3_reference_core','h3_dmd_ref2va','h3_crossview','flux3_klein'],
   h3_head_swap:['h3_reference_core','h3_control','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate'],
   h3_first_last:['h3_first_last','h3_dmd_ref2va'],
+  h3_director_local:['h3_first_last'],
   h3_director:['h3_reference_core','h3_dmd_ref2va'],
   h3_reference:['h3_reference_core','h3_dmd_ref2va'],
   ref2va:['h3_reference_core','h3_dmd_ref2va'],
@@ -65,6 +68,7 @@ export const MODEL_OPTION_PACKAGES={
 };
 ROUTE_NAMES.image='Image generation';
 ROUTE_NAMES.ltx_director='LTX 2.5 · Director';
+ROUTE_NAMES.h3_director_local='MiniMax H3 · Director (timed guides)';
 ROUTE_NAMES.h3_director='MiniMax H3 · Director';
 ROUTE_NAMES.ltx_performance_hdr='LTX performance + HDR delivery';
 ROUTE_NAMES.h3_ripple='H3 Ripple';
@@ -80,13 +84,40 @@ ROUTE_NAMES.ltx_alpha='Extract alpha';
 ROUTE_NAMES.ltx_paint_vfx='Paint VFX';
 ROUTE_NAMES.paint_vfx='Paint VFX';
 
+const directorVaeName='minimax_h3_video_vae_int8_convrot.safetensors';
+const directorPack=pack=>pack.id==='h3_first_last';
+const directorVae=pack=>pack?.files?.find(f=>f.folder==='vae'&&f.filename===directorVaeName);
+const conflictHint='Existing file differs or has duplicate copies. Check Model folders. Nothing was overwritten.';
+
+// Only for the local, timed FL2VA route. Cloud has no local weight prerequisite.
+export function directorLocalAvailability(base,downloads,info){
+  const pack=downloads.packages?.find(directorPack), file=directorVae(pack);
+  const stop=error=>({...base,ready:false,error});
+  if(!downloads.catalogueVerified||!file||pack.error)
+    return stop('Could not verify the local H3 VAE. Check the connection and refresh setup.');
+  if(file.incomplete)return stop('H3 video VAE found. '+conflictHint);
+  if(!file.installed){
+    if(base.missingFiles?.includes(directorVaeName))return base;
+    return stop('The H3 video VAE is listed but not visible to Studio. Check Model folders and refresh.');
+  }
+  const receipt=file.director_vae;
+  if(!receipt?.loader_name||!receipt.sha256)return stop('Refresh the H3 VAE check after restarting ComfyUI.');
+  const field=info?.VAELoader?.input?.required?.vae_name;
+  const options=Array.isArray(field?.[0])?field[0]:field?.[1]?.options;
+  const paths=(Array.isArray(options)?options:[]).filter(n=>typeof n==='string').map(n=>n.replaceAll('\\','/'));
+  const matches=paths.includes(directorVaeName)?[directorVaeName]:paths.filter(n=>n.endsWith('/'+directorVaeName));
+  if(matches.length!==1||matches[0]!==receipt.loader_name)
+    return stop('ComfyUI and Studio disagree on the H3 video VAE path. Check Model folders and refresh.');
+  return {...base,variantLabel:'Local H3 VAE: '+receipt.label};
+}
+
 export class StudioModelDownloads {
   constructor(panel, request, onInstalled) {
     this.panel=panel;this.request=request;this.onInstalled=onInstalled;this.packages=[];this.job=null;this.closed=false;this.context=null;this.uncertain=false;this.starting=false;this.pickers=new Set();
     const floating=panel.classList.contains('zc-tool-popup');panel.classList.add('gs-model-downloads');
     panel.innerHTML=`<summary>${floating?'Models':'Download models'}</summary><div class="gs-advanced-body${floating?' zc-tool-panel':''}"><label>Model package <select data-model-package aria-label="Model package"></select></label><div data-model-files></div><div data-model-actions></div><p data-model-progress role="status" aria-live="polite"></p></div>`;
     this.select=panel.querySelector('[data-model-package]');this.files=panel.querySelector('[data-model-files]');this.actions=panel.querySelector('[data-model-actions]');this.progress=panel.querySelector('[data-model-progress]');
-    panel.addEventListener('keydown',event=>{if(event.key==='Escape'&&panel.open){panel.open=false;panel.querySelector('summary')?.focus();event.preventDefault();event.stopPropagation();}});
+    panel.addEventListener('keydown',event=>{if(event.key==='Escape'&&panel.open&&!panel.closest('dialog[open]')){panel.open=false;panel.querySelector('summary')?.focus();event.preventDefault();event.stopPropagation();}});
     this.select.onchange=()=>{if(!this.job){this.startIntent=null;this.retryRequest=null;this.accessFailure=null;}this.render();};panel.ontoggle=()=>{if(panel.open && !this.packages.length)this.load();};
     this.storage=new ModelStorage(panel.querySelector('.gs-advanced-body'),request,async()=>{await this.load();await this.onInstalled?.();});
     this.access=new ModelAccess(panel.querySelector('.gs-advanced-body'),request,()=>this.retryRequest?this.start(this.retryRequest):undefined);this.token=this.access.$('token');
@@ -98,8 +129,8 @@ export class StudioModelDownloads {
     return this.cataloguePromise;
   }
   async loadCatalogue(){
-    this.loadingCatalogue=true;
-    try{const data=await this.request('/model-downloads');this.uncertain=false;this.packages=(data.models||[]).filter(p=>PACKAGE_IDS.includes(p.id));
+    this.loadingCatalogue=true;this.catalogueVerified=false;
+    try{const data=await this.request('/model-downloads');this.uncertain=false;this.catalogueVerified=true;this.packages=(data.models||[]).filter(p=>PACKAGE_IDS.includes(p.id));
       const previous=this.select.value;const overview=this.el('option','Current workflow');overview.value='__workflow__';this.select.replaceChildren(overview,...this.packages.map(p=>{const e=this.el('option',p.name);e.value=p.id;return e;}));if(previous==='__workflow__'||this.packages.some(p=>p.id===previous))this.select.value=previous;else if(!this.context&&this.packages.length)this.select.value=this.packages[0].id;if(this.missingContext)this.applyMissingContext();this.render();
       if(data.active?.id&&!this.job&&!this.closed){this.job=data.active.id;this.jobState=data.active;this.progress.textContent='Reconnecting to the existing download…';this.render();void this.poll();}
     }catch(e){this.progress.textContent=this.uncertain?'Could not confirm whether the download started. Check its status before trying again.':e.message||'Could not load model packages.';this.render();}
@@ -138,7 +169,7 @@ export class StudioModelDownloads {
   workflowPlan(){
     const missing=(this.context?.files||[]).filter(file=>file.ready===false),remaining=new Set(missing.map(fileKey)),packs=[];
     while(remaining.size){
-      const ranked=this.packages.filter(p=>!p.error&&!packs.includes(p)).map(pack=>({pack,count:(pack.files||[]).filter(f=>remaining.has(fileKey(f))).length})).filter(p=>p.count);
+      const ranked=this.packages.filter(p=>(this.context?.route!=='h3_director_local'||directorPack(p))&&!p.error&&!packs.includes(p)).map(pack=>({pack,count:(pack.files||[]).filter(f=>remaining.has(fileKey(f))).length})).filter(p=>p.count);
       ranked.sort((a,b)=>b.count-a.count||Number(a.pack.remaining_bytes||0)-Number(b.pack.remaining_bytes||0));
       if(!ranked.length)break;const pack=ranked[0].pack;packs.push(pack);for(const file of pack.files)remaining.delete(fileKey(file));
     }
@@ -192,8 +223,8 @@ export class StudioModelDownloads {
     this.quick.querySelector('[data-quick-title]').textContent=this.job?'Downloading '+this.jobLabel():
       (ROUTE_NAMES[this.context?.route]||'This mode')+' · setup';
     this.quick.querySelector('[data-quick-size]').textContent=background&&ready?'Selected model is ready to use.':
-      !missing&&!this.job?(nodes?'Required extensions or features are missing.':'All required files and extensions are available.'):
-      this.packages.length?plan.files.length+' missing file'+(plan.files.length===1?'':'s')+' · '+gb(plan.bytes)+' to download'+
+      !missing&&!this.job?(nodes?'Model files found. Required nodes are not loaded in this ComfyUI session.':'All required files and extensions are available.'):
+      plan.blocked?conflictHint:this.packages.length?plan.files.length+' missing file'+(plan.files.length===1?'':'s')+' · '+gb(plan.bytes)+' to download'+
         (nodes?' · extensions also needed':'')+(plan.manual.length?' · some files need manual setup':''):'Checking download sizes…';
     const button=this.quick.querySelector('[data-quick-install]');
     button.textContent=installingSelected||this.starting?'Installing…':background?'Download in progress':
@@ -249,7 +280,7 @@ export class StudioModelDownloads {
       row.append(this.link(pack.guide?`${pack.name} installation guide`:pack.name,pack.guide||pack.registry||pack.url),this.el('p',pack.missing.join(', ')));
       if(pack.note)row.append(this.el('p',pack.note));
       if(pack.patch)row.append(this.link('Compatibility patch',pack.patch));
-      if(pack.missing.includes('WN_RippleApply')&&this.installRippleExtension){
+      if(!coreProfile()&&pack.missing.includes('WN_RippleApply')&&this.installRippleExtension){
         const button=this.el('button',this.installingExtension?'Installing extension…':'Install WepeNerd extension');
         button.type='button';
         button.disabled=!!this.installingExtension||this.rippleRestartNeeded;
@@ -263,7 +294,7 @@ export class StudioModelDownloads {
       const row=this.el('div',file.filename);
       const pack=plan.packs.find(pack=>pack.files.some(item=>fileKey(item)===fileKey(file)));
       const item=pack?.files.find(item=>fileKey(item)===fileKey(file));
-      if(item?.incomplete)row.append(this.el('p','An existing file differs from the published version. Check it in Model folders.'));
+      if(item?.incomplete)row.append(this.el('p',conflictHint));
       const actions=item&&this.browserActions(pack,item);
       if(actions)row.append(actions);
       panel.append(row);
@@ -306,15 +337,18 @@ export class StudioModelDownloads {
       let used=false;
       for(const file of pack.files||[]){
         const key=fileKey(file),leaf=leafKey(file);
-        const alreadyReady=file.installed===true||statusMap.get(leaf)===true;
+        const alreadyReady=optionKey==='h3_director_local'&&leaf===directorVaeName
+          ? file.installed===true&&!file.incomplete&&!!file.director_vae?.sha256
+          : file.installed===true||statusMap.get(leaf)===true;
         if(!alreadyReady&&!filesMap.has(key)){filesMap.set(key,file);used=true;}
       }
       if(used)activePacks.push(pack);
     }
-    const files=readyOverride===true?[]:[...filesMap.values()];
-    const blocked=files.some(f=>f.incomplete);
+    const override=readyOverride===true&&!(optionKey==='h3_director_local'&&(!directorVae(packs.find(directorPack))||filesMap.has('vae/'+directorVaeName)));
+    const files=override?[]:[...filesMap.values()];
+    const blocked=files.some(f=>f.incomplete||(optionKey==='h3_director_local'&&leafKey(f)===directorVaeName&&f.installed&&!f.director_vae?.sha256));
     const loaded=this.packages.length>0||readyOverride===true;
-    const ready=readyOverride===true||(loaded&&packs.length>0&&files.length===0&&!blocked);
+    const ready=override||(loaded&&packs.length>0&&files.length===0&&!blocked&&!(optionKey==='h3_director_local'&&readyOverride===false));
     return {loaded,ready,packs:activePacks,files,keys:files.map(fileKey),bytes:files.reduce((sum,f)=>sum+Number(f.size_bytes||0),0),blocked,gated:files.some(f=>f.gated)};
   }
   async installOption(optionKey,opts={}){
@@ -352,7 +386,7 @@ export class StudioModelDownloads {
     const {route,files,missingNodes}=this.context;
     this.files.append(this.el('strong',this.context.label||ROUTE_NAMES[route]||'Current workflow'));
     const missing=files.filter(file=>file&&file.ready===false),keys=new Set(missing.map(fileKey));
-    const candidates=this.packages.filter(pack=>!pack.error&&Array.isArray(pack.files));
+    const candidates=this.packages.filter(pack=>(route!=='h3_director_local'||directorPack(pack))&&!pack.error&&Array.isArray(pack.files));
     const remaining=new Set(keys),packs=[];
     while(remaining.size){
       const ranked=candidates.filter(pack=>!packs.includes(pack)).map(pack=>({pack,count:pack.files.filter(file=>remaining.has(fileKey(file))).length})).filter(x=>x.count);
@@ -363,10 +397,10 @@ export class StudioModelDownloads {
     const matched=new Set(packs.flatMap(pack=>pack.files.map(fileKey)));
     const unique=new Map();for(const pack of packs)for(const file of pack.files)if(keys.has(fileKey(file))&&!file.installed&&!unique.has(fileKey(file)))unique.set(fileKey(file),Number(file.size_bytes)||0);
     const manual=missing.filter(file=>!matched.has(fileKey(file)));
-    if(!missing.length)this.files.append(this.el('p','No missing model files reported for this workflow.'));
+    if(!missing.length)this.files.append(this.el('p',this.context?.files?.length?'All required model files found.':'Model file status is not available for this selection.'));
     else if(packs.length)this.files.append(this.el('p',`${gb([...unique.values()].reduce((sum,n)=>sum+n,0))} in available packages${manual.length?' · some files need manual setup':''}`));
     else this.files.append(this.el('p','The missing files below need manual setup.'));
-    if(unique.size){const plan=this.workflowPlan(),install=this.el('button',this.job||this.starting?'Installing…':`Install missing models · ${gb(plan.bytes)}`);install.type='button';install.disabled=!!this.job||this.starting||this.uncertain||plan.blocked;install.onclick=()=>this.startWorkflow();this.files.append(install);}
+    if(unique.size){const plan=this.workflowPlan(),install=this.el('button',this.job||this.starting?'Installing…':plan.blocked?'Check existing files':`Install missing models · ${gb(plan.bytes)}`);install.type='button';install.disabled=!!this.job||this.starting||this.uncertain||plan.blocked;install.onclick=()=>this.startWorkflow();this.files.append(install);}
     const detail=this.el('details',''),summary=this.el('summary','Files and model terms');detail.className='gs-model-file-details';detail.append(summary);if(packs.length)this.files.append(detail);
     for(const pack of packs){
       const neededBytes=pack.files.filter(file=>keys.has(fileKey(file))&&!file.installed).reduce((sum,file)=>sum+Number(file.size_bytes||0),0);
@@ -392,7 +426,7 @@ export class StudioModelDownloads {
     this.files.append(this.el('p',pack.note||''));
     if(pack.error){this.files.append(this.el('p',pack.error));return;}
     this.files.append(this.el('p',`${gb(pack.remaining_bytes)} to download`));
-    for(const file of pack.files){const p=this.el('p',`${file.installed?'Installed':file.incomplete?'Existing file differs; check its version before moving it':'Needed'} · ${file.filename} · ${gb(file.size_bytes)}`);p.className='gs-note';const actions=this.browserActions(pack,file);if(actions)p.append(actions);this.files.append(p);}
+    for(const file of pack.files){if(file.director_vae){this.files.append(this.el('p','Installed: '+file.director_vae.label+' · '+gb(file.director_vae.size_bytes)));continue;}const p=this.el('p',`${file.installed?'Installed':file.incomplete?'Existing file differs; check its version before moving it':'Needed'} · ${file.filename} · ${gb(file.size_bytes)}`);p.className='gs-note';const actions=this.browserActions(pack,file);if(actions)p.append(actions);this.files.append(p);}
     this.files.append(this.el('p','Review each source’s terms and access requirements before downloading:'));
     if(pack.license_url)this.files.append(this.link('Review licence',pack.license_url),document.createElement('br'));
     for(const repo of [...new Set(pack.files.map(file=>file.repo))]){const link=this.el('a',repo);link.href=`https://huggingface.co/${repo}`;link.target='_blank';link.rel='noopener noreferrer';this.files.append(link,document.createElement('br'));}
@@ -584,6 +618,8 @@ export class StudioModelPicker {
       this.inlineBtn.className='zura-inline-install-btn is-installing';
       this.inlineBtn.textContent=pct>0?`Installing ${pct}%`:'Installing…';
       this.inlineBtn.title='Model download in progress';
+    }else if(selectedPlan?.blocked&&selectedInfo.key==='h3_director_local'){
+      this.inlineBtn.hidden=true; // Readiness explains the conflict; never offer to overwrite.
     }else if(selectedPlan&&!selectedPlan.ready&&(selectedPlan.files.length>0||typeof selectedInfo.customInstall==='function')){
       this.inlineBtn.hidden=false;
       this.inlineBtn.className='zura-inline-install-btn';
@@ -629,6 +665,10 @@ export class StudioModelPicker {
         cancel.textContent=pct>0?`Installing ${pct}%`:'Installing…';
         cancel.title='Click to cancel download';
         actionWrap.append(cancel);
+      }else if(plan.blocked&&info.key==='h3_director_local'){
+        const badge=this.doc.createElement('span');
+        badge.textContent='Check VAE';badge.title=conflictHint;
+        actionWrap.append(badge);
       }else if(!plan.ready&&(plan.files.length>0||typeof info.customInstall==='function')){
         const btn=this.doc.createElement('span');
         btn.className='zura-picker-install-btn';
@@ -642,7 +682,7 @@ export class StudioModelPicker {
       }else if(plan.ready){
         const ready=this.doc.createElement('span');
         ready.className='zura-picker-ready-badge';
-        ready.textContent=plan.provider?'Account':'Ready';
+        ready.textContent=isStudioOpenAI(val)?'API':plan.provider?'Account':'Ready';
         actionWrap.append(ready);
       }
       row.append(actionWrap);

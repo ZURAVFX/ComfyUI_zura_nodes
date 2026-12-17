@@ -34,3 +34,25 @@ const odd=imageResolutionPlan({model:'qwen2511',operation:'edit',shape:'auto',re
 assert.ok(Math.abs((odd.output.width/odd.output.height)/(253/141)-1)<.01,'Processing delivery restores the source aspect after native-grid rounding');
 assert.ok(odd.output.width<=odd.processing.width&&odd.output.height<=odd.processing.height);
 console.log('Image processing/delivery: all local edit models, exact originals, smaller outputs, crop/layer coordinates and browser-native defaults pass.');
+
+for(const recipe of IMAGE_MODELS.filter(model=>model.maxReferences>0)){
+  const ref={file:'vertical.png',width:717,height:1283};
+  const c={model:recipe.id,operation:recipe.edit?'edit':'create',shape:'source',sourceMegapixels:.95,
+    processingResolution:'manual',deliveryResolution:recipe.edit?'original':'processing',references:[ref],prompt:'Keep the framing'};
+  const plan=imageResolutionPlan(c),g=buildImageGraph(c);
+  const shape=plan.processing.width/plan.processing.height;
+  assert.ok(Math.abs(shape/(717/1283)-1)<.045,recipe.id+' preserves portrait framing');
+  if(recipe.edit)assert.deepEqual(plan.output,{width:717,height:1283});
+  if(recipe.provider){
+    if(recipe.apiModel)assert.deepEqual([g.browser_image.inputs.output_width,g.browser_image.inputs.output_height],[plan.processing.width,plan.processing.height]);
+    else assert.deepEqual([g.browser_image.inputs.size,g.browser_image.inputs.custom_width,g.browser_image.inputs.custom_height],['Custom',plan.processing.width,plan.processing.height]);
+  }
+  assert.throws(()=>imageResolutionPlan({...c,references:[]}),/known dimensions/);
+}
+
+for(const model of ['chatgptedit','geminiedit']){
+  const g=buildImageGraph({model,operation:'edit',shape:'auto',prompt:'Brighten the scene',deliveryResolution:'original',
+    references:[{file:'camera.png',width:4032,height:3024}]});
+  assert.equal(g.browser_image.inputs.size,'Auto');
+  assert.deepEqual([g.delivery_size.inputs.width,g.delivery_size.inputs.height],[4032,3024]);
+}

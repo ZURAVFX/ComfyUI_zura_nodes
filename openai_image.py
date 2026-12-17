@@ -41,7 +41,7 @@ API_MIN_STILL_PIXELS = 655_360
 OUTPUT_FORMATS = ["png", "webp", "jpeg", "gif", "svg"]
 API_ROOT = "https://api.openai.com/v1/images"
 _session_key = ""
-_studio_enabled = False
+_studio_enabled = None
 STUDIO_MODELS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
 
 
@@ -49,6 +49,24 @@ def _key_path():
     import folder_paths
 
     return Path(folder_paths.get_user_directory()) / "zura_credentials" / "openai_image.dpapi"
+
+
+def _enabled_preference():
+    try:
+        return json.loads(_key_path().with_name("openai_image_settings.json").read_text("utf-8")).get("enabled") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _set_enabled_preference(enabled):
+    path = _key_path().with_name("openai_image_settings.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(".openai-settings-" + uuid4().hex)
+    try:
+        temporary.write_text(json.dumps({"enabled": enabled}), encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _read_saved_key():
@@ -101,7 +119,7 @@ def _api_key():
 def studio_key_status():
     source = _credential()[1]
     return {"source": source, "persistent": os.name == "nt",
-            "studio_enabled": _studio_enabled and source != "none"}
+            "studio_enabled": source != "none" and (_enabled_preference() if _studio_enabled is None else _studio_enabled)}
 
 
 def _is_loopback(host):
@@ -191,6 +209,8 @@ def register_credentials(routes):
                 enabled = body.get("enabled")
                 if type(enabled) is not bool or (enabled and not _api_key()):
                     raise web.HTTPBadRequest(text="Save an OpenAI API key before enabling Studio image models.")
+                if _credential()[1] != "session":
+                    _set_enabled_preference(enabled)
                 _studio_enabled = enabled
         elif request.method == "DELETE":
             if os.name == "nt":
@@ -199,6 +219,7 @@ def register_credentials(routes):
                 except OSError:
                     raise web.HTTPInternalServerError(text="Could not remove the saved key. Try again.") from None
             _session_key = ""
+            _set_enabled_preference(False)
             _studio_enabled = False
         elif request.method != "GET":
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "POST", "PUT", "DELETE"])

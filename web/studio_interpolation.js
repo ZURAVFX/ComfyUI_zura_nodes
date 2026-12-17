@@ -5,13 +5,14 @@ const nodes = ['ZuraInterpolationSource','FrameInterpolationModelLoader','FrameI
 const maxFrames = 145;
 const maxPixels = 250_000_000;
 const fpsLimit = 120;
+const frameBudget=(width,height,multiplier)=>Math.min(maxFrames,Math.floor(maxPixels/(width*height*multiplier)));
 
 export function interpolationAvailability(info = {}) {
   const missing = nodes.filter(name => !info[name]);
   const field = info.FrameInterpolationModelLoader?.input?.required?.model_name;
   const weights = Array.isArray(field?.[0]) ? field[0] : field?.[1]?.options || [];
   const weightsPath = weights.find(file => typeof file === 'string' && file.split(/[\\/]/).at(-1) === FILM);
-  if (field && !weightsPath) missing.push(FILM);
+  if (info.FrameInterpolationModelLoader && !weightsPath) missing.push(FILM);
   return {ready: Boolean(weightsPath) && !missing.length, missing, weightsPath};
 }
 
@@ -24,10 +25,12 @@ export function interpolationValidation(c) {
     return 'Choose a multiplier from 2× to 16× and an output frame rate.';
   if (!Number.isFinite(c.sequenceFps) || c.sequenceFps < 1 || c.sequenceFps * (c.multiplyFPS ? c.multiplier : 1) > fpsLimit)
     return 'The output exceeds 120 fps. Lower the multiplier or keep source FPS.';
-  if (Math.min(c.sourceWidth,c.sourceHeight) < 64)
+  if (![c.sourceWidth,c.sourceHeight].every(n=>Number.isInteger(n)&&n>=64))
     return 'Choose a source at least 64 pixels wide and high.';
-  if (c.sourceWidth * c.sourceHeight * c.frameCount * c.multiplier > maxPixels)
-    return 'Shorten the range or lower the multiplier to fit the frame memory budget.';
+  const budget=frameBudget(c.sourceWidth,c.sourceHeight,c.multiplier);
+  if(c.frameCount>budget)return budget>=2
+    ? `At ${c.sourceWidth} × ${c.sourceHeight} and ${c.multiplier}×, select up to ${budget} frames to fit the memory budget.`
+    : 'This multiplier cannot fit two source frames in the memory budget. Lower the multiplier or use a smaller video.';
   return '';
 }
 
@@ -66,7 +69,15 @@ export class InterpolationWorkspace extends AlphaWorkspace {
       Array.from({length:15},(_,i)=>`<option value="${i+2}">${i+2}×</option>`).join('')+
       '</select></label><label class="zc-tool">Output FPS <select data-output-fps aria-label="Output frame rate">'+
       '<option value="multiply">Multiplied FPS</option><option value="source">Source FPS</option></select></label>';
-    this.$('size').before(options);
+    const fit=this.page.ownerDocument.createElement('button');
+    fit.type='button';fit.className='zc-tool';fit.dataset.fitRange='';fit.hidden=true;
+    fit.onclick=()=>{
+      if(!this.source||this.busy())return;
+      const c=this.config(),count=frameBudget(c.sourceWidth,c.sourceHeight,c.multiplier);
+      if(count<2||count>=c.frameCount)return;
+      this.$('count').value=String(count);this.setFrameRange();
+    };
+    options.append(fit);this.$('size').before(options);
     options.onchange=()=>{
       if(this.busy())return;
       this.state.multiplier=Number(this.$('multiplier').value);
@@ -76,6 +87,10 @@ export class InterpolationWorkspace extends AlphaWorkspace {
     this.$('exports').innerHTML='<a data-download-result download>Save interpolated MP4</a>';
     this.render();
   }
+  initialFrameCount(frames){
+    const limit=frameBudget(this.source.width,this.source.height,this.state.multiplier??2);
+    return Math.min(frames,49,Math.max(2,limit));
+  }
   sourceOptions(){return {...super.sourceOptions(),multiplier:this.state.multiplier??2,multiplyFPS:this.state.multiplyFPS??true};}
   config(){return {...super.config(),...this.sourceOptions(),processingScale:1};}
   runLabel(){return 'Interpolating video';}
@@ -83,8 +98,8 @@ export class InterpolationWorkspace extends AlphaWorkspace {
   validation(config){return interpolationValidation(config);}
   buildGraph(config){return buildInterpolationGraph(config,this.availability?.weightsPath);}
   parseOutput(entry,config){
-    const file=entry?.outputs?.save?.videos?.[0];
-    return file?.filename?{preview:file,file,config}:null;
+    const file=entry?.outputs?.save?.videos?.find(value=>value?.type==='output'&&/\.mp4$/i.test(value.filename));
+    return file?{preview:file,file,config}:null;
   }
   resultMessage(){return 'Interpolated video ready to save.';}
   async checkModels(){
@@ -118,6 +133,15 @@ export class InterpolationWorkspace extends AlphaWorkspace {
     multiplier.value=String(c.multiplier);mode.value=c.multiplyFPS?'multiply':'source';
     multiplier.disabled=mode.disabled=busy;
     this.$('status').hidden=!this.$('status').textContent;
+    const limit=this.source?frameBudget(c.sourceWidth,c.sourceHeight,c.multiplier):0;
+    const fit=this.$('fit-range');
+    fit.hidden=!this.source||limit<2||c.frameCount<=limit;
+    fit.textContent=`Use ${limit} frames`;fit.disabled=busy;
+    if(this.source){
+      this.$('full-clip').hidden=c.sourceFrames>limit;
+      this.$('count').min='2';this.$('count').max=String(Math.min(c.sourceFrames-c.startFrame,limit));
+      this.$('selection-range').textContent=`${c.frameCount} frames · ${(c.frameCount/c.sequenceFps).toFixed(2)}s`;
+    }
     this.$('size').textContent=this.source&&!this.validation(c)
       ? `${c.sourceWidth} × ${c.sourceHeight} · ${formatFPS(c.sequenceFps*(c.multiplyFPS?c.multiplier:1))} fps · ${(c.frameCount/c.sequenceFps*(c.multiplyFPS?1:c.multiplier)).toFixed(2)} s`
       : '';

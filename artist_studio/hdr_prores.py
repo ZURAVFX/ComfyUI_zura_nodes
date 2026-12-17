@@ -4,12 +4,21 @@ from __future__ import annotations
 from fractions import Fraction
 import json
 from pathlib import Path
-import shutil
 import subprocess
+import shutil
 import tempfile
 import wave
 
 import numpy as np
+
+def _ffmpeg(executable=None):
+    if executable:
+        return executable
+    installed=shutil.which('ffmpeg')
+    if installed:
+        return installed
+    from ..paintout.media_tools import find_media_tool
+    return find_media_tool('ffmpeg')
 
 
 def inspect_prores4444(path):
@@ -34,8 +43,7 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
     # A source clock is already exact. Only approximate decimal FPS inputs.
     rate=fps if isinstance(fps,Fraction) else Fraction(str(fps)).limit_denominator(1_000_000)
     if not 1<=rate<=120 or min(width,height,count)<1:raise ValueError('Invalid ProRes dimensions or frame range.')
-    executable=executable or shutil.which('ffmpeg')
-    if not executable:raise ValueError('FFmpeg is required for ProRes 4444 delivery.')
+    executable=_ffmpeg(executable)
     destination=Path(destination)
     if destination.suffix.lower()!='.mov' or destination.exists():raise ValueError('Choose a new MOV destination.')
     destination.parent.mkdir(parents=True,exist_ok=True)
@@ -68,15 +76,37 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
                   '-video_track_timescale',str(rate.numerator),'-metadata','comment=Zura working RGB: '+source_space,
                   '-movflags','+faststart+write_colr','-f','mov',str(output)]
         clipped=0;written=0
+        workspace = packed = None
         with (temporary/'encode.log').open('wb') as log:
             process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=log)
             try:
                 for frame in frames:
                     if cancelled and cancelled():raise ValueError('ProRes export cancelled.')
                     pixels=frame.detach().float().cpu().numpy() if hasattr(frame,'detach') else np.asarray(frame)
-                    if pixels.shape!=(height,width,channels) or not np.isfinite(pixels).all():raise ValueError('Invalid working RGB frame.')
-                    clipped+=int(np.count_nonzero((pixels<0)|(pixels>1)))
-                    process.stdin.write(np.ascontiguousarray(np.rint(np.clip(pixels,0,1)*65535).astype('<u2')).tobytes())
+                    if pixels.shape != (height, width, channels):
+                        raise ValueError('Invalid working RGB frame.')
+                    if pixels.dtype == np.float32:
+                        # Reuse a private workspace, never the artist's source buffer.
+                        low, high = pixels.min(), pixels.max()
+                        if not (np.isfinite(low) and np.isfinite(high)):
+                            raise ValueError('Invalid working RGB frame.')
+                        if workspace is None:
+                            workspace = np.empty(pixels.shape, dtype=np.float32)
+                            packed = np.empty(pixels.shape, dtype='<u2')
+                        if low < 0 or high > 1:
+                            clipped += int(np.count_nonzero((pixels < 0) | (pixels > 1)))
+                            np.clip(pixels, 0, 1, out=workspace)
+                            np.multiply(workspace, 65535, out=workspace)
+                        else:
+                            np.multiply(pixels, 65535, out=workspace)
+                        np.rint(workspace, out=workspace)
+                        np.copyto(packed, workspace, casting='unsafe')
+                        process.stdin.write(memoryview(packed).cast('B'))
+                    else:
+                        if not np.isfinite(pixels).all():
+                            raise ValueError('Invalid working RGB frame.')
+                        clipped += int(np.count_nonzero((pixels < 0) | (pixels > 1)))
+                        process.stdin.write(np.ascontiguousarray(np.rint(np.clip(pixels, 0, 1) * 65535).astype('<u2')).tobytes())
                     written+=1
                     if written>count:raise ValueError('Too many frames for the ProRes range.')
                     if progress:progress(written,count)
@@ -156,7 +186,7 @@ def make_sdr_preview(master, *, full_size=False, executable=None):
         scale="pad=ceil(iw/2)*2:ceil(ih/2)*2" if full_size else "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
         with tempfile.TemporaryDirectory(prefix='.zura-preview-', dir=preview.parent) as temporary:
             candidate = Path(temporary) / preview.name
-            command=[executable or shutil.which('ffmpeg'),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
+            command=[_ffmpeg(executable),'-v','error','-i',str(master),'-map','0:v:0','-map','0:a:0?',
                      '-vf',scale,
                      '-c:v','libx264','-crf','17' if full_size else '20','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(candidate)]
             result=subprocess.run(command,capture_output=True,timeout=300)

@@ -55,10 +55,10 @@ export class StudioAELifecycle{
     try{
       const response=await b.api.fetchApi(ROOT+'/'+encodeURIComponent(b.session.id)+'/status',{headers:{'X-ComfyLink-Studio-Session':b.session.capability}});
       if(this.closed||b.closed)return;
-      if([401,403,404,410].includes(response.status)){await b.cancelAndLeave();return;}
+      if([401,403,404,410].includes(response.status)){b.disconnect();return;}
       if(!response.ok)return;
       const value=await response.json();if(this.closed||b.closed)return;
-      if(['cancelled','closed','expired','left'].includes(value.status)){await b.cancelAndLeave();return;}
+      if(['cancelled','closed','expired','left'].includes(value.status)){b.disconnect();return;}
       if(value.status==='sent')this.dispose();
     }catch{/* A temporary disconnect keeps the source and completed output. */}
     finally{this.pending=false;if(!this.closed&&!b.closed)this.schedule();}

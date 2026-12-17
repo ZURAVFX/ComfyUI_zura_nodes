@@ -7,7 +7,7 @@ function canvas(){
   const surface={width:64,height:48},operations=[];
   const ctx={operations,globalCompositeOperation:'source-over',globalAlpha:1,
     save(){this.saved={g:this.globalCompositeOperation,a:this.globalAlpha};},restore(){if(this.saved){this.globalCompositeOperation=this.saved.g;this.globalAlpha=this.saved.a;}},
-    beginPath(){},moveTo(x,y){this.from=[x,y];},lineTo(x,y){this.to=[x,y];},
+    beginPath(){},moveTo(x,y){this.from=[x,y];},lineTo(x,y){this.to=[x,y];},arc(){},fill(){},
     stroke(){operations.push({kind:'line',from:this.from,to:this.to,width:this.lineWidth,color:this.strokeStyle,op:this.globalCompositeOperation});},
     clearRect(){operations.length=0;},fillRect(x,y,w,h){operations.push({kind:'fill',rect:[x,y,w,h],style:this.fillStyle,op:this.globalCompositeOperation});},
     createRadialGradient(...args){const gradient={args,stops:[],addColorStop(at,color){this.stops.push([at,color]);}};return gradient;},
@@ -62,8 +62,10 @@ function viewer(){
 }
 {
   const v=viewer();v.snapshot('guide');v.drag={};v.paint({x:1,y:2},{x:1,y:2},.5);v.paint({x:1,y:2},{x:12,y:9},1);v.drag=null;
-  v.setTool('light');v.snapshot('area');v.drag={};v.paint({x:4,y:4},{x:4,y:4},.5);v.drag=null;
+  v.setTool('light');assert.equal(v.tool,'draw','The legacy Light tool is no longer selectable');
+  v.setTool('brush');v.snapshot('area');v.drag={};v.paint({x:4,y:4},{x:4,y:4},.5);v.drag=null;
   assert.equal(v.paintAPlateStrokes.length,2);
+  assert.equal(v.paintAPlateStrokes[1].tool,'select');
   const state=v.exportPaintAPlateState();assert.equal(state.past.length,2);assert.equal(JSON.stringify(state).includes('data:image'),false);
   v.undo('guide');assert.equal(v.paintAPlateStrokes.length,1,'Add undo ignores the old guide/area split');
   v.redo('area');assert.equal(v.paintAPlateStrokes.length,2);

@@ -1,0 +1,201 @@
+/* A matte editing surface: the source and mask, not the chrome, carry colour. */
+#zura-core, #zura-core-back {
+  --zc-base:#191b1e; --zc-panel:#212327; --zc-raised:#2d3035; --zc-stage:#111315;
+  --zc-line:#373a40; --zc-ink:#f4f5f6; --zc-muted:#acb1bb; --zc-accent:#e2f36b;
+  --zc-rail:204px;
+  position:fixed; z-index:100001; background:var(--zc-base); color:var(--zc-ink);
+  color-scheme:dark; font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+}
+#zura-core { inset:0; display:grid; grid-template-rows:auto minmax(0,1fr); isolation:isolate; }
+#zura-core [hidden], #zura-core[hidden], #zura-core-back[hidden] { display:none!important; }
+#zura-core *, #zura-core-back { box-sizing:border-box; min-width:0; }
+#zura-core * { scrollbar-width:thin; scrollbar-color:#565a61 transparent; }
+#zura-core :is(h1,h2,h3,p,ul) { margin:0; padding:0; }
+#zura-core :is(h2,h3,strong,b) { font-weight:600; }
+#zura-core :is(small,p,[role=status]) { color:var(--zc-muted); font-size:12px; line-height:1.5; }
+#zura-core :is(button,select,input,textarea) { color:inherit; font:inherit; accent-color:var(--zc-accent); }
+#zura-core :is(button,select,input[type=password]), #zura-core-back {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  background:var(--zc-raised); border:1px solid transparent; border-radius:6px;
+  min-height:32px; padding:4px 12px; cursor:pointer; font-weight:500;
+}
+#zura-core-back { top:64px; left:64px; border-color:var(--zc-line); }
+#zura-core :is(button,select):enabled:hover, #zura-core-back:hover { background:#3b3f46; }
+#zura-core button.core-primary { background:var(--zc-accent); color:var(--zc-stage); font-weight:600; }
+#zura-core button.core-primary:enabled:hover { background:#ebf993; }
+#zura-core :is(button,select,input):disabled { background:var(--zc-panel); color:#949aa3; cursor:not-allowed; }
+#zura-core :focus-visible, #zura-core [data-id=empty]:focus-within, #zura-core-back:focus-visible {
+  outline:2px solid var(--zc-accent); outline-offset:2px;
+}
+#zura-core .core-icon {
+  display:block; width:16px; height:16px; flex:none;
+  fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round;
+}
+#zura-core .core-tools, #zura-core header, #zura-core .core-context { display:flex; align-items:center; gap:8px; }
+#zura-core .core-tools { flex-wrap:wrap; }
+#zura-core header {
+  display:grid; grid-template-columns:88px calc(var(--zc-rail) - 132px) minmax(0,1fr) auto auto;
+  padding:0 12px 0 20px; min-height:48px; gap:12px; border-bottom:1px solid var(--zc-line);
+}
+#zura-core header > strong { font-size:16px; letter-spacing:-.02em; white-space:nowrap; }
+#zura-core header > strong span { font-weight:400; }
+#zura-core header > small { font-size:11px; }
+#zura-core .core-context {
+  position:static; border-left:1px solid var(--zc-line);
+  padding-left:20px; gap:12px; height:24px;
+}
+#zura-core .core-context span { color:var(--zc-muted); font-size:12px; }
+#zura-core button[aria-controls=core-inspector] { margin-left:auto; background:transparent; }
+#zura-core button[aria-controls=core-inspector][aria-expanded=true] { background:var(--zc-raised); }
+#zura-core button[aria-controls=core-inspector]:is([data-state=connect],[data-state=setup]) { color:var(--zc-accent); }
+#zura-core button[aria-controls=core-inspector][data-state=error], #zura-core .core-error { color:#ffaaa2; }
+#zura-core [data-id=close] { color:var(--zc-muted); background:transparent; border-color:var(--zc-line); }
+#zura-core button[aria-controls=core-workflows], #zura-core button[aria-label="Close workflows"] { display:none; }
+
+/* The rail and the inspector never scroll the stage off screen. */
+#zura-core .core-layout { display:flex; min-height:0; }
+#zura-core aside { overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; }
+#zura-core #core-workflows { flex:0 0 var(--zc-rail); padding:0 8px; border-right:1px solid var(--zc-line); }
+#zura-core #core-workflows h2 { margin:20px 12px 8px; font-size:12px; color:var(--zc-muted); }
+#zura-core #core-workflows h2:nth-of-type(2) { border-top:1px solid var(--zc-line); padding-top:20px; }
+#zura-core button[data-mode] {
+  width:100%; min-height:36px; justify-content:flex-start; text-align:left;
+  padding:4px 8px; margin-bottom:2px; background:transparent; font-weight:400;
+}
+#zura-core button[data-mode] .core-icon { color:var(--zc-muted); }
+#zura-core button[data-mode]:enabled:hover { background:var(--zc-panel); }
+#zura-core button[data-mode][aria-pressed=true] { font-weight:600; background:var(--zc-raised); }
+#zura-core button[data-mode][aria-pressed=true] .core-icon { color:var(--zc-accent); }
+
+#zura-core main {
+  flex:1; display:flex; flex-direction:column; background:var(--zc-stage); container-type:inline-size;
+  min-height:0; overflow:auto; overscroll-behavior:contain;
+}
+#zura-core .core-stage {
+  display:grid; place-items:center; flex:1 1 auto; min-height:208px;
+  overflow:hidden; container-type:size; position:relative;
+}
+#zura-core .core-stage:has([data-id=empty]:not([hidden]),[data-id=video-intro]:not([hidden]))::before {
+  content:""; position:absolute; inset:20px; border:1px solid #50545a; pointer-events:none;
+  clip-path:polygon(0 0,14px 0,14px 100%,0 100%,0 calc(100% - 14px),100% calc(100% - 14px),
+    100% 100%,calc(100% - 14px) 100%,calc(100% - 14px) 0,100% 0,100% 14px,0 14px);
+}
+#zura-core [data-id=empty], #zura-core [data-id=video-intro] {
+  display:grid; justify-items:center; text-align:center; gap:8px; padding:16px;
+  width:min(100%,380px); position:relative;
+}
+#zura-core [data-id=empty] { cursor:pointer; border-radius:6px; }
+#zura-core [data-id=empty] .core-icon { width:32px; height:32px; stroke-width:1; margin-bottom:8px; color:var(--zc-muted); }
+#zura-core [data-id=empty] b { font-size:16px; }
+#zura-core [data-id=empty] span { color:var(--zc-muted); }
+#zura-core [data-id=empty]:hover b { text-decoration:underline; text-underline-offset:3px; }
+#zura-core [data-id=video-intro] h1 { font-size:20px; font-weight:600; }
+#zura-core [data-id=video-intro] p { font-size:13px; }
+#zura-core [data-id=editor] { margin-top:8px; min-height:36px; padding-inline:20px; }
+#zura-core [data-id=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#zura-core .core-canvas { position:relative; }
+#zura-core [data-id=source], #zura-core [data-id=result] {
+  display:block; width:auto; height:auto; max-width:100cqw; max-height:100cqh;
+}
+#zura-core [data-id=brush] {
+  position:absolute; inset:0; width:100%; height:100%; cursor:crosshair;
+  touch-action:none; opacity:.64; filter:sepia(1) saturate(10) hue-rotate(20deg);
+}
+#zura-core [data-id=paint], #zura-core [data-id=pending] {
+  padding:8px 16px; font-size:12px; background:var(--zc-base); border-top:1px solid var(--zc-line);
+}
+#zura-core [data-id=blend] { display:inline-flex; align-items:center; gap:8px; }
+#zura-core [data-id=paint] input { width:84px; margin:0; }
+#zura-core [data-id=paint] output { min-width:6ch; font-variant-numeric:tabular-nums; }
+#zura-core [data-id=paint] button { padding-inline:8px; }
+#zura-core [data-id=clear] { margin-left:auto; }
+#zura-core [data-id=remove] { background:transparent; color:var(--zc-muted); }
+#zura-core .core-compose { padding:12px 16px; background:var(--zc-panel); border-top:1px solid var(--zc-line); }
+#zura-core textarea {
+  display:block; width:100%; color:inherit; background:var(--zc-base); font-size:14px;
+  resize:vertical; border:1px solid var(--zc-line); border-radius:6px; padding:12px;
+  margin-bottom:12px; min-height:56px; max-height:32vh;
+}
+#zura-core textarea::placeholder { color:var(--zc-muted); opacity:1; }
+#zura-core [data-id=graph] { margin-left:auto; }
+#zura-core [data-id=run] { min-width:108px; }
+#zura-core .core-compose :disabled { background:var(--zc-raised); }
+#zura-core:has([data-id=readiness][data-state=setup]) [data-id=editor]:not(:hover) {
+  background:var(--zc-raised); color:var(--zc-ink);
+}
+#zura-core [data-id=status]:not(:empty) { padding:4px 16px 8px; background:var(--zc-panel); overflow-wrap:anywhere; }
+
+/* Setup stays a native, scrollable document with a pinned refresh action. */
+#zura-core #core-inspector {
+  flex:0 0 clamp(312px,24vw,384px); padding:0 16px 16px;
+  background:var(--zc-base); border-left:1px solid var(--zc-line);
+}
+#zura-core #core-inspector > .core-tools {
+  position:sticky; top:0; z-index:1; padding:12px 0;
+  background:var(--zc-base); border-bottom:1px solid var(--zc-line);
+}
+#zura-core #core-inspector :is(h2,h3) { font-size:13px; }
+#zura-core [data-id=refresh] { margin-left:auto; font-size:12px; }
+#zura-core button[aria-label="Close setup"], #zura-core button[aria-label="Close workflows"], #zura-core button[aria-controls=core-workflows] { width:32px; padding:0; background:transparent; }
+#zura-core #core-inspector :is(label,small,input[type=password],a,progress,.zc-browser-info span) { display:block; margin-block:8px; }
+#zura-core #core-inspector p { margin-block:6px; }
+#zura-core #core-inspector [data-id=scope] { margin-top:12px; }
+#zura-core #core-inspector [data-id=readiness] { color:var(--zc-ink); margin-bottom:12px; }
+#zura-core .core-checklist > section, #zura-core .core-checklist > details {
+  padding:16px 0; border-top:1px solid var(--zc-line);
+}
+#zura-core .core-checklist > section > div > div { margin-top:12px; }
+#zura-core #core-inspector :is(details,li) { margin-top:12px; }
+#zura-core #core-inspector summary { cursor:pointer; font-weight:500; padding:4px 0; }
+#zura-core #core-inspector a { color:var(--zc-ink); text-decoration:underline; text-underline-offset:3px; }
+#zura-core #core-inspector :is(a,summary):hover { color:var(--zc-accent); }
+#zura-core #core-inspector :is(select,input[type=password],progress) { width:100%; margin-top:8px; }
+#zura-core #core-inspector input[type=password] { cursor:text; }
+#zura-core #core-inspector input[type=checkbox] { vertical-align:middle; margin:0 6px 0 0; }
+#zura-core #core-inspector .core-checklist button { margin:8px 4px 0 0; max-width:100%; white-space:normal; }
+#zura-core #core-inspector :is([data-check=models] > button,.zc-browser-controls button):enabled {
+  background:var(--zc-accent); color:var(--zc-stage); font-weight:600;
+}
+#zura-core #core-inspector :is([data-check=models] > button,.zc-browser-controls button):enabled:hover { background:#ebf993; }
+#zura-core .core-checklist li { list-style:none; padding:12px; background:var(--zc-panel); border-radius:6px; }
+#zura-core .core-checklist li b { font:12px/1.5 Consolas,monospace; }
+#zura-core .core-job { border-left:2px solid var(--zc-muted); padding-left:12px; }
+#zura-core .core-job progress { accent-color:var(--zc-accent); }
+#zura-core #core-inspector * { scroll-margin-top:64px; }
+#zura-core .core-scrim { position:absolute; inset:0; background:#0008; z-index:2; }
+@container (width < 740px) {
+  #zura-core [data-id=paint] { min-height:89px; align-content:center; }
+  #zura-core [data-id=blend-help] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}
+@container (width < 432px) {
+  #zura-core [data-id=paint] { min-height:113px; align-content:center; }
+  #zura-core [data-id=graph] { margin-left:0; }
+  #zura-core [data-id=paint] { gap:4px; }
+  #zura-core [data-id=clear] { margin-left:0; }
+  #zura-core [data-id=remove] { margin-left:auto; }
+  #zura-core .core-compose .core-tools { display:grid; grid-template-columns:1fr 1fr; }
+  #zura-core .core-compose .core-tools [data-id=run] { width:100%; }
+  #zura-core [data-id=run] { margin-left:auto; }
+  #zura-core [data-id=paint] input { width:64px; }
+}
+@media (max-width:1019px) {
+  #zura-core #core-inspector { position:absolute; inset:0 0 0 auto; width:min(100%,356px); z-index:3; }
+}
+@media (max-width:759px) {
+  #zura-core header { display:flex; gap:8px; padding:8px; flex-wrap:wrap; }
+  #zura-core header > small, #zura-core header > strong { display:none; }
+  #zura-core .core-context { position:static; border:0; padding:0; }
+  #zura-core button[aria-controls=core-workflows], #zura-core button[aria-label="Close workflows"] { display:inline-flex; }
+  #zura-core #core-workflows {
+    position:absolute; inset:0 auto 0 0; width:min(100%,240px); background:var(--zc-base); z-index:3;
+  }
+  #zura-core button[aria-label="Close workflows"] { float:right; margin-top:12px; }
+}
+@media (max-width:580px) {
+  #zura-core header { display:grid; grid-template-columns:32px 1fr auto; }
+  #zura-core .core-context { grid-column:2/-1; }
+  #zura-core button[aria-controls=core-inspector] { grid-column:1/3; margin-left:0; justify-self:start; }
+  #zura-core header button { padding-inline:8px; }
+  #zura-core .core-compose { padding:12px; }
+  #zura-core .core-tools button { min-height:36px; }
+}

@@ -54,3 +54,34 @@ calls.length=0;alpha.job={id:'active'};
 owner.api.fetchApi=async()=>{owner.mode='director';return {ok:true,json:async()=>({active:{prompt:[0,'active',exactGraph]}})};};
 await inspectStudioGraph(owner);
 assert.deepEqual(calls,[],'Ignore a graph fetched after the user switches modes');
+
+// Modern frontend: the API import creates a separate, named draft. Optional
+// arranger failure must still leave that exact raw editable graph available.
+const priorDraft={path:'old.json'}, importedDraft={path:'new.json'};
+const workflow={activeWorkflow:priorDraft};
+const priorGraph={serialize:()=>({nodes:[{id:42,type:'OriginalDraft'}]})};
+const rawGraph={nodes:[{id:'render',type:'Render',widgets_values:[8]}]};
+const activeGraph={serialize:()=>structuredClone(rawGraph)};
+const restorations=[];
+const modern={rootGraph:priorGraph,extensionManager:{workflow},
+  async loadApiJson(){this.rootGraph=activeGraph;workflow.activeWorkflow=importedDraft;},
+  async loadGraphData(value,clean,restoreView,identity){
+    restorations.push({value,clean,restoreView,identity}); workflow.activeWorkflow=identity;
+  },
+};
+const warning=console.warn;
+let attachments=0;
+console.warn=()=>{};
+try {
+  const host=createComfyGraphHost(modern,{tidy:async()=>{throw Error('Layout exceeded wire crossings');},attach:()=>attachments++});
+  assert.deepEqual(await host.openApiGraph(exported),{rawLayout:true});
+  assert.equal(workflow.activeWorkflow,importedDraft);
+  assert.deepEqual(restorations,[{value:rawGraph,clean:true,restoreView:true,identity:importedDraft}]);
+  assert.deepEqual(priorGraph.serialize(),{nodes:[{id:42,type:'OriginalDraft'}]});
+  assert.equal(attachments,0,'Do not attach Wan-specific controls to an ungrouped copy');
+  modern.rootGraph=priorGraph;workflow.activeWorkflow=priorDraft;
+  modern.loadApiJson=async()=>false;
+  await assert.rejects(()=>host.openApiGraph(exported),/cancelled the graph import/);
+  assert.equal(restorations[1].identity,priorDraft,'A failed import must return to the same unsaved tab');
+}finally{console.warn=warning;}
+console.log('Native named draft remains editable if optional artist layout fails.');

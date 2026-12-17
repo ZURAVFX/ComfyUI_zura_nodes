@@ -20,6 +20,7 @@ from aiohttp import web
 MAX_PIXELS = 16 * 1024 * 1024
 MAX_BYTES = 512 * 1024 * 1024
 MAX_BODY = 1024 * 1024
+_CANVAS_FIELDS = {'schemaVersion', 'source', 'source_colour', 'width', 'height', 'expected_source_sha256', 'delivery', 'allow_alpha'}
 _writer = threading.Lock()
 _ID = re.compile(r'[A-Za-z0-9_-]{1,128}\Z')
 _SHA = re.compile(r'[a-f0-9]{64}\Z')
@@ -65,7 +66,7 @@ def _ref(ref, roots):
     return path, _identity(path)
 
 
-def _pixels(path, shape, *, mask=False):
+def _pixels(path, shape, *, mask=False, allow_alpha=False, stored=False):
     import OpenImageIO as oiio
     from .display_view_routes import _image
     reader = oiio.ImageInput.open(str(path))
@@ -97,6 +98,11 @@ def _pixels(path, shape, *, mask=False):
     rgba = _image(path, convert_icc=not mask)
     if rgba.shape != (*shape, 4) or not np.isfinite(rgba).all():
         raise ValueError('A layer contains invalid pixels. The previous result is retained.')
+    if allow_alpha:
+        if path.suffix.lower()=='.exr' and not stored:
+            alpha = rgba[..., 3:]
+            rgba[..., :3] = np.divide(rgba[..., :3], alpha, out=np.zeros_like(rgba[..., :3]), where=alpha>0)
+        return rgba
     if np.any(rgba[..., 3] != 1):
         raise ValueError('Image-edit layers need opaque images. Use the dedicated Alpha mode for transparency.')
     return rgba[..., :3].copy()
@@ -104,8 +110,8 @@ def _pixels(path, shape, *, mask=False):
 
 def _write_master(path, pixels):
     import OpenImageIO as oiio
-    spec = oiio.ImageSpec(pixels.shape[1], pixels.shape[0], 3, oiio.FLOAT)
-    spec.channelnames = ('R', 'G', 'B')
+    spec = oiio.ImageSpec(pixels.shape[1], pixels.shape[0], pixels.shape[2], oiio.FLOAT)
+    spec.channelnames = tuple('RGBA'[:pixels.shape[2]])
     spec.attribute('oiio:ColorSpace', 'sRGB')
     spec.attribute('zura:encoding', 'srgb_display')
     spec.attribute('zura:dynamicRange', 'SDR')
@@ -123,39 +129,99 @@ def _write_master(path, pixels):
 def _resize(pixels, width, height):
     import OpenImageIO as oiio
     source = oiio.ImageBuf(np.ascontiguousarray(pixels))
-    target = oiio.ImageBuf(oiio.ImageSpec(width, height, 3, oiio.FLOAT))
+    target = oiio.ImageBuf(oiio.ImageSpec(width, height, pixels.shape[2], oiio.FLOAT))
     if not oiio.ImageBufAlgo.resize(target, source, 'lanczos3'):
         raise ValueError('Could not resize the finished image-layer composite.')
     values = np.asarray(target.get_pixels(oiio.FLOAT), dtype=np.float32)
-    if values.shape != (height, width, 3) or not np.isfinite(values).all():
+    if values.shape != (height, width, pixels.shape[2]) or not np.isfinite(values).all():
         raise ValueError('The resized image-layer result is invalid.')
+    if values.shape[-1] == 4:
+        values[..., 3] = np.clip(values[..., 3], 0, 1)
     return values
 
 
-def compose(body, roots):
-    from ..paintout.frame_layers import compose_pixels, validate_opacity, validate_expand_pixels, validate_blend_pixels, validate_brightness_ev
+def _preview(pixels):
+    if pixels.shape[-1] == 4:
+        alpha = np.clip(pixels[..., 3:], 0, 1)
+        rgb = np.divide(pixels[..., :3], alpha, out=np.zeros_like(pixels[..., :3]), where=alpha > 0)
+        pixels = np.concatenate((rgb, alpha), axis=-1)
+    return np.round(np.clip(pixels, 0, 1) * 255).astype(np.uint8)
+
+
+def _open_canvas(body, roots, extra_fields):
     if not isinstance(body, dict) or body.get('schemaVersion') != 1 or body.get('source_colour') != 'srgb_display':
         raise ValueError('Use a verified SDR image model view to compose image layers.')
-    width, height = body.get('width'), body.get('height')
-    if type(width) is not int or type(height) is not int or min(width, height) < 1 or width * height > MAX_PIXELS:
-        raise ValueError('Image layers support an original image up to 16 megapixels.')
-    layers = body.get('layers')
-    if not isinstance(layers, list) or len(layers) > 32:
-        raise ValueError('Compose up to 32 independent image layers.')
-    allowed = {'schemaVersion', 'source', 'source_colour', 'width', 'height', 'layers', 'expected_source_sha256', 'delivery'}
-    if set(body) - allowed:
+    if set(body) - _CANVAS_FIELDS - extra_fields:
         raise ValueError('Unsupported image-layer request fields.')
+    width, height = body.get('width'), body.get('height')
+    if type(width) is not int or type(height) is not int or min(width, height) < 1:
+        raise ValueError('Image 1 needs valid source dimensions. Re-add it to the project.')
+    if width * height > MAX_PIXELS:
+        raise ValueError('Image layers support an original image up to 16 megapixels. Use a smaller source plate for this edit; lowering processing resolution alone will not change the source size.')
     delivery = body.get('delivery', {'width': width, 'height': height})
     if not isinstance(delivery, dict) or set(delivery) != {'width', 'height'}:
         raise ValueError('Choose the finished image output dimensions.')
     dw, dh = delivery['width'], delivery['height']
     if type(dw) is not int or type(dh) is not int or min(dw, dh) < 1 or dw * dh > MAX_PIXELS or abs((dw/dh)/(width/height)-1) > .01:
-        raise ValueError('Output dimensions must preserve the original image aspect and stay within 16 megapixels.')
+        raise ValueError('Output dimensions must preserve the original image aspect and stay within 16 megapixels. Choose Original resolution or enter smaller exact dimensions at the source aspect.')
     source, source_identity = _ref(body.get('source'), roots)
     expected = body.get('expected_source_sha256')
     if expected is not None and (not isinstance(expected, str) or not _SHA.fullmatch(expected) or expected != source_identity[1]):
         raise ValueError('The original image changed. Reload it before editing its layers.')
-    original = _pixels(source, (height, width))
+    allow_alpha = body.get('allow_alpha', False)
+    if type(allow_alpha) is not bool:
+        raise ValueError('Invalid layer alpha setting.')
+    original = _pixels(source, (height, width), allow_alpha=allow_alpha)
+    return (width, height, dw, dh, source, source_identity, allow_alpha, original)
+
+
+def preflight(body, roots):
+    """Verify the actual local layer contract without writing or starting a job."""
+    from ..paintout.frame_layers import validate_blend_pixels
+    if not isinstance(body, dict):
+        raise ValueError('Use a verified SDR image model view to compose image layers.')
+    count = body.get('layer_count')
+    if type(count) is not int or not 0 <= count < 32:
+        raise ValueError('Image layers are limited to 32. Remove an edit layer before adding another.')
+    feather = validate_blend_pixels(body.get('proposed_feather', 0))
+    w, h, dw, dh, source, stamp, allow_alpha, original = _open_canvas(
+        body, roots, {'layer_count', 'proposed_mask', 'proposed_feather', 'conditioning_source', 'require_opaque_input'})
+    require_opaque = body.get('require_opaque_input', False)
+    if type(require_opaque) is not bool:
+        raise ValueError('Invalid input alpha setting.')
+    if require_opaque and allow_alpha and np.any(original[..., 3] != 1):
+        raise ValueError('This edit model cannot retain source alpha. Choose a GPT Image edit with alpha support, or use an intentionally opaque source.')
+    # Release the decoded plate before loading a full-size mask.
+    del original
+    conditioning = body.get('conditioning_source')
+    if require_opaque and conditioning is not None and conditioning != body.get('source'):
+        path, conditioning_stamp = _ref(conditioning, roots)
+        _pixels(path, (h, w), allow_alpha=False)
+        if _identity(path) != conditioning_stamp:
+            raise ValueError('The current layer composite changed. Select the image again before running the edit.')
+    mask = body.get('proposed_mask')
+    if mask is not None:
+        path, mask_stamp = _ref(mask, roots)
+        selection = _pixels(path, (h, w), mask=True)
+        if not np.any(selection > 0):
+            raise ValueError('The edit selection is empty. Paint a region before running the edit.')
+        if _identity(path) != mask_stamp:
+            raise ValueError('The selection changed. Paint it again before running the edit.')
+    elif feather:
+        raise ValueError('Add a painted selection to use edge softness.')
+    if _identity(source) != stamp:
+        raise ValueError('The original image changed. Reload it before editing its layers.')
+    return dict(ok=True, source_sha256=stamp[1], width=w, height=h, delivery={'width': dw, 'height': dh})
+
+
+def compose(body, roots):
+    from ..paintout.frame_layers import adjust_brightness, compose_pixels, validate_opacity, validate_expand_pixels, validate_blend_pixels, validate_brightness_ev
+    if not isinstance(body, dict) or not isinstance(body.get('layers'), list) or len(body['layers']) > 32:
+        raise ValueError('Compose up to 32 independent image layers.')
+    width, height, dw, dh, source, source_identity, allow_alpha, original = _open_canvas(body, roots, {'layers'})
+    layers = body['layers']
+    if allow_alpha:
+        original[..., :3] *= original[..., 3:]
     identities = [(source, source_identity)]
     prepared, applied, seen = [], [], set()
     for layer in layers:
@@ -183,10 +249,17 @@ def compose(body, roots):
         for file, mask, controls in prepared:
             if not controls['enabled']:
                 continue
-            pixels = _pixels(file, (height, width))
+            pixels = _pixels(file, (height, width), allow_alpha=allow_alpha)
+            brightness = controls['brightness_ev']
+            if allow_alpha:
+                pixels[..., :3] = adjust_brightness(pixels[..., :3], brightness) * pixels[..., 3:]
+                brightness = 0
             selection = _pixels(mask, (height, width), mask=True) if mask else np.ones((height, width), dtype=np.float32)
-            yield pixels, selection, controls['blend_pixels'], controls['brightness_ev'], controls['opacity'], controls['expand_pixels']
+            yield pixels, selection, controls['blend_pixels'], brightness, controls['opacity'], controls['expand_pixels']
     result = compose_pixels(original, raster_layers(), linear=False)
+    has_alpha = allow_alpha and bool(np.any(result[..., 3] != 1))
+    if allow_alpha and not has_alpha:
+        result = result[..., :3]
     if not np.isfinite(result).all():
         raise ValueError('Image-layer controls produced invalid samples. The previous result is retained.')
     for path, identity in identities:
@@ -203,11 +276,11 @@ def compose(body, roots):
     files = [master, preview]
     try:
         _write_master(master, result)
-        shown = np.round(np.clip(result, 0, 1) * 255).astype(np.uint8)
+        shown = _preview(result)
         Image.fromarray(shown).save(preview, format='PNG')
         # Re-read the master, including its colour tag and alpha, before exposing
         # it to Save, Download or Send to AE. Preview is a separate SDR8 asset.
-        if not np.array_equal(_pixels(master, (height, width)), result):
+        if not np.array_equal(_pixels(master, (height, width), allow_alpha=has_alpha, stored=True), result):
             raise ValueError('The saved image-layer master did not preserve its working pixels.')
         master_hash, preview_hash = _identity(master)[1], _identity(preview)[1]
         canonical_master, canonical_preview = master, preview
@@ -217,8 +290,8 @@ def compose(body, roots):
             master, preview = directory / 'delivery.exr', directory / 'delivery.png'
             files.extend((master, preview))
             _write_master(master, finished)
-            Image.fromarray(np.round(np.clip(finished, 0, 1)*255).astype(np.uint8)).save(preview, format='PNG')
-            if not np.array_equal(_pixels(master, (dh, dw)), finished):
+            Image.fromarray(_preview(finished)).save(preview, format='PNG')
+            if not np.array_equal(_pixels(master, (dh, dw), allow_alpha=has_alpha, stored=True), finished):
                 raise ValueError('The resized master did not preserve its working pixels.')
             master_hash, preview_hash = _identity(master)[1], _identity(preview)[1]
         for path, identity in identities:
@@ -230,7 +303,7 @@ def compose(body, roots):
         for path, role, aw, ah in ((canonical_master, 'canonical_master', width, height), (canonical_preview, 'canonical_preview', width, height), (master, 'master', dw, dh), (preview, 'preview', dw, dh)):
             artifacts[path.name] = dict(filename=path.name, role=role, sha256=_identity(path)[1], byteLength=path.stat().st_size, width=aw, height=ah)
         receipt = directory / 'image-layers.json'; files.append(receipt)
-        receipt.write_text(json.dumps(dict(schemaVersion=1, owner='zura_image_layers', source=dict(sha256=source_identity[1], width=width, height=height), colour={'encoding':'srgb_display','sceneLinear':False}, sampleType='float32', channels=['R','G','B'], hasAlpha=False, controls=applied, artifacts=list(artifacts.values())), sort_keys=True, separators=(',',':')), encoding='utf-8')
+        receipt.write_text(json.dumps(dict(schemaVersion=1, owner='zura_image_layers', source=dict(sha256=source_identity[1], width=width, height=height), colour={'encoding':'srgb_display','sceneLinear':False}, sampleType='float32', channels=list('RGBA' if has_alpha else 'RGB'), hasAlpha=has_alpha, controls=applied, artifacts=list(artifacts.values())), sort_keys=True, separators=(',',':')), encoding='utf-8')
 
     except Exception:
         for file in files:
@@ -242,24 +315,25 @@ def compose(body, roots):
                 preview={**ref(preview), 'role': 'preview', 'sha256': preview_hash}, width=dw, height=dh,
                 canonicalMaster={**ref(canonical_master), 'role': 'composite_master', 'sha256': canonical_hash},
                 canonicalPreview={**ref(canonical_preview), 'role': 'preview', 'sha256': canonical_preview_hash}, sourceWidth=width, sourceHeight=height,
-                colour={'encoding': 'srgb_display', 'sceneLinear': False}, sampleType='float32', hasAlpha=False,
+                colour={'encoding': 'srgb_display', 'sceneLinear': False}, sampleType='float32', hasAlpha=has_alpha,
                 dynamicRange='SDR', previewBitDepth=8, source_sha256=source_identity[1], applied=applied)
 
 
-def _compose_locked(body, roots):
+def _compose_locked(body, roots, operation=None):
     # The worker owns the lock until disk IO finishes, even if its HTTP awaiter
     # disconnects or is cancelled. Releasing from the async caller would admit
     # another full-raster composition while the first thread was still running.
     if not _writer.acquire(blocking=False):
         raise ComposeBusy('Image layers are still updating. Try again shortly.')
     try:
-        return compose(body, roots)
+        return (operation or compose)(body, roots)
     finally:
         _writer.release()
 
 
 def register(routes):
     @routes.post('/zura/studio/image-layers/compose')
+    @routes.post('/zura/studio/image-layers/preflight')
     async def compose_route(request):
         from ..media_source import require_same_origin
         import folder_paths
@@ -272,7 +346,8 @@ def register(routes):
                     raise ValueError('The image-layer request is too large.')
             body = json.loads(raw)
             roots = {'input': folder_paths.get_input_directory(), 'output': folder_paths.get_output_directory()}
-            result = await asyncio.to_thread(_compose_locked, body, roots)
+            operation = preflight if request.path == '/zura/studio/image-layers/preflight' else compose
+            result = await asyncio.to_thread(_compose_locked, body, roots, operation)
             return web.json_response(result, headers={'Cache-Control': 'no-store'})
         except ComposeBusy as error:
             return web.json_response({'error': str(error)}, status=409)

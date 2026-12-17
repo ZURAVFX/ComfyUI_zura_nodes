@@ -1,5 +1,5 @@
 import {workspaceStorage} from './studio_storage.js';
-import {activeStudioMode,studioModeAdapter} from './studio_mode_adapters.js';
+import {activeStudioMode,studioModeAdapter,isNativeVideoSource} from './studio_mode_adapters.js';
 import {LTXHDRDelivery,hdrDeliveryProgress} from './studio_ltx_delivery.js';
 import {nativeHDRRoute} from './studio_hdr_capabilities.js';
 import {deliveryVideoColour} from './studio_delivery_formats.js';
@@ -109,7 +109,21 @@ export class StudioDeliveryControls {
     return source?.processingView?.originalSource||source;
   }
   sourceKey(w){const s=this.source(w);return typeof s==='string'?s:s?.manifest?.relativePath||s?.studioAsset?.id||s?.studioAssetId||s?.master?.asset_id||s?.id||s?.path||(typeof s?.file==='string'?s.file:fileKey(s?.file))||fileKey(s)||'';}
-  input(w){const detected=studioInputDescription(this.source(w)),override=this.inputOverrides[this.sourceKey(w)],declared=w?.state?.sourceColour;if(!detected.detected&&(HDR_SPACES.has(declared)||SDR_SPACES.has(declared))){detected.input=HDR_SPACES.has(declared)?'hdr':'sdr';detected.space=declared;}return override?{...detected,...override}:detected;}
+  input(w){
+    const source=this.source(w),ae=this.owner.studio?.aeBridge?.source;
+    // Native movie transfers enter the editor through its normal movie loader.
+    // The AE working profile describes the captured samples; the editor has a
+    // separate, inspected input-space choice for processing this movie in SDR.
+    if(this.output==='sdr'&&source===ae&&isNativeVideoSource(ae)&&SDR_SPACES.has(ae.mediaInfo?.resolved_colour)){
+      return studioInputDescription({resolved_colour:ae.mediaInfo.resolved_colour});
+    }
+    const detected=studioInputDescription(source),declared=w?.state?.sourceColour;
+    if(!detected.detected&&(HDR_SPACES.has(declared)||SDR_SPACES.has(declared))){
+      detected.input=HDR_SPACES.has(declared)?'hdr':'sdr';detected.space=declared;
+    }
+    const override=!ae&&this.inputOverrides[this.sourceKey(w)];
+    return override?{...detected,...override}:detected;
+  }
   changeInput(input,space){
     const mode=activeStudioMode(this.owner),w=this.workspace(mode),key=this.sourceKey(w);if(!key||activeJob(w)||this.isBusyFor(mode))return;
     if(this.owner.studio?.aeBridge?.source)return this.message('Input colour follows the After Effects source interpretation');

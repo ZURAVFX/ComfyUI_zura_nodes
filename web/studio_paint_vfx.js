@@ -11,7 +11,7 @@ import {StudioModelDownloads} from './studio_model_download.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 const KEY='zura-paint-vfx-v1';
 const CANVAS_LIMITS={step:64,min:256,max:1920,maxPixels:1920*1920};
-const CANVAS_SHAPES=RESOLUTION_SHAPES.filter(([id])=>id!=='source'&&id!=='source_size');
+const CANVAS_SHAPES=RESOLUTION_SHAPES.filter(([id])=>id!=='source_size');
 const assetUrl=(api,file,type='input')=>api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||type}));
 const blob=canvas=>new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Could not save the painted frame.')),'image/png'));
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -55,7 +55,7 @@ export class PaintVFXWorkspace{
       this.page.querySelector('.zvfx-background').open=false;
       this.backgroundPreview.show({kind:'image',url:assetUrl(this.api,asset),name:asset.name||'Background image'},this.page.querySelector('.zvfx-background summary'));
     };this.$('background-file').onchange=event=>void this.importBackground(event.target.files?.[0]);
-    this.$('remove-background').onclick=()=>this.run(async()=>{await this.flushKey();this.backgroundPreview.close();this.state.backgroundImage=null;this.invalidateControls();await this.loadKey();});
+    this.$('remove-background').onclick=()=>this.run(async()=>{await this.flushKey();this.backgroundPreview.close();this.state.backgroundImage=null;if(this.state.sizeShape==='source')this.state.sizeShape='custom';this.invalidateControls();await this.loadKey();});
     this.$('add-key').onclick=()=>this.run(async()=>{if(this.busy())return;await this.flushKey();const frame=Number(this.$('key-frame').value);if(this.state.keys.some(key=>key.frame===frame)||this.state.keys.length>=33)return;this.state.keys.push({frame});await this.selectKey(frame);});
 
     this.page.querySelector('form').onsubmit=event=>{event.preventDefault();void this.generate();};this.$('refresh').onclick=()=>this.run(async()=>{await this.refreshSetup();if(!this.viewer)await this.loadKey();});this.$('cancel').onclick=()=>cancelOwnedJob(this);
@@ -85,7 +85,9 @@ export class PaintVFXWorkspace{
     if(this.busy())return;
     const {width,height,sizeShape,sizeMegapixels}=this.state;
     const choice={shape:sizeShape,megapixels:sizeMegapixels,width,height,...patch};
-    const ratio=CANVAS_SHAPES.find(([id])=>id===choice.shape)?.[2];
+    const bg=this.state.backgroundImage;
+    if(choice.shape==='source'&&!(bg?.width>0&&bg.height>0))return;
+    const ratio=choice.shape==='source'?bg.width/bg.height:CANVAS_SHAPES.find(([id])=>id===choice.shape)?.[2];
     const size=ratio?resolutionSize(ratio,choice.megapixels,CANVAS_LIMITS):{width:choice.width,height:choice.height};
     this.sizing=true;
     try{
@@ -133,7 +135,7 @@ export class PaintVFXWorkspace{
       if(file.size>64*1024*1024)throw Error('Choose a background image under 64 MiB.');if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Choose an SDR PNG, JPEG or WebP background. HDR originals stay separate.');
       const asset=await this.upload(file,'background_'+crypto.randomUUID()+'.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[file.type]));
       this.assertAdmission(token);if(revision!==this.revision||epoch!==this.epoch||key!==this.key())throw Error('The painted source changed while the background was uploading. Try again.');
-      this.state.backgroundImage=asset;this.invalidateControls();await this.loadKey();
+      this.state.backgroundImage=asset;if(this.state.sizeShape==='source')this.state.sizeShape='custom';this.invalidateControls();await this.loadKey();
     }catch(error){this.message(error.message);}finally{this.uploading=false;this.$('background-file').value='';this.render();}
   }
   async backgroundUrl(){if(this.state.backgroundImage)return assetUrl(this.api,this.state.backgroundImage);const canvas=this.page.ownerDocument.createElement('canvas');canvas.width=this.state.width;canvas.height=this.state.height;const ctx=canvas.getContext('2d');ctx.fillStyle=this.state.background;ctx.fillRect(0,0,canvas.width,canvas.height);return canvas.toDataURL('image/png');}
@@ -141,6 +143,10 @@ export class PaintVFXWorkspace{
     const epoch=++this.epoch,key=this.key();if(!key)return;this.loading=true;this.loadError='';this.viewer?.dispose();this.viewer=null;this.render();
     try{const url=await this.backgroundUrl();if(epoch!==this.epoch||this.closed)return;const viewer=new this.Viewer(this.$('canvas'),{onChange:()=>{if(epoch!==this.epoch)return;this.dirty=true;this.revision++;this.scheduleKey();},onCommit:()=>{this.scheduleKey();this.render();}});this.viewer=viewer;
       await viewer.setFrame(url,this.state.width,this.state.height,key.frame);if(key.sketch)await viewer.setSketch(assetUrl(this.api,key.sketch));if(epoch!==this.epoch||this.closed){viewer.dispose();return;}
+      const bg=this.state.backgroundImage;
+      if(bg&&viewer.image?.naturalWidth&&viewer.image?.naturalHeight&&(!bg.width||!bg.height)){
+        bg.width=viewer.image.naturalWidth;bg.height=viewer.image.naturalHeight;this.save();
+      }
       viewer.setOpacity(0);viewer.setTool(this.tool||'draw');viewer.setDrawColor(this.state.colour);viewer.setBrushSize(this.state.brush);this.dirty=false;
     }catch(error){if(epoch===this.epoch){this.loadError=error.message;this.viewer?.dispose();this.viewer=null;this.message(error.message);}}finally{if(epoch===this.epoch){this.loading=false;this.render();}}
   }
@@ -160,7 +166,12 @@ export class PaintVFXWorkspace{
   async open(){if(!this.active)this.admissionEpoch++;this.active=true;this.closed=false;this.modelDownloads.resume();this.owner.outputSettings?.delivery?.bind(this,'paint_vfx');if(!this.viewer)await this.loadKey();await this.refreshSetup();if(this.job||this.pendingSubmission)this.startPolling();}
   render(){
     if(!this.page)return;const busy=this.busy();this.$('canvas').hidden=!!this.review;this.$('result').hidden=!this.review;this.$('edit').hidden=!this.review;this.$('download').hidden=!this.review;this.page.querySelector('.zvfx-tools').hidden=!!this.review;this.page.querySelector('.zvfx-workbench').classList.toggle('is-review',!!this.review);
-    this.resolutionPicker.sync({shape:this.state.sizeShape,megapixels:this.state.sizeMegapixels,width:this.state.width,height:this.state.height},this.state,{busy,hint:'LTX uses a 64-pixel grid for both the painted canvas and the saved effect.'});
+    const hasBackgroundSize=!!(this.state.backgroundImage?.width&&this.state.backgroundImage?.height);
+    const sourceOption=this.resolutionPicker.$('shape').querySelector('option[value="source"]');
+    sourceOption.hidden=!hasBackgroundSize;sourceOption.disabled=!hasBackgroundSize;
+    this.resolutionPicker.sync({shape:this.state.sizeShape,megapixels:this.state.sizeMegapixels,width:this.state.width,height:this.state.height},this.state,{
+      busy,sourceAvailable:hasBackgroundSize,hint:this.state.sizeShape==='source'?'Matches the background image on the 64 px paint grid.':'LTX paint uses a 64 px canvas grid.',
+    });
     this.$('canvas').style.pointerEvents=busy?'none':'';for(const control of this.page.querySelectorAll('button,input,textarea,select'))if(control!==this.$('cancel')&&!control.closest('[data-vfx=models]'))control.disabled=busy;
     this.page.querySelectorAll('[data-tool]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.tool===(this.tool||'draw'))));this.$('brush-label').textContent=this.state.brush+' px';this.$('brush').value=String(this.state.brush);this.$('brush-number').value=String(this.state.brush);this.brushControl?.sync();this.$('colour').value=this.state.colour;
     this.page.querySelectorAll('[data-vfx-swatch]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.vfxSwatch===this.state.colour)));

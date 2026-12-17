@@ -1,6 +1,8 @@
+import {PaintoutMediaWorkspace} from './paintout_media_workspace.js';
+import {videoPreflight} from '../studio_core_video.js';
 import {openStudioGraph,rememberStudioGraph,studioGraphScope} from '../studio_graph_view.js';
 import {captureResultExports,createResultExportRow,renderPaintoutResultExports} from '../studio_result_exports.js';
-import {deliveryFormatLabel} from '../studio_delivery_formats.js';
+import {deliveryFormatLabel,workingRgbDelivery,workingRgbNote} from '../studio_delivery_formats.js';
 import {prepareAEFrameGraph} from '../studio_ae_frame_contract.js';
 import {paintoutOutputRoles} from './paintout_outputs.js';
 import {workspaceStorage} from '../studio_storage.js';
@@ -16,11 +18,7 @@ import {syncRippleWorkspace} from './ripple_editor.js';
 
 import {composerIcons as icons} from './studio_composer.js';
 
-import {attachWorkspaceSamplePreview} from './studio_live_preview.js';
-
 import {durationLabel} from './studio_progress.js';
-
-import {ShotComparison} from './studio_compare.js';
 
 
 import {PaintoutEditor,paintoutDraft} from './paintout_editor.js';
@@ -57,9 +55,9 @@ export async function findPaintoutSubmission(fetch, requestId){
 
 /** Whole-shot native paintout. Painted anchors always use original source frame IDs. */
 
-export class PaintoutWorkspace{
+export class PaintoutWorkspace extends PaintoutMediaWorkspace{
 
-  constructor(owner,workspaceOptions={}){this.storage=workspaceStorage(owner);
+  constructor(owner,workspaceOptions={}){super();this.storage=workspaceStorage(owner);
 
     this.owner=owner;this.api=owner.api;this.app=owner.app;this.studio=owner.studio;
 
@@ -119,11 +117,11 @@ export class PaintoutWorkspace{
 
           <div class="zc-tool-group"><span class="zc-tool zf-model">${icons.model} LTX 2.5</span></div>
 
-          <details class="zc-tool-popup" id="zps-resolution"><summary class="zc-tool" aria-label="Processing resolution">${icons.size}<span id="zps-resolution-label">1152 × 640</span>${icons.chevron}</summary><div class="zc-tool-panel"><strong>Processing resolution</strong><label>Size<select id="zps-size-mode">${options([['default','Default · 1152 × 640'],['source','Use source'],...PAINTOUT_SIZE_PRESETS.map(([id,label])=>[id,label]),['custom','Custom dimensions']],this.state.resolutionMode)}</select></label><label id="zps-megapixels-control">Detail<select id="zps-megapixels">${options([['0.25','0.25 MP · fastest'],['0.5','0.5 MP'],['0.75','0.75 MP'],['1','1 MP'],['2','2 MP · more memory']],String(this.state.megapixels))}</select></label><div class="zf-dimensions" id="zps-custom-size"><label>Width<input id="zps-width" type="text" inputmode="numeric" min="64" max="4096" step="64" value="1152"/></label><label>Height<input id="zps-height" type="text" inputmode="numeric" min="64" max="4096" step="64" value="640"/></label></div><p id="zps-size-help"></p><p id="zps-framing-help"></p></div></details>
+          <details class="zc-tool-popup" id="zps-resolution"><summary class="zc-tool" aria-label="Processing resolution">${icons.size}<span id="zps-resolution-label">Resolution</span>${icons.chevron}</summary><div class="zc-tool-panel"><div class="zc-resolution-header"><strong>Processing resolution</strong><output id="zps-processing-size" class="zc-resolution-dimensions" aria-live="polite"></output></div><label>Size<select id="zps-size-mode">${options([['default','Default · 1152 × 640'],['source','Use source'],...PAINTOUT_SIZE_PRESETS.map(([id,label])=>[id,label]),['custom','Custom dimensions']],this.state.resolutionMode)}</select></label><label id="zps-megapixels-control" class="zc-resolution-field"><span id="zps-mp-caption">Megapixel limit</span><select id="zps-megapixels">${options([['0.25','0.25 MP · fastest'],['0.5','0.5 MP'],['0.75','0.75 MP'],['1','1 MP'],['2','2 MP · more memory']],String(this.state.megapixels))}</select></label><div class="zf-dimensions" id="zps-custom-size"><label>Width<input id="zps-width" type="text" inputmode="numeric" min="64" max="4096" step="64" value="1152"/></label><label>Height<input id="zps-height" type="text" inputmode="numeric" min="64" max="4096" step="64" value="640"/></label></div><p id="zps-framing-help" class="zc-resolution-hint"></p><p id="zps-size-help" class="zc-resolution-delivery"></p></div></details>
 
           <details class="zc-tool-popup" id="zps-range"><summary class="zc-tool">${icons.clock}<span id="zps-range-label">81 frames</span>${icons.chevron}</summary><div class="zc-tool-panel"><strong>Export clip</strong><button type="button" id="zps-edit-trim">Trim clip…</button><div class="zf-dimensions" id="zps-range-fields"><label>First source frame<input id="zps-start" type="text" inputmode="numeric" min="0" step="1" value="0"/></label><label>Frame count<input id="zps-count" type="text" inputmode="numeric" min="1" max="993" step="1" value="81"/></label></div><button type="button" id="zps-full-range">Use entire source</button><p id="zps-range-help">One continuous shot per run. Longer ranges need more memory.</p><label id="zps-fps-control" hidden>Sequence frame rate<input id="zps-fps" type="number" min="1" max="120" step="0.001" value="25"/></label></div></details>
 
-          <details class="zc-tool-popup" id="zps-render-settings"><summary class="zc-tool" aria-label="Paintout settings">${icons.settings}<span>Settings</span></summary><div class="zc-tool-panel"><strong>Processing & delivery</strong><p>INT8 · 8 steps · original-resolution delivery</p><label>Source colour space<select id="zps-colour">${options(colours,this.state.sourceColour)}</select></label><label hidden>Process as<select id="zps-processing"><option>SDR (sRGB)</option><option>HDR (ACEScct)</option></select></label><label>Save as<select id="zps-output">${PAINTOUT_OUTPUT_MODES.map(mode=>`<option>${mode}</option>`).join('')}</select></label><label id="zps-block-control">Mask block size<select id="zps-mask-block"><option value="0">Off</option><option value="8">8 px · fine</option><option value="16">16 px</option><option value="32">32 px · default</option><option value="64">64 px</option><option value="128">128 px</option><option value="256">256 px</option><option value="512">512 px · coarse</option></select><small>Guidance only; keeps final mask edges.</small></label><label>Seed<input id="zps-seed" type="number" min="0" max="9007199254740991" step="1" value="42"/></label><div id="zps-setup"></div><button type="button" id="zps-refresh">Refresh models</button></div></details>
+          <details class="zc-tool-popup" id="zps-render-settings"><summary class="zc-tool" aria-label="Paintout settings">${icons.settings}<span>Settings</span></summary><div class="zc-tool-panel"><strong>Processing & delivery</strong><p>INT8 · 8 steps · original-resolution delivery</p><label>Source colour space<select id="zps-colour">${options(colours,this.state.sourceColour)}</select></label><label hidden>Process as<select id="zps-processing"><option>SDR (sRGB)</option><option>HDR (ACEScct)</option></select></label><label>Save as<select id="zps-output">${options(PAINTOUT_OUTPUT_MODES.map(mode=>[mode,mode]),this.state.outputMode)}</select></label><label id="zps-block-control">Mask block size<select id="zps-mask-block"><option value="0">Off</option><option value="8">8 px · fine</option><option value="16">16 px</option><option value="32">32 px · default</option><option value="64">64 px</option><option value="128">128 px</option><option value="256">256 px</option><option value="512">512 px · coarse</option></select><small>Guidance only; keeps final mask edges.</small></label><label>Seed<input id="zps-seed" type="number" min="0" max="9007199254740991" step="1" value="42"/></label><div id="zps-setup"></div><button type="button" id="zps-refresh">Refresh models</button></div></details>
 
           <details class="zc-tool-popup" id="zps-anchor-settings" hidden><summary class="zc-tool">Painted frame ${icons.chevron}</summary><div class="zc-tool-panel"><strong id="zps-selected-name"></strong><div class="zps-anchor-shortcuts"><button type="button" data-anchor-frame="first">First selected</button><button type="button" data-anchor-frame="current">Use playhead</button><button type="button" data-anchor-frame="last">Last selected</button></div><label>Guide strength<input id="zps-anchor-strength" type="number" min="0.01" max="1" step="0.01" value="0.75"/></label><label>Image colour space<select id="zps-anchor-colour">${options(colours.filter(([id])=>id!=='auto'),'srgb_display')}</select></label><label class="zf-check"><input type="checkbox" id="zps-anchor-enabled" checked/>Use this painted frame</label><button type="button" id="zps-replace-anchor">Replace image</button></div></details>
 
@@ -155,11 +153,23 @@ export class PaintoutWorkspace{
 
     this.$('size-mode').onchange=()=>{this.state.resolutionMode=this.$('size-mode').value;this.applySize();this.changed();};
 
-    this.$('megapixels').onchange=()=>{if(this.busy())return;if(this.state.processingLimitCustom){this.state.processingMegapixelLimit=Number(this.$('megapixels').value);}else{this.state.megapixels=Number(this.$('megapixels').value);this.applySize();}this.changed();};
+    this.$('megapixels').onchange=()=>{if(this.busy())return;if(this.state.processingMegapixelLimit>0){this.state.processingMegapixelLimit=Number(this.$('megapixels').value);}else{this.state.megapixels=Number(this.$('megapixels').value);this.applySize();}this.changed();};
 
     megapixelSlider(this.$('megapixels'),{max:8.35});
-    const limitLabel=document.createElement('label');limitLabel.textContent='Limit megapixels';const limitSelect=document.createElement('select');limitSelect.id='zps-processing-limit';limitSelect.setAttribute('aria-label','Limit processing megapixels');for(const [value,label]of [['0','Source size'],['0.5','0.5 MP'],['1','1 MP'],['2','2 MP'],['4','4 MP'],['custom','Custom limit']]){const option=document.createElement('option');option.value=value;option.textContent=label;limitSelect.append(option);}limitLabel.append(limitSelect);this.$('size-mode').closest('label').before(limitLabel);
-    limitSelect.onchange=()=>{if(this.busy())return;const custom=limitSelect.value==='custom';this.state.processingLimitCustom=custom;this.state.processingMegapixelLimit=custom?Number(this.state.processingMegapixelLimit)||1:Number(limitSelect.value);this.changed();};
+    const limitLabel=document.createElement('label');
+    limitLabel.className='zc-resolution-field';
+    const caption=document.createElement('span');caption.textContent=this.ripple?'Processing limit':'Size';
+    const limitSelect=document.createElement('select');limitSelect.id='zps-processing-limit';
+    limitSelect.innerHTML=this.ripple?'<option value="0">No limit</option><option value="custom">Limit megapixels</option>':'<option value="0">Source size</option><option value="custom">Match source ratio</option>';
+    limitLabel.append(caption,limitSelect);this.$('size-mode').closest('label').before(limitLabel);
+    limitSelect.onchange=()=>{
+      if(this.busy())return;
+      this.state.processingLimitCustom=limitSelect.value==='custom';
+      const previous=Number(this.state.processingMegapixelLimit)||Number(this.state.lastProcessingMegapixelLimit)||1;
+      this.state.lastProcessingMegapixelLimit=previous;
+      this.state.processingMegapixelLimit=this.state.processingLimitCustom?previous:0;
+      this.changed();
+    };
     for(const button of this.page.querySelectorAll('[data-mode]'))button.onclick=()=>this.setMode(button.dataset.mode);
 
     for(const button of this.page.querySelectorAll('[data-view]'))button.onclick=()=>{this.$('preview-menu').open=false;this.preview(button.dataset.view);};
@@ -208,8 +218,7 @@ export class PaintoutWorkspace{
 
     this.$('scrub').oninput=()=>this.seek(Number(this.$('scrub').value));this.bindNumber(this.$('frame'),()=>this.playhead,value=>this.seek(value),{min:0,max:()=>Math.max(0,(this.sourceInfo?.frames||1)-1)});
 
-    this.$('video').ontimeupdate=()=>{if(!this.$('video').hidden&&!this.editor?.active&&this.view==='source'&&this.sourceInfo?.kind==='video'){this.playhead=Math.min(this.sourceInfo.frames-1,Math.floor(this.$('video').currentTime*this.fps()));this.updatePlayhead();}};
-
+    this.$('video').ontimeupdate=()=>this.followSourcePlayback();
 
     this.$('export').onclick=()=>this.exportFrame();this.$('expand').onclick=()=>this.page.querySelector('.zf-viewer').requestFullscreen?.();
 
@@ -242,7 +251,7 @@ export class PaintoutWorkspace{
     const renderPanel=this.$('render-settings').querySelector('.zc-tool-panel');
     renderPanel.append(this.$('range'));
     this.page.querySelector('.zf-viewer').after(this.$('progress'));
-    const sourceShape=document.createElement('option');sourceShape.value='source-proportions';sourceShape.textContent='Source proportions';this.$('size-mode').append(sourceShape);
+    const sourceShape=document.createElement('option');sourceShape.value='source-proportions';sourceShape.textContent='Match source ratio';this.$('size-mode').append(sourceShape);
     this.$('new').addEventListener('click',()=>{this.$('workspace-menu').open=false;});
     this.$('workspace-menu').addEventListener('toggle',()=>{if(!this.$('workspace-menu').open)this.modelDownloads?.close();});
     this.menuOutside=event=>{for(const id of ['workspace-menu','preview-menu','check-colour']){const menu=this.$(id);if(menu.open&&!menu.contains(event.target))menu.open=false;}};
@@ -294,17 +303,16 @@ export class PaintoutWorkspace{
 
   fps(){return this.sourceInfo?.kind==='video'?this.sourceInfo.fps:this.state.sequenceFps;}
 
-  config(){const c={...this.state,processingMegapixelLimit:Number(this.state.processingMegapixelLimit)||0,custom_loras:this.loras.value(),resolutionMode:'plate',sourceWidth:this.sourceInfo?.width,sourceHeight:this.sourceInfo?.height,detectedSourceColour:this.sourceInfo?.resolved_colour,colourPipeline:paintoutColourPipeline(this.state),anchors:this.state.anchors.filter(a=>(!this.ripple||Number(a.frame)===this.state.startFrame)&&a.file&&(!a.status||a.status==='accepted')&&(Number(a.frame)===-1||Number(a.frame)>=this.state.startFrame&&Number(a.frame)<this.state.startFrame+this.state.frameCount)).map(a=>({...a})),prompt:this.$('prompt').value,keepAudio:true,savePrefix:this.ripple?'ZURA STUDIO/object replacement':'paintout/studio',exrPrecision:'float32'};if(this.sourceInfo){if(c.processingMegapixelLimit>0)Object.assign(c,sourceMegapixelLimit(c.sourceWidth,c.sourceHeight,c.processingMegapixelLimit));else if(!this.ripple||['source','plate'].includes(this.state.resolutionMode)){c.width=Math.ceil(c.sourceWidth/64)*64;c.height=Math.ceil(c.sourceHeight/64)*64;}c.sequenceFps=this.fps();}if(this.ripple)c.resolutionMode=this.state.resolutionMode;return c;}
+  config(){const c={...this.state,processingMegapixelLimit:Number(this.state.processingMegapixelLimit)||0,custom_loras:this.loras.value(),resolutionMode:'plate',sourceWidth:this.sourceInfo?.width,sourceHeight:this.sourceInfo?.height,detectedSourceColour:this.sourceInfo?.resolved_colour,colourPipeline:paintoutColourPipeline(this.state),anchors:this.state.anchors.filter(a=>(!this.ripple||Number(a.frame)===this.state.startFrame)&&a.file&&(!a.status||a.status==='accepted')&&(Number(a.frame)===-1||Number(a.frame)>=this.state.startFrame&&Number(a.frame)<this.state.startFrame+this.state.frameCount)).map(a=>({...a})),prompt:this.$('prompt').value,keepAudio:true,savePrefix:this.ripple?'ZURA STUDIO/object replacement':'paintout/studio',exrPrecision:'float32'};if(this.sourceInfo){if(c.processingMegapixelLimit>0){
+      try{Object.assign(c,sourceMegapixelLimit(c.sourceWidth,c.sourceHeight,c.processingMegapixelLimit));}
+      catch(error){c.width=c.height=0;c.resolutionError=error.message;}
+    }else if(!this.ripple||['source','plate'].includes(this.state.resolutionMode)){c.width=Math.ceil(c.sourceWidth/64)*64;c.height=Math.ceil(c.sourceHeight/64)*64;}c.sequenceFps=this.fps();}if(this.ripple)c.resolutionMode=this.state.resolutionMode;return c;}
 
-  applySize(){const mode=this.state.resolutionMode;if(mode==='default'){this.state.width=1152;this.state.height=640;}else if(mode==='source-proportions'&&this.sourceInfo)Object.assign(this.state,resolutionSize(this.sourceInfo.width/this.sourceInfo.height,this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}));else if(PAINTOUT_SIZE_PRESETS.some(p=>p[0]===mode))Object.assign(this.state,this.ripple?resolutionSize(paintoutPresetSize(mode,1).width/paintoutPresetSize(mode,1).height,this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}):paintoutPresetSize(mode,this.state.megapixels));this.$('width').value=this.state.width;this.$('height').value=this.state.height;}
+  applySize(){const mode=this.state.resolutionMode;if(mode==='default'){this.state.width=1152;this.state.height=640;}else if(mode==='source-proportions'&&this.sourceInfo)Object.assign(this.state,resolutionSize(this.sourceInfo.width/this.sourceInfo.height,this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}));else if(PAINTOUT_SIZE_PRESETS.some(p=>p[0]===mode))Object.assign(this.state,this.ripple?resolutionSize(PAINTOUT_SIZE_PRESETS.find(p=>p[0]===mode)[2],this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}):paintoutPresetSize(mode,this.state.megapixels));this.$('width').value=this.state.width;this.$('height').value=this.state.height;}
 
   save(){this.editor?.saveSoon();try{this.storage.setItem(this.storageKey,JSON.stringify({draft:this.state,prompts:this.prompts,sourceInfo:this.sourceInfo,maskInfo:this.maskInfo,job:this.job,pendingHDR:this.pendingHDR,cleanupPrompt:this.cleanupPrompt,items:this.items,result:this.result}));}catch{this.message('Browser storage is full. Your output files remain on disk.');}}
 
   changed(){this.message('');this.save();this.render();this.owner.videoComposer?.syncWorkflow();}
-
-  message(text){this.messageRevision=(this.messageRevision||0)+1;this.previewError=null;this.$('message').textContent=text||'';this.$('message').hidden=!text;}
-  previewFailed(text){this.message(text);this.previewError=text;}
-  clearPreviewError(){if(this.previewError&&this.$('message').textContent===this.previewError)this.message('');else this.previewError=null;}
 
   url(path){return this.api.apiURL(path);}
 
@@ -315,7 +323,8 @@ export class PaintoutWorkspace{
   async info(path){return this.fetch('/zura/paintout/info?'+new URLSearchParams({file:path}));}
 
   applySourceInfo(info){
-    const file=info.path;this.state.source=file;this.state.activeMaskSegment=null;this.state.maskSegmentDraft=null;this.state.editorProject=null;this.state.maskProject=null;this.state.maskRevision=null;this.state.maskCoverage=null;this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;this.pendingHDR=null;this.sourceInfo=info;this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(this.plate?.h3Masked()?360:81,info.frames);this.playhead=0;this.result=null;this.$('export-link').hidden=true;this.$('export-link').removeAttribute('href');this.$('start').value=0;this.$('count').value=this.state.frameCount;this.renderAnchors();this.changed();this.preview('source');this.state.editorStage='trim';this.state.clipTrimConfirmed=false;
+    delete this.state.plateRemoveEngine;
+    const file=info.path;this.state.source=file;this.state.activeMaskSegment=null;this.state.maskSegmentDraft=null;this.state.editorProject=null;this.state.maskProject=null;this.state.maskRevision=null;this.state.maskCoverage=null;this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;this.pendingHDR=null;this.sourceInfo=info;if(this.ripple&&this.state.resolutionMode==='source-proportions')this.applySize();this.state.mask='';this.maskInfo=null;this.state.anchors=[];this.selected=-1;this.state.startFrame=0;this.state.frameCount=Math.min(this.plate?.h3Masked()?360:81,info.frames);this.playhead=0;this.result=null;this.$('export-link').hidden=true;this.$('export-link').removeAttribute('href');this.$('start').value=0;this.$('count').value=this.state.frameCount;this.renderAnchors();this.changed();this.preview('source');this.state.editorStage='trim';this.state.clipTrimConfirmed=false;
   }
 
   async importStudioHDR(assetId,colour,output){
@@ -348,6 +357,9 @@ export class PaintoutWorkspace{
         if(typeof file!=='string'||!file||info.kind!=='video'||!Number.isSafeInteger(info.frames)||info.frames<1||![info.width,info.height].every(value=>Number.isSafeInteger(value)&&value>0))throw Error('Choose a supported video clip.');
       }else{[file]=await this.pick(kind);if(!file)return false;info=await this.info(file);}
       if(!isActive())return false;
+      // Previous draft was persisted before the picker. A successfully opened
+      // new clip must not inherit a legacy H3 Remove engine from that draft.
+      delete this.state.plateRemoveEngine;
       this.state.source=file;this.state.activeMaskSegment=null;this.state.maskSegmentDraft=null;this.state.editorProject=null;this.state.maskProject=null;this.state.maskRevision=null;this.state.maskCoverage=null;this.state.editorStage='trim';this.state.clipTrimConfirmed=false;this.state.maskTrackStart=null;this.state.maskTrackEnd=null;this.sourceInfo=info;this.pendingHDR=null;
       this.state.sourceColourConfirmed=false;
       this.state.sourceColour=info.resolved_colour||'srgb_display';
@@ -402,6 +414,7 @@ export class PaintoutWorkspace{
     if(this.busy())return false;
     try{await this.editor?.flushManual();await this.editor?.persist();}catch(e){this.message(e.message);return false;}
     delete this.state.rippleSelection;
+    delete this.state.plateRemoveEngine;
     Object.assign(this.state,{source:'',editorProject:null,maskProject:null,maskRevision:null,maskCoverage:null,mask:'',anchors:[],referenceImage:null,referenceEnabled:false,objectReferences:[],maskSegmentDraft:null,activeMaskSegment:null,editorStage:'trim',editorPlayhead:0,editorSelected:-1,editorUpdatedAt:0,clipTrimConfirmed:false,startFrame:0,frameCount:81});
     this.sourceInfo=this.maskInfo=null;this.pendingHDR=null;this.selected=-1;this.result=null;this.playhead=0;
     if(this.editor){
@@ -441,120 +454,9 @@ export class PaintoutWorkspace{
 
   selectAnchor(index){if(this.editor){this.editor.selectFrame(index);return;}this.selected=index;const a=this.state.anchors[index];if(!a)return;this.syncAnchorControls(index);this.$('anchors').querySelectorAll('.zps-anchor').forEach((e,i)=>e.classList.toggle('is-selected',i===index));this.preview('anchor');this.render();}
 
-  seek(frame){if(!this.sourceInfo)return;if(this.ripple&&this.editor?.active)frame=this.state.startFrame;this.playhead=Math.max(0,Math.min(this.sourceInfo.frames-1,Math.round(frame)));this.updatePlayhead();if(this.editor?.active){this.editor.frameChanged();return;}if(this.view!=='source')this.preview('source');else if(!this.$('video').hidden&&this.sourcePlaybackURL())this.$('video').currentTime=this.playhead/this.fps();else this.preview('source');}
-
-  updatePlayhead(){if(document.activeElement!==this.$('frame'))this.$('frame').value=this.playhead;this.$('scrub').value=this.playhead;this.editor?.update();}
-
-  sourcePlaybackURL(info=this.sourceInfo,file=this.state.source){
-    const url=info?.playback_url||info?.media_url;
-    return url&&this.videoFallback?.get(file)!==url?url:'';
-  }
-
-  preview(kind=this.view){
-
-    const request=this.previewRequest=(this.previewRequest||0)+1,source=this.state.source,mask=this.state.mask,colour=this.state.sourceColour,messageRevision=this.messageRevision;
-
-    const projectMask=this.state.maskProject&&this.state.maskRevision!=null;
-
-    if(kind==='result'&&!this.result||kind==='anchor'&&!this.state.anchors[this.selected]||kind==='mask'&&!this.state.mask&&!projectMask)kind='source';
-
-    if(kind==='mask'&&this.editor&&this.state.source){
-
-      this.view='mask';this.editor.stage='mask';this.state.editorStage='mask';this.editor.active=true;this.editor.candidate=null;this.comparison?.hide();this.$('comparison').hidden=true;this.$('video').pause();this.$('video').hidden=true;this.$('image-slot').hidden=true;this.$('empty').hidden=true;
-
-      this.editor.frameChanged(true);this.render();return;
-
-    }
-
-    if(kind==='anchor'&&this.editor&&!this.busy()){this.editor.selectFrame(this.selected);this.render();return;}
-
-    if(this.editor){const stage=kind==='source'&&(this.editor.stage==='trim'||this.state.editorStage==='trim')?'trim':'render';this.editor.active=false;this.editor.stage=stage;if(!this.editor.loadingProject)this.state.editorStage=stage;this.editor.sequence++;this.editor.previewSequence++;this.editor.frameLoading=false;}
-
-    this.view=kind;this.comparison?.hide();this.$('comparison').hidden=true;this.$('video').pause();this.$('video').hidden=true;this.$('image-slot').hidden=true;this.$('empty').hidden=!!this.state.source||kind==='result';
-
-    let src='',video=false;
-
-    if(kind==='result'){this.nativeSamplePreview?.clear();const preview=this.resultPreviewFile();src=preview?this.outputURL(preview):'';video=!!preview&&!/\.(png|tiff?|jpe?g|webp)$/i.test(preview.filename);this.$('history').open=false;for(const popup of this.page.querySelectorAll('form details[open]'))popup.open=false;}
-
-    else if(kind==='anchor'){const a=this.state.anchors[this.selected];src=a.file?this.thumbnail(a.preview_file||a.file,0,a.preview_file?(a.preview_colour_space||'srgb_display'):a.colour_space,1280):this.thumbnail(this.state.source,a.frame,this.state.sourceColour,1280);}
-
-    else if(kind==='mask'&&this.maskInfo){const playback=this.sourcePlaybackURL(this.maskInfo,mask);video=!!playback;src=playback?this.url(playback):this.thumbnail(mask,Math.min(this.playhead,this.maskInfo.frames-1),'srgb_display',1280);}
-
-    else if(this.sourceInfo&&source){const playback=this.sourcePlaybackURL();video=!!playback;src=playback?this.url(playback):this.thumbnail(source,this.playhead,colour,1280);}
-
-    const current=()=>this.previewRequest===request&&this.state.source===source&&this.state.mask===mask&&this.state.sourceColour===colour&&this.view===kind&&!this.editor?.active;
-    const mayReport=()=>current()&&(this.messageRevision===messageRevision||!!this.previewError);
-    const showFrame=(url,loading=false)=>{
-      const slot=this.$('image-slot'),image=document.createElement('img');
-      image.alt='Paintout preview';
-      image.onerror=()=>{if(!loading&&mayReport())this.previewFailed('Preview unavailable. Check the file and its colour space.');};
-      image.onload=()=>{if(!loading&&current())this.clearPreviewError();};
-      image.src=url;slot.replaceChildren(image);slot.hidden=false;
-    };
-    if(src&&video){
-      const el=this.$('video');
-      const isSource=kind==='source'||kind==='mask';
-      const file=kind==='source'?source:mask,info=kind==='source'?this.sourceInfo:this.maskInfo;
-      const playback=isSource?this.sourcePlaybackURL(info,file):null;
-      const owned=()=>current()&&el.getAttribute('src')===src;
-      const unavailable=()=>{
-        if(!owned())return;
-        const report=mayReport();
-        if(isSource){
-          this.videoFallback??=new Map();
-          this.videoFallback.set(file,playback);
-          this.preview(kind);
-          if(report)this.previewFailed('This codec cannot play in the browser. Use the frame slider to inspect the footage.');
-        }else if(report)this.previewFailed('The result video could not load. Download it to play in your video editor.');
-      };
-      const ready=()=>{
-        if(!owned())return;
-        // Audio may decode successfully even when Chromium cannot read the video track.
-        if(!el.videoWidth||!el.videoHeight){unavailable();return;}
-        el.hidden=false;this.$('image-slot').hidden=true;this.clearPreviewError();
-      };
-      el.onerror=unavailable;el.onloadeddata=ready;
-      if(el.getAttribute('src')!==src)el.setAttribute('src',src);
-      el.currentTime=kind==='result'?0:this.playhead/this.fps();
-      if(el.error)unavailable();
-      else if(el.readyState>=2)ready();
-      else if(isSource&&info?.playback_url){
-        showFrame(this.thumbnail(file,this.playhead,kind==='mask'?'srgb_display':colour,512),true);
-      }
-    }else if(src)showFrame(src);
-
-    if(!current())return;
-    this.previewZoom?.update(`${kind}:${src}`);
-    this.render();
-
-  }
-
-  outputURL(file){return this.url('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:'output'}));}
-  resultPreviewFile(){const roles=paintoutOutputRoles(this.result);return roles.preview||roles.sdrMaster||roles.hlgMaster||(/\.(png|tiff?|jpe?g|webp)$/i.test(roles.master?.filename||'')?roles.master:null);}
-  resultMasterFile(){return this.result?paintoutOutputRoles(this.result).master:null;}
-
-  async exportFrame(){
-
-    if(this.busy()||!this.state.source)return;this.exporting=true;this.render();this.message('Saving the full-resolution source frame…');
-
-    try{const data=await this.fetch('/zura/paintout/export-frame',{file:this.state.source,frame:this.playhead,colour_space:this.state.sourceColour});const link=this.$('export-link');link.href=this.url(data.url);link.hidden=false;link.textContent=`Download frame ${this.playhead}`;this.message(`Frame ${this.playhead} saved. Paint over the unwanted object, then add the finished image as a painted frame.`);}
-
-    catch(e){this.message(this.requestError(e));}finally{this.exporting=false;this.render();}
-
-  }
-
   openModelSetup(scope){this.$('workspace-menu').open=true;this.modelDownloads?.open(scope);}
 
   async loadModels(){if(this.loading)return;this.loading=true;this.render();try{this.modelInfo=await this.fetch('/object_info');this.modelError='';}catch(e){this.modelError=e.message;}finally{this.loading=false;this.render();}}
-
-  async open(){
-    const request=this.openRequest=(this.openRequest||0)+1,source=this.state.source,mask=this.state.mask,colour=this.state.sourceColour;
-    let expectedInfo=this.sourceInfo;
-    const current=()=>this.openRequest===request&&this.state.source===source&&this.state.mask===mask&&this.state.sourceColour===colour&&this.sourceInfo===expectedInfo&&!this.exporting&&!this.plate?.inline&&this.owner?.mode!=='image';
-    attachWorkspaceSamplePreview(this);if(!this.modelInfo)this.loadModels();
-    if(source){try{const info=await this.info(source);if(!current())return;expectedInfo=this.sourceInfo=info;if(mask){const maskInfo=await this.info(mask);if(!current())return;this.maskInfo=maskInfo;}}catch(e){if(!current())return;this.message(this.requestError(e));}}
-    if(!current())return;const stage=this.state.editorStage,keepClean=stage==='clean'&&this.plate?.propagation()&&!!this.editor?.selected();if(!keepClean)this.preview(this.result?'result':'source');if(this.job)this.startPolling();if(source)await this.editor?.setStage(stage==='trim'?'trim':keepClean?'clean':this.state.mode==='full'||this.result?'render':stage||'mask');if(current()&&this.editor?.toolJob)this.editor.startPolling();
-  }
 
   renderColourStatus(config){
     const has=!!this.state.source,info=this.sourceInfo||{};
@@ -571,12 +473,12 @@ export class PaintoutWorkspace{
     this.$('source-colour-confirm').disabled=this.busy();this.$('source-colour-confirm').value=config.sourceColour;
     this.$('colour-status').classList.toggle('is-unconfirmed',unconfirmed);
     const format=config.outputMode||'SDR video',pipeline=paintoutColourPipeline(config);
-    const output=format.includes('HLG')?'HDR':format.includes('SDR')?'SDR':pipeline==='sdr_sdr'?'SDR':'HDR';
+    const output=workingRgbDelivery(format)?'Working RGB':format.includes('SDR')?'SDR':pipeline==='sdr_sdr'?'SDR':'HDR';
     this.$('output-range').textContent=`Output: ${output}`;
     this.$('output-space').textContent=deliveryFormatLabel(format);
     this.$('input-range').title=this.$('input-space').textContent;this.$('output-range').title=deliveryFormatLabel(format);
     this.$('input-range').setAttribute('aria-describedby','zps-input-space');this.$('output-range').setAttribute('aria-describedby','zps-output-space');
-    this.$('output-confirmation').textContent=`Will save ${output} · ${deliveryFormatLabel(format)}`;
+    this.$('output-confirmation').textContent=workingRgbDelivery(format)?workingRgbNote:`Will save ${output} · ${deliveryFormatLabel(format)}`;
   }
 
   render(){
@@ -613,20 +515,25 @@ export class PaintoutWorkspace{
 
     const sizeMode=this.state.resolutionMode,preset=sizeMode==='source-proportions'||PAINTOUT_SIZE_PRESETS.some(p=>p[0]===sizeMode);
 
-    const processingSize=this.plate?.propagation()&&!this.plate.inline?this.plate.config():c,limit=Number(this.state.processingMegapixelLimit)||0;
-    this.$('resolution-label').textContent=`${limit?'Processing':'Plate'} · ${processingSize.width} × ${processingSize.height}`;this.page.classList.toggle('is-generating',!!this.job||this.submitting);
+    const processingSize=c,limit=Number(this.state.processingMegapixelLimit)||0;
+    const hasSize=this.sourceInfo&&processingSize.width>0&&processingSize.height>0;
+    this.$('resolution-label').textContent=hasSize?`${processingSize.width} × ${processingSize.height}`:'Resolution';
+    this.page.classList.toggle('is-generating',!!this.job||this.submitting);
+    this.$('processing-size').textContent=hasSize?`${processingSize.width} × ${processingSize.height} px`:'';
+    this.$('mp-caption').textContent=limit?'Megapixel limit':'Megapixels';
+    this.$('size-mode').value=sizeMode;this.$('megapixels').value=limit||this.state.megapixels;
+    this.$('processing-limit').value=limit?'custom':'0';this.$('processing-limit').disabled=busy;
+    this.$('custom-size').hidden=!this.ripple||sizeMode!=='custom'||!!limit;
+    this.$('megapixels-control').hidden=!limit&&(!this.ripple||!preset);
+    this.$('size-mode').closest('label').hidden=!this.ripple||!!limit;
+    this.$('megapixels').updateReadout?.();
+    this.$('size-help').textContent=this.sourceInfo?`Output · ${this.sourceInfo.width} × ${this.sourceInfo.height} px`:'';
+    this.$('size-help').hidden=!this.sourceInfo;
+    this.$('framing-help').textContent=c.resolutionError||(!this.sourceInfo?'Add footage to see its resolution.':limit
+      ?'Fits the source ratio within the megapixel limit. The mask and guide frames use the same size.'
+      :this.ripple?'Processing fits the whole frame.':'The plate, mask and guides share a 64 px grid. The full frame is restored on export.');
 
-    this.$('size-mode').value=sizeMode;this.$('megapixels').value=this.state.processingLimitCustom?limit:this.state.megapixels;this.$('processing-limit').value=this.state.processingLimitCustom?'custom':String(limit);this.$('processing-limit').disabled=this.busy();
-
-    this.$('custom-size').hidden=!this.ripple||sizeMode!=='custom'||!!limit;this.$('megapixels-control').hidden=!this.state.processingLimitCustom&&(!this.ripple||!preset);this.$('size-mode').closest('label').hidden=!this.ripple||!!limit;this.$('megapixels').disabled=this.busy();this.$('megapixels').updateReadout?.();
-
-    const original=this.sourceInfo?`${this.sourceInfo.width} × ${this.sourceInfo.height}`:'the source resolution';
-
-    this.$('size-help').textContent=`AI processing: ${processingSize.width} × ${processingSize.height} · ${(processingSize.width*processingSize.height/1e6).toFixed(2)} MP${limit?` (limit ${limit} MP)`:''}. Saved output: ${original}.`;
-
-    this.$('framing-help').textContent=limit?`The whole source, masks and clean-frame guides use the same source-aspect model-grid stretch under ${limit} MP. The inverse resize restores ${original}, ${this.fps()} fps and original audio. No crop or letterbox.`:this.ripple?'Processing fits the whole frame without cropping; the saved video returns to the source size and frame rate. Higher resolutions need more memory.':(c.colourPipeline==='sdr_hdr'?'First save the SDR repair, then choose Convert repaired clip to HDR. The separate HDR pass can change the whole shot. ':'')+`The plate, masks and clean-frame guides share the same stretch to the nearest larger 64-pixel model grid. The result returns to the exact original dimensions at ${this.fps()} fps. No crop or letterbox.`;
-
-    this.$('scrubber').hidden=!this.sourceInfo||this.view==='result';this.$('scrub').max=this.$('frame').max=Math.max(0,(this.sourceInfo?.frames||1)-1);this.updatePlayhead();
+    this.$('scrubber').hidden=!this.sourceInfo||this.view==='result';this.$('scrub').max=this.$('frame').max=Math.max(0,(this.sourceInfo?.frames||1)-1);this.syncFrameInputs();
 
     this.$('view-label').textContent=({source:'Source',mask:'Mask',anchor:'Painted frame',result:'Result'})[this.view]||'Source';
     for(const b of this.page.querySelectorAll('[data-view]')){b.setAttribute('aria-pressed',String(b.dataset.view===this.view));b.disabled=b.dataset.view==='mask'?(!targeted||!(c.mask||c.maskProject&&c.maskRevision!=null)):b.dataset.view==='anchor'?(!targeted||this.selected<0):b.dataset.view==='result'?!this.result:!c.source;}
@@ -635,7 +542,7 @@ export class PaintoutWorkspace{
 
     for(const id of ['width','height'])this.$(id).disabled=busy||sizeMode!=='custom';
 
-    this.$('fps').disabled=busy||this.sourceInfo?.kind==='video';this.$('megapixels').disabled=busy||!preset;
+    this.$('fps').disabled=busy||this.sourceInfo?.kind==='video';this.$('megapixels').disabled=busy||(!limit&&!preset);
 
     this.$('anchors').querySelectorAll('button,input').forEach(el=>{el.disabled=busy||!targeted||this.ripple;if(el.tagName==='INPUT'){el.min=c.startFrame;el.max=c.startFrame+c.frameCount-1;}});
 
@@ -647,7 +554,6 @@ export class PaintoutWorkspace{
 
     this.$('full-range').disabled=busy||!this.sourceInfo||this.sourceInfo.frames>993;this.$('full-range').title=this.sourceInfo?.frames>993?'This native workflow supports up to 993 frames per shot. Choose a shorter range.':'';
 
-    this.$('result-status').hidden=this.view!=='result'||!this.result||!!this.job||this.submitting;if(this.result)this.$('result-status').textContent=`Ready · ${this.result.config.frameCount} frames · Your finished clean plate is ready to play`;
 
     this.$('export').disabled=busy;this.$('progress').hidden=!this.job&&!this.submitting;this.$('cancel').disabled=!this.job||!!this.job.cancelPending;this.updateGenerationGuide();
 
@@ -665,9 +571,7 @@ export class PaintoutWorkspace{
 
     if(error&&rangeFix){const button=document.createElement('button');button.type='button';button.textContent='Adjust clip trim';button.disabled=busy;button.onclick=()=>this.editor?.setStage('trim');this.$('note').append(' ',button);}
 
-    this.$('compare').hidden=!this.result||!this.resultPreviewFile()||this.result.config.source!==c.source||!this.sourcePlaybackURL()||this.view!=='result';
-
-    const downloadMaster=this.resultMasterFile();this.$('download').hidden=!downloadMaster||this.view!=='result';if(downloadMaster){this.$('download').href=this.outputURL(downloadMaster);this.$('download').textContent=/\.(zip|exr)$/i.test(downloadMaster.filename)?'Download EXR':'Download video';}else this.$('download').removeAttribute('href');
+    this.renderResultControls();
 
     syncRippleWorkspace(this);
     this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${item.config.mode==='full'?'Clean plate':'Targeted repair'} · ${esc(name(item.config.source))}</button>`).join('');
@@ -715,7 +619,7 @@ export class PaintoutWorkspace{
   updateGenerationGuide(){updateGenerationSteps(this.$('generation-steps'),this.job||{phase:paintoutColourPipeline(this.config())==='sdr_hdr'?'repair':'complete'});}
 
   async submitGraph(graph){
-    graph=(await prepareAEFrameGraph(this,graph,this.config())).graph;
+    graph=videoPreflight((await prepareAEFrameGraph(this,graph,this.config())).graph,this.modelInfo);
     const requestId=crypto.randomUUID();
     try{
       const graphScope=studioGraphScope(this,'paintout');
@@ -817,10 +721,6 @@ export class PaintoutWorkspace{
 
   async cancel(){if(!this.job||this.job.cancelPending)return;const job=this.job;job.cancelPending=true;this.progressSnapshot=null;this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Cancelling paintout…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';this.save();this.render();try{await this.fetch('/queue',{delete:[job.id]});await this.fetch('/interrupt',{prompt_id:job.id});await this.poll();}catch(e){if(this.job===job){job.cancelPending=false;this.save();this.render();this.message('Could not confirm cancellation. Try again.');}}}
 
-  compare(){const playback=this.sourcePlaybackURL();if(!this.result||!this.resultPreviewFile()||this.result.config.source!==this.state.source||!playback)return;this.$('video').pause();this.comparison??=new ShotComparison(this.$('comparison'));this.$('comparison').hidden=false;this.comparison.onClose=()=>{this.$('comparison').hidden=true;};const c=this.result.config;this.comparison.show(this.url(playback),this.outputURL(this.resultPreviewFile()),c.startFrame/(this.sourceInfo.kind==='video'?this.sourceInfo.fps:c.sequenceFps),{resultLabel:'Clean plate'});}
-
-  async graph(){const config=this.config(),base=config.mode==='ripple'?buildRippleGraph(config,this.modelInfo):config.mode==='inpaint'?buildInpaintRepairGraph(config,this.modelInfo):buildPaintoutGraph(config,this.modelInfo),graph=this.loras?.patch?await this.loras.patch(base,config.custom_loras||[]):base;await openStudioGraph(this.studio,graph,'Paintout · Current settings','paintout');}
-
-  close(){this.previewRequest=(this.previewRequest||0)+1;this.openRequest=(this.openRequest||0)+1;this.modelDownloads?.close();this.editor?.close();this.save();this.stopPolling();this.previewZoom?.stopDraw();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.comparison?.hide();this.$('video').pause();}
+  async graph(){const config=this.config(),base=config.mode==='ripple'?buildRippleGraph(config,this.modelInfo):config.mode==='inpaint'?buildInpaintRepairGraph(config,this.modelInfo):buildPaintoutGraph(config,this.modelInfo),graph=this.loras?.patch?await this.loras.patch(base,config.custom_loras||[]):base;await openStudioGraph(this.studio,videoPreflight(graph,this.modelInfo),'Paintout · Current settings','paintout');}
 
 }

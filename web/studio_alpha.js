@@ -83,7 +83,7 @@ export class AlphaWorkspace {
     finally{if(!this.disposed&&revision===this.revision){this.picking=false;this.uploadController=null;this.clearProgress();this.render();}}
   }
   setSource(info){
-    if(this.job||this.pendingSubmission||this.submitting)throw Error('Wait for the current alpha run to finish or cancel it before replacing the source.');
+    if(this.job||this.pendingSubmission||this.submitting)throw Error('Finish or cancel the current run before replacing the source.');
     if(!info?.path||info.kind!=='video'||!Number.isInteger(info.frames)||info.frames<1||![info.width,info.height,info.fps].every(v=>Number.isFinite(Number(v))&&Number(v)>0))throw Error('Choose a video with valid dimensions and frame rate.');
     ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),...this.sourceOptions(),sourcePath:info.path,sourceName:info.name||'',frameCount:this.initialFrameCount(info.frames)};
     this.result=null;this.picking=false;this.uploadController=null;this.releaseLocalPreview();this.clearProgress();this.message('');this.showView('source');this.save();this.render();
@@ -181,7 +181,8 @@ export class AlphaWorkspace {
     for(const option of this.$('view').querySelectorAll('option'))option.disabled=option.value!=='source'&&!this.result?.[option.value];
     this.$('view').closest('label').hidden=!this.result;
     this.$('view').value=this.state.view;this.$('view').disabled=!has&&!this.result;
-    if(has){const size=alphaProcessingSize(this.source.width,this.source.height,this.state.processingScale);this.$('size').textContent=`${size.width} × ${size.height} processing · ${this.source.width} × ${this.source.height} output`;this.trimmer.update({url:this.url(this.source.media_url||''),duration:this.source.frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:this.state.startFrame/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});}else{this.$('size').textContent='';this.trimmer.update(null,{});}
+    if(has){const size=alphaProcessingSize(this.source.width,this.source.height,this.state.processingScale);this.$('size').textContent=size.width===this.source.width&&size.height===this.source.height
+      ?`${size.width} × ${size.height} px`:`${size.width} × ${size.height} processing · ${this.source.width} × ${this.source.height} output`;this.trimmer.update({url:this.url(this.source.playback_url||this.source.media_url||''),duration:this.source.frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:this.state.startFrame/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});}else{this.$('size').textContent='';this.trimmer.update(null,{});}
     if(error&&!this.messageText){this.$('status').textContent=error;this.$('status').hidden=false;}else{this.$('status').textContent=this.messageText||'';this.$('status').hidden=!this.messageText;}
     if(this.pendingSubmission){this.$('progress').hidden=false;this.$('progress-title').textContent='Checking your run';this.$('progress-detail').textContent='Reconnecting without submitting again…';}
     if(this.job?.cancelPending){this.$('progress').hidden=false;this.$('progress-title').textContent='Cancelling…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';}
