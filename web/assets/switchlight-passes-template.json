@@ -3,40 +3,6 @@
   "last_link_id": 85,
   "nodes": [
     {
-      "id": 16,
-      "type": "KayGetNode",
-      "pos": [
-        1212.1150238037822,
-        -821.658288453372
-      ],
-      "size": [
-        210,
-        60.80665435791013
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 0,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": [
-            19
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_fps",
-      "properties": {},
-      "widgets_values": [
-        "fps"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
       "id": 13,
       "type": "VHS_VideoInfo",
       "pos": [
@@ -89,7 +55,10 @@
           "name": "loaded_fps🟦",
           "type": "FLOAT",
           "links": [
-            17
+            19,
+            46,
+            67,
+            73
           ]
         },
         {
@@ -121,108 +90,6 @@
       "widgets_values": {},
       "color": "#222",
       "bgcolor": "#000"
-    },
-    {
-      "id": 14,
-      "type": "KaySetNode",
-      "pos": [
-        107.45014248944821,
-        68.10384205315586
-      ],
-      "size": [
-        210,
-        60
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 21,
-      "mode": 0,
-      "inputs": [
-        {
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "link": 17
-        }
-      ],
-      "outputs": [],
-      "title": "𝙆 🛜Set_fps",
-      "properties": {
-        "previousName": "fps"
-      },
-      "widgets_values": [
-        "fps"
-      ],
-      "color": "#222",
-      "bgcolor": "#000"
-    },
-    {
-      "id": 42,
-      "type": "KayGetNode",
-      "pos": [
-        1258.5693725509282,
-        58.775605378252834
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 1,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": [
-            46
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_fps",
-      "properties": {},
-      "widgets_values": [
-        "fps"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
-      "id": 43,
-      "type": "KayGetNode",
-      "pos": [
-        1246.6738127416138,
-        16.120798575975726
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 2,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "AUDIO",
-          "type": "AUDIO",
-          "links": [
-            45
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_audio",
-      "properties": {},
-      "widgets_values": [
-        "audio"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
     },
     {
       "id": 41,
@@ -492,40 +359,6 @@
       }
     },
     {
-      "id": 17,
-      "type": "KayGetNode",
-      "pos": [
-        1200.2194639944678,
-        -864.3130952556492
-      ],
-      "size": [
-        210,
-        50
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 4,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "AUDIO",
-          "type": "AUDIO",
-          "links": [
-            20
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_audio",
-      "properties": {},
-      "widgets_values": [
-        "audio"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
       "id": 33,
       "type": "NormalCrafterNode",
       "pos": [
@@ -578,108 +411,6 @@
       ]
     },
     {
-      "id": 50,
-      "type": "KayGetNode",
-      "pos": [
-        1020.1914857469163,
-        1023.8571041916211
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 5,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": [
-            67
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_fps",
-      "properties": {},
-      "widgets_values": [
-        "fps"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
-      "id": 51,
-      "type": "KayGetNode",
-      "pos": [
-        1008.2959259376021,
-        981.2022973893442
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 6,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "AUDIO",
-          "type": "AUDIO",
-          "links": [
-            66
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_audio",
-      "properties": {},
-      "widgets_values": [
-        "audio"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
-      "id": 15,
-      "type": "KaySetNode",
-      "pos": [
-        105.16465851022966,
-        -39.54385730626629
-      ],
-      "size": [
-        210,
-        60
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 15,
-      "mode": 0,
-      "inputs": [
-        {
-          "name": "AUDIO",
-          "type": "AUDIO",
-          "link": 18
-        }
-      ],
-      "outputs": [],
-      "title": "𝙆 🛜Set_audio",
-      "properties": {
-        "previousName": "audio"
-      },
-      "widgets_values": [
-        "audio"
-      ],
-      "color": "#222",
-      "bgcolor": "#000"
-    },
-    {
       "id": 11,
       "type": "VHS_LoadVideoFFmpeg",
       "pos": [
@@ -727,7 +458,10 @@
           "name": "audio",
           "type": "AUDIO",
           "links": [
-            18
+            20,
+            45,
+            66,
+            72
           ]
         },
         {
@@ -750,7 +484,12 @@
         "custom_height": 0,
         "frame_load_cap": 200,
         "start_time": 0,
-        "format": "AnimateDiff"
+        "format": "AnimateDiff",
+        "videopreview": {
+          "hidden": false,
+          "paused": false,
+          "params": {}
+        }
       }
     },
     {
@@ -998,74 +737,6 @@
       }
     },
     {
-      "id": 55,
-      "type": "KayGetNode",
-      "pos": [
-        1347.2867006920355,
-        1842.2462358643281
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 8,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "AUDIO",
-          "type": "AUDIO",
-          "links": [
-            72
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_audio",
-      "properties": {},
-      "widgets_values": [
-        "audio"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
-      "id": 54,
-      "type": "KayGetNode",
-      "pos": [
-        1352.5156345247874,
-        1892.234355654886
-      ],
-      "size": [
-        210,
-        34
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 9,
-      "mode": 4,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": [
-            73
-          ]
-        }
-      ],
-      "title": "𝙆 🛜Get_fps",
-      "properties": {},
-      "widgets_values": [
-        "fps"
-      ],
-      "color": "#000000",
-      "bgcolor": "#000000"
-    },
-    {
       "id": 58,
       "type": "LoadImage",
       "pos": [
@@ -1196,38 +867,6 @@
         255,
         155
       ]
-    },
-    {
-      "id": 22,
-      "type": "Fast Groups Bypasser (rgthree)",
-      "pos": [
-        -384.78655708411515,
-        -347.7745729273812
-      ],
-      "size": [
-        430.7192070353518,
-        154
-      ],
-      "flags": {},
-      "order": 11,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "OPT_CONNECTION",
-          "type": "*",
-          "links": null
-        }
-      ],
-      "properties": {
-        "matchColors": "",
-        "matchTitle": "",
-        "showNav": true,
-        "showAllGraphs": true,
-        "sort": "position",
-        "customSortAlphabet": "",
-        "toggleRestriction": "default"
-      }
     }
   ],
   "links": [
@@ -1240,33 +879,17 @@
       "VHS_VIDEOINFO"
     ],
     [
-      17,
+      19,
       13,
       5,
-      14,
-      0,
-      "FLOAT"
-    ],
-    [
-      18,
-      11,
-      2,
-      15,
-      0,
-      "AUDIO"
-    ],
-    [
-      19,
-      16,
-      0,
       12,
       4,
       "FLOAT"
     ],
     [
       20,
-      17,
-      0,
+      11,
+      2,
       12,
       1,
       "AUDIO"
@@ -1305,16 +928,16 @@
     ],
     [
       45,
-      43,
-      0,
+      11,
+      2,
       41,
       1,
       "AUDIO"
     ],
     [
       46,
-      42,
-      0,
+      13,
+      5,
       41,
       4,
       "FLOAT"
@@ -1337,16 +960,16 @@
     ],
     [
       66,
-      51,
-      0,
+      11,
+      2,
       52,
       1,
       "AUDIO"
     ],
     [
       67,
-      50,
-      0,
+      13,
+      5,
       52,
       4,
       "FLOAT"
@@ -1369,16 +992,16 @@
     ],
     [
       72,
-      55,
-      0,
+      11,
+      2,
       56,
       1,
       "AUDIO"
     ],
     [
       73,
-      54,
-      0,
+      13,
+      5,
       56,
       4,
       "FLOAT"

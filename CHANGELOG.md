@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.4.6 - 17 December 2026
+
+- Fixed a Video Helper Suite restore error when opening SwitchLight passes.
+- The SwitchLight template now sends audio and frame rate directly to each output. It no longer needs KayTool or the rgthree bypass control. Depth and roto remain bypassed.
+- Studio identifies missing active node packs before opening the graph. You can stay in Studio or open a separate tab for inspection.
+
 ## 1.4.5 - 17 December 2026
 
 - Fixed the first click on Generate video after typing a prompt. Saving the prompt could disable the button before the click reached it. Studio now takes the current prompt on the first click. Cloud jobs still require review and approval.

@@ -20,12 +20,12 @@ export function switchLightSetup(backend={}, frontend={}) {
   return {
     id:'switchlight', kind:'graph-import', canRun:false, install:null, state:'unverified',
     missingNodes:missing(backend,['NormalCrafterNode','VHS_LoadVideoFFmpeg','VHS_VideoInfo','VHS_VideoCombine']),
-    missingFrontend:missing(frontend,['KayGetNode','KaySetNode','Fast Groups Bypasser (rgthree)']),
+    missingFrontend:[],
     disabled:[
       {nodes:['DownloadAndLoadDepthAnythingV3Model','DepthAnythingV3_MultiView'],reason:'Depth model nodes: original release deleted, later releases flagged.'},
       {nodes:['SAM3Segment'],reason:'RMBG segmentation: model and runtime not qualified.'},
       {nodes:['MatAnyoneVideoMatting'],reason:'Video matting: no approved Registry release.'}
     ],
-    reason:'Open the editable graph in a separate tab. Depth and roto remain bypassed. NormalCrafter weights and rendering are not verified.'
+    reason:'Open the editable graph in a separate tab. Depth and roto remain bypassed. The normals pass needs NormalCrafter weights. Opening a graph does not start a render.'
   };
 }
