@@ -20,7 +20,7 @@ parent = sys.modules['ComfyUI_zura_nodes.artist_studio']
 
 class NativeRateSelectionTests(unittest.TestCase):
     def test_native_video_selection_preserves_exact_frame_count_and_rate(self):
-        for numerator, denominator in ((30, 1), (30000, 1001)):
+        for numerator, denominator in ((30, 1), (30000, 1001), (24000, 1001)):
             with self.subTest(rate=(numerator, denominator)), tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
                 source = directory / 'source.mp4'
@@ -42,6 +42,14 @@ class NativeRateSelectionTests(unittest.TestCase):
                     self.assertEqual(stream.average_rate, Fraction(numerator, denominator))
                     self.assertEqual(sum(1 for _ in video.decode(video=0)), 17)
                     self.assertTrue(video.streams.audio)
+                    audio = video.streams.audio[0]
+                    self.assertEqual(audio.codec_context.name, 'pcm_s24le')
+                    self.assertLessEqual(abs(audio.duration - round(17 * denominator * 48000 / numerator)), 1)
+                def sound(path):
+                    return subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(path),
+                        '-map', '0:a:0', '-ar', '48000', '-ac', '1', '-f', 's24le', '-'])
+                prepared = sound(result)
+                self.assertEqual(prepared, sound(source)[:len(prepared)])
 
     def test_join_retains_fractional_rate_and_exact_section_count(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -79,7 +79,9 @@ def inspect_sdr_delivery(job):
         raise ValueError('The completed video is outside frame-extension storage.')
     selection = job['selection']
     count = selection['frames']
-    if (job.get('long') or job.get('pad_delivery')) and selection.get('ae_frame_contract') is None:
+    # Earlier long jobs predate the explicit delivery flag. They added a
+    # held tail. New jobs keep that padding inside the sampler only.
+    if job.get('pad_delivery', job.get('long', False)) and selection.get('ae_frame_contract') is None:
         count += (1 - count) % 8
     before = path.stat()
     raster = inspect_video(path, expected_frames=count, expected_width=selection['width'],
@@ -105,7 +107,7 @@ def short_dependencies(mode, *, with_anchor=False):
     selection = plan(source, start=0, duration=1, mode=mode, width=128, height=128)
     graphs = [build_review_graph(source, selection, output_prefix='genj/outpaint/setup'),
               build_studio_graph(source, selection, review_key=selection['review_key'],
-                                 output_prefix='genj/outpaint/setup', pad_delivery=True)]
+                                 output_prefix='genj/outpaint/setup', pad_delivery=False)]
     if with_anchor:
         from .outpaint_anchor import attach_first_frame
         graphs[-1] = attach_first_frame(graphs[-1], 'setup.png')
@@ -459,7 +461,7 @@ class OutpaintJobs:
             raise ValueError('The output already exists. Try again.')
         job = {'id': identity, 'kind': kind, 'state': 'queued', 'source': source,
                'selection': current, 'created': time.time(), 'approved': False,
-               'long': True, 'window': 0, 'windows': len(parts), 'estimated_bytes': output_bytes + input_bytes}
+               'long': True, 'pad_delivery': False, 'window': 0, 'windows': len(parts), 'estimated_bytes': output_bytes + input_bytes}
         self.jobs[identity] = job
         self.claim_ae_work(job)
 
@@ -538,7 +540,7 @@ class OutpaintJobs:
                 await run_windows(kind=kind, source=source, selection=current, parts=parts, subplans=subplans,
                     submit=submit_child, wait=wait_child, cancel=cancel_child, update=update,
                     ffmpeg=executable, output=output, source_audio=audio, anchor=anchor)
-                await asyncio.to_thread(inspect_video, output, expected_frames=(current['frames'] + (1 - current['frames']) % 8 if kind == 'render' and current.get('ae_frame_contract') is None else current['frames']),
+                await asyncio.to_thread(inspect_video, output, expected_frames=current['frames'],
                     expected_width=current['width'], expected_height=current['height'], expected_fps=float(source_rate(current)))
                 asset = {'type': 'output', 'subfolder': 'genj/outpaint', 'filename': output.name}
                 job.update(state='complete', url=media_url(asset), artifact=asset)
@@ -811,7 +813,7 @@ def register(studio, routes, response):
             from .outpaint_first_frame import prepare_anchor
             anchor_file = await asyncio.to_thread(prepare_anchor, first_frame, selection, check_asset)
         return await jobs.submit('render', source, selection, custom_loras=custom_loras,
-            pad_delivery=True, anchor_file=anchor_file, **options)
+            pad_delivery=False, anchor_file=anchor_file, **options)
 
     @routes.post('/zura/studio/outpaint/generate')
     @routes.post('/genj/studio/outpaint/generate')
@@ -866,7 +868,7 @@ def register(studio, routes, response):
         prompt, seed = render_settings(body)
         graph = await asyncio.to_thread(build_studio_graph, source, selection,
             review_key=selection['review_key'], prompt=prompt, seed=seed,
-            output_prefix='genj/outpaint/' + uuid.uuid4().hex, check_asset=check_asset, pad_delivery=True)
+            output_prefix='genj/outpaint/' + uuid.uuid4().hex, check_asset=check_asset, pad_delivery=False)
         from .custom_loras import apply_installed_ltx_loras
         graph = await asyncio.to_thread(apply_installed_ltx_loras, graph, body.get('custom_loras', []))
         first_frame = await guide_for(body, selection)
@@ -895,7 +897,7 @@ def register(studio, routes, response):
                 raise ValueError('Choose a valid prompt and seed.')
             graph = await asyncio.to_thread(build_studio_graph, review_job['source'], review_job['selection'],
                 review_key=review_job['selection']['review_key'], prompt=prompt, seed=seed,
-                output_prefix='genj/outpaint/' + uuid.uuid4().hex, check_asset=check_asset, pad_delivery=True)
+                output_prefix='genj/outpaint/' + uuid.uuid4().hex, check_asset=check_asset, pad_delivery=False)
             from .custom_loras import apply_installed_ltx_loras
             graph = await asyncio.to_thread(apply_installed_ltx_loras, graph, body.get('custom_loras', []))
             return web.json_response({'graph': graph})

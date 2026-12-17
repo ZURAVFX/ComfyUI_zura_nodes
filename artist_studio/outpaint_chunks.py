@@ -147,6 +147,8 @@ def ffmpeg_assembly(ffmpeg, parts, rendered, output, *, source=None, audio_start
         if padding or selected_audio < total / rate - 1e-6:
             audio_filter += f',apad=whole_dur={(total+padding)/rate:.9f}'
         command += ['-map', f'{len(parts)}:a:0?', '-af', audio_filter, '-c:a', 'aac']
-    command += ['-frames:v', str(total + padding), '-r', str(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    # Each window is already trimmed by frame index. Stop both tracks at
+    # the shared boundary so the muxer can flush the last audio packet.
+    command += ['-t', f'{(total + padding) / rate:.9f}', '-r', str(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
                 '-movflags', '+faststart', str(Path(output))]
     return command

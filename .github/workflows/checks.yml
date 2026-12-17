@@ -87,6 +87,10 @@ jobs:
           node tests/test_studio_setup_finish.mjs
           node tests/test_studio_upload_dom.mjs
           python -m unittest discover -s tests -p 'test_studio_upload.py'
+          python -m unittest discover -s tests -p 'test_outpaint_delivery.py'
+          python -m unittest discover -s tests -p 'test_outpaint_native_fps.py'
+          python -m unittest discover -s tests -p 'test_outpaint_long_runner.py'
+          python -m unittest discover -s tests -p 'test_outpaint_retry.py'
           python -m unittest discover -s tests -p 'test_h3_result_storage.py'
           python -m unittest discover -s tests -p 'test_h3_cloud.py'
           python -m unittest discover -s tests -p 'test_layout_cloud.py'

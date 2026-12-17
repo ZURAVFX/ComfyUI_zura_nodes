@@ -348,14 +348,18 @@ class OutpaintLongCancellation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['state'], 'complete', result.get('error'))
                 self.assertEqual(instance.public(result)['artifact'], result['artifact'], 'HDR can select the completed output directly')
                 from ComfyUI_zura_nodes.artist_studio.enhancement import inspect_video
-                media = inspect_video(out/result['artifact']['filename'], expected_frames=153, expected_fps=24)
+                self.assertIs(result['pad_delivery'], False)
+                media = inspect_video(out/result['artifact']['filename'], expected_frames=147, expected_fps=24)
                 self.assertEqual(media['audio_tracks'], 1)
                 import array
                 pcm = subprocess.check_output([ffmpeg, '-v', 'error', '-i', str(out/result['artifact']['filename']),
                                                '-map', '0:a:0', '-f', 'f32le', '-ac', '1', '-ar', '24000', '-'])
                 wave = array.array('f'); wave.frombytes(pcm)
                 self.assertGreater(sum(map(abs,wave[24000:48000]))/24000, .01)
-                self.assertLess(max(map(abs,wave[round(6.14*24000):])), .002)
+                self.assertGreaterEqual(len(wave), 147 * 1000)
+                self.assertLess(len(wave), 147 * 1000 + 1024)
+                self.assertGreater(max(map(abs,wave[round(6.10*24000):round(6.12*24000)])), .01)
+                self.assertLess(max(map(abs,wave[round(6.14*24000):]), default=0), .002)
                 self.assertTrue(all(items==choice for kind,items in selected_loras if kind=='render'), 'Every rendered window receives the same custom LoRA')
                 self.assertTrue(all(items is None for kind,items in selected_loras if kind=='review'), 'Review graphs do not load user LoRAs')
                 self.assertEqual(len(anchors), 1, 'Only the second render window needs the previous last frame.')
