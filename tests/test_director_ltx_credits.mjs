@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes} from '../web/director_ltx_credits.js';
+import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes,ltxSizeForShot,nearestLtxSeconds} from '../web/director_ltx_credits.js';
 
 // Reduced native schemas. This file never queues a workflow, reads credentials or uploads media.
 const prices={
@@ -43,6 +43,12 @@ const first={kind:'image',startFrame:0,endFrame:1,asset:{file:'zura_director/coa
 const last={kind:'image',startFrame:119,endFrame:120,asset:{file:'zura_director/end.jpg'}};
 const fast='Fast · 1280x720',pro='Pro · 1920x1080';
 const plan=(patch={},size=fast,schema=info)=>ltxCreditPlan({...base,...patch},schema,size);
+assert.deepEqual(ltxCreditSizes(info,true,{width:720,height:1280}),['Fast · 720x1280']);
+assert.deepEqual(ltxCreditSizes({...info,LtxApi25ImageToVideo:null},true,base),[]);
+assert.deepEqual(ltxCreditSizes(info,true,{...base,sizePreset:'custom'}),['Fast · 1280x720','Pro · 1280x720']);
+assert.equal(ltxSizeForShot(['Fast · 720x1280','Pro · 720x1280'],'Pro · 1280x720'),'Pro · 720x1280');
+assert.equal(nearestLtxSeconds(49,24),2);
+assert.equal(nearestLtxSeconds(101,24),4);
 function verify(schema){
   assert.ok(ltxCreditSizes(schema).includes(fast));
   assert.ok(ltxCreditSizes(schema).includes(pro));

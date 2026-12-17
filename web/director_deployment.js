@@ -64,7 +64,7 @@ function review(ui,config,report){
   }else{
     add('p',report.reason||'Connect a Comfy Build with the same Director nodes, models and codecs.');
     add('p','This graph passed the local checks. The worker must have the same models and nodes to keep every cue.');
-    add('small','No media has left this computer. You can still render the complete shot locally.');
+    add('small','No media has left this computer. Local rendering needs the matching models and extensions.');
     const link=add('a','Comfy deployment guide');
     link.href='https://docs.comfy.org/development/serverless/overview';
     link.target='_blank';link.rel='noopener noreferrer';
@@ -89,7 +89,10 @@ export async function reviewDeployment(ui,buildGraph){
     if(!config.prompt?.trim())throw Error('Describe the shot before reviewing the full graph.');
     if(config.clips.some(c=>c.endFrame>config.frames))throw Error('One or more cues extend beyond the shot.');
     if(config.random)config.seed=crypto.getRandomValues(new Uint32Array(1))[0];
-    const graph=buildGraph(config,ui.modelInfo);
+    // Use the worker recipe's canonical model names and node contract. Local
+    // model directories and installed extensions describe a different machine.
+    // Server preflight still verifies this graph against the worker inventory.
+    const graph=buildGraph(config);
     ui.message('Checking the timeline and source media locally…');
     const report=await request(ui,'/preflight',{graph});
     if(!unchanged(ui,key)||ui.busy())return;

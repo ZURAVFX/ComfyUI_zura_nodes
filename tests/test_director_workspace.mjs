@@ -202,6 +202,26 @@ ui.draft.clips=originalClips;ui.render();
   requests[1].reply(false);await new Promise(resolve=>setImmediate(resolve));
   requests[0].reply(true);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(ui.deploymentStatus.configured,false);
+  const localInfo=ui.modelInfo, draft=structuredClone(ui.draft);
+  const preflights=[];
+  api.fetchApi=async(path,options)=>{
+    if(path.endsWith('/preflight')){
+      preflights.push(JSON.parse(options.body).graph);
+      return {ok:false,status:400,json:async()=>({error:'Stop after local preflight'})};
+    }
+    return {ok:true,json:async()=>({configured:false})};
+  };
+  for(const engine of ['h3','ltx']){
+    // Simulate a clean machine without local model files and a conflicting
+    // local node pack. Only the worker's server-side inventory is relevant.
+    ui.modelInfo={MiniMaxH3DirectorCS:{python_module:'custom_nodes.other'}};
+    ui.draft={...draft,engine,prompt:'Track the orange cube',frames:101,fps:24,
+      clips:[{kind:'prompt',text:'Move right',id:'test',startFrame:1,endFrame:70}]};
+    await ui.generate();
+    assert.equal(preflights.length,engine==='h3'?1:2);
+    assert.deepEqual(preflights.at(-1),JSON.parse(JSON.stringify(buildDirectorGraph(ui.config()))));
+  }
+  ui.modelInfo=localInfo;ui.draft=draft;
   ui.useLocal();
   api.fetchApi=original;
   delete globalThis.location;

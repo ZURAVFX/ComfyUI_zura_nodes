@@ -26,8 +26,28 @@ function choices(spec){
   return list;
 }
 
-export function ltxCreditSizes(info){
-  return [...new Set([TEXT,IMAGE].flatMap(key=>choices(info?.[key]).map(item=>item.title)))];
+export function ltxCreditSizes(info,withImage,shot){
+  const types=withImage==null?[TEXT,IMAGE]:[withImage?IMAGE:TEXT];
+  const values=[...new Set(types.flatMap(key=>choices(info?.[key]).map(item=>item.title)))];
+  const w=shot?.outputWidth||shot?.width,h=shot?.outputHeight||shot?.height;
+  if(!w||!h)return values;
+  const matches=values.filter(value=>{
+    const [width,height]=value.split(' · ')[1].split('x').map(Number);
+    return shot.sizePreset==='custom'?w===width&&h===height:Math.abs(w/h/(width/height)-1)<.025;
+  });
+  // Keep the options visible for an unsupported ratio so the planner can
+  // explain which shot setting needs attention.
+  return matches.length?matches:values;
+}
+
+export function ltxSizeForShot(values,preferred){
+  if(values.includes(preferred))return preferred;
+  const rotated=preferred?.replace(/(\d+)x(\d+)$/,'$2x$1');
+  return values.includes(rotated)?rotated:values[0];
+}
+
+export function nearestLtxSeconds(frames,fps){
+  return SECONDS.reduce((a,b)=>Math.abs(b*fps-frames)<Math.abs(a*fps-frames)?b:a);
 }
 
 export function ltxCreditReason(shot){

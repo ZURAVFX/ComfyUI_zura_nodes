@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.4.3 - 17 December 2026
+
+- In Director, Cloud opens the hosted H3 or LTX model for compatible prompts and endpoint stills. Timed directions, video, sound and custom guide strengths stay on the full timeline.
+- When a hosted model needs a different duration, Studio offers an explicit timing adjustment. It asks before moving a last-frame still. H3 no longer silently rounds partial seconds.
+- Full timeline review now checks the worker inventory without requiring the same models and node packs on your local computer. A verified private deployment is still required for rendering.
+- LTX cloud sizes follow the shot orientation in Director and First & Last Frame. First & Last Frame prevents incompatible long-duration and resolution combinations.
+
 ## 1.4.2 - 17 December 2026
 
 - Director can now use separate H3 and LTX deployments. Existing shared configurations keep working. Switching engines checks the selected deployment, and recovery stays with the original job.

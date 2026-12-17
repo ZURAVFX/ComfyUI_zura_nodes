@@ -1,4 +1,4 @@
-import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes} from './director_ltx_credits.js';
+import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes,ltxSizeForShot,nearestLtxSeconds} from './director_ltx_credits.js';
 import {checkDeployment,isDeploymentJob} from './director_deployment.js';
 import {hasCreditSession,requireCreditSession,queueCreditPrompt} from './studio_credit_session.js';
 
@@ -12,7 +12,7 @@ export const cloudControls = `
   <option value="full">Full timeline</option><option value="hosted">Hosted model</option>
 </select>
 <select class="zdir-tool" id="zdir-cloud-size" aria-label="Cloud resolution" hidden><option>480p</option><option>720p</option></select>
-<button type="button" class="zdir-tool" id="zdir-fit" hidden>Set 5 seconds</button>
+<button type="button" class="zdir-tool" id="zdir-fit" hidden>Use hosted timing</button>
 <button type="button" class="zdir-tool" id="zdir-recheck" hidden>Check sign-in</button>`;
 export const isDirectorCloudJob = job => job?.backend === 'comfy-cloud';
 const sessionHost = ui => ui.studio?.host?.kind === 'comfy' && !ui.studio.aeSession &&
@@ -37,6 +37,8 @@ export function localTimelineReason(shot){
   if(shot.fps!==24)issues.push('This shot uses '+shot.fps+' fps. Credits requires 24 fps.');
   if(shot.fps>0&&(shot.frames/shot.fps<5||shot.frames/shot.fps>15))
     issues.push('This shot is '+(shot.frames/shot.fps).toFixed(2)+' seconds. Credits requires 5 to 15 seconds.');
+  else if(shot.fps>0&&!Number.isInteger(shot.frames/shot.fps))
+    issues.push('Hosted H3 requires whole seconds. Keep the full timeline for exact timing.');
   if(shot.sizePreset==='custom')issues.push('Exact dimensions require Local.');
   return issues.join(' ');
 }
@@ -54,7 +56,8 @@ export function creditPlan(c, info, resolution,assetFolder='zura_director'){
   check(rate && required?.resolution?.[1]?.options?.includes(resolution), 'Cannot confirm Cloud pricing or resolution. Use Local.');
   check(c.fps===24 && Number.isInteger(c.frames) && c.frames>=120 && c.frames<=360,
     'Cloud needs 24 fps and 120–360 frames (5–15 seconds). Use Local for exact timing.');
-  const seconds=Math.round(c.frames/24);
+  const seconds=c.frames/24;
+  check(Number.isInteger(seconds),'Choose a whole number of seconds for hosted H3.');
   const duration=required.duration_seconds?.[1];
   check(duration && seconds>=duration.min && seconds<=duration.max, 'This ComfyUI version does not support the selected duration.');
   check(Object.keys(required).every(k=>['prompt','seed','aspect_ratio','resolution','duration_seconds','first_frame','last_frame'].includes(k)),
@@ -81,6 +84,36 @@ export function creditPlan(c, info, resolution,assetFolder='zura_director'){
     media:['prompt only','prompt and first frame','prompt and first + last frames'][clips.length]};
 }
 
+
+// Validate a candidate with the same planner used at review. This is local
+// only, and a missing prompt must never force a private deployment.
+function hostedSize(ui,c){
+  const ltx=c.engine==='ltx';
+  const sizes=ltx?ltxCreditSizes(ui.modelInfo,!!c.clips.length,c):['480p','720p'];
+  const saved=ui.cloudSizes[c.engine];
+  const preferred=ltx?ltxSizeForShot(sizes,saved):saved;
+  const candidate=c.prompt?.trim()?c:{...c,prompt:'Check settings'};
+  for(const size of new Set([preferred,...sizes])){
+    if(!size)continue;
+    try{creditPlan(candidate,ui.modelInfo,size);return size;}catch{}
+  }
+  return null;
+}
+
+// A local model's 49 frames at 24 fps, for example, are not a hosted
+// two-second request. Only offer to move an endpoint after an explicit review.
+function timingOption(ui){
+  const c=ui.config(),{frames,fps,clips}=c;
+  if(!supportsCreditCues([...clips].sort((a,b)=>a.startFrame-b.startFrame),frames))return null;
+  const seconds=c.engine==='ltx'?nearestLtxSeconds(frames,fps):Math.max(5,Math.min(15,Math.round(frames/fps)));
+  const target=seconds*fps;
+  if(target===frames||target>Math.floor((ui.engine?.().maxFrames??360)*fps/24))return null;
+  const retimed={...c,frames:target,clips:clips.map(clip=>clip.startFrame===0?clip:
+    {...clip,startFrame:target-1,endFrame:target})};
+  if(localTimelineReason(retimed))return null;
+  const size=hostedSize(ui,retimed);
+  return size?{frames:target,seconds,size,moveLast:clips.length===2}:null;
+}
 
 export function bindDirectorCloud(ui){
   const saved=ui.job?.config||ui.pendingSubmission?.config;
@@ -120,15 +153,28 @@ export function bindDirectorCloud(ui){
   ui.$('local').onclick=ui.useLocal;
   ui.$('cloud-switch').onclick=()=>{
     if(ui.creditMode||ui.deploymentMode)return;
-    // A populated timeline always starts on the graph-preserving path.
-    select(ui.draft.clips?.length||localTimelineReason(ui.draft)||!hostedAvailable(ui)?'full':'hosted');
+    const config=ui.config();
+    const exact=!localTimelineReason(config);
+    const size=exact&&hostedSize(ui,config);
+    if(size)ui.cloudSizes[config.engine]=size;
+    select(size?'hosted':'full');
   };
   ui.$('cloud-method').onchange=()=>select(ui.$('cloud-method').value);
   ui.$('recheck').onclick=()=>ui.checkCreditSession();
   ui.$('fit').onclick=()=>{
-    if(!ui.creditMode||ui.busy()||ui.draft.fps!==24||ui.draft.clips.length)return;
-    ui.$('frames').value='120';
+    if(!(ui.creditMode||ui.deploymentMode)||ui.busy()||ui.reviewing||ui.loadingModels)return;
+    const fit=timingOption(ui);
+    if(!fit)return;
+    if(fit.moveLast&&!globalThis.confirm('Change this shot from '+ui.draft.frames+' to '+fit.frames+
+      ' frames and move the last still to frame '+(fit.frames-1)+'? No media will be sent.'))return;
+    if(fit.moveLast){
+      const last=ui.draft.clips.find(clip=>clip.startFrame!==0);
+      last.startFrame=fit.frames-1;last.endFrame=fit.frames;
+    }
+    ui.cloudSizes[ui.draft.engine]=fit.size;
+    ui.$('frames').value=String(fit.frames);
     ui.changeFrames();
+    if(!ui.creditMode)select('hosted');
   };
   ui.$('cloud-size').onchange=()=>{ui.cloudSizes[ui.draft.engine]=ui.$('cloud-size').value;ui.renderReadiness();ui.owner?.sharedSetup?.sync();};
   ui.$('cloud-dismiss').onclick=()=>{
@@ -145,11 +191,12 @@ function hostedAvailable(ui){
 
 function syncSizes(ui,size){
   const ltx=ui.draft.engine==='ltx';
-  const values=ltx?ltxCreditSizes(ui.modelInfo):['480p','720p'];
-  const key=values.join('|');
+  const values=ltx?ltxCreditSizes(ui.modelInfo,!!ui.draft.clips.length,ui.config()):['480p','720p'];
+  const saved=ui.cloudSizes[ui.draft.engine];
+  const preferred=ltx?ltxSizeForShot(values,saved):saved;
+  const key=[...values,preferred].join('|');
   if(ui.sizeOptions===key)return;
   ui.sizeOptions=key;
-  const preferred=ui.cloudSizes[ui.draft.engine];
   if(size.replaceChildren){
     size.replaceChildren(...values.map(value=>{
       const option=document.createElement('option');option.value=option.textContent=value;return option;
@@ -179,7 +226,9 @@ export function renderDirectorCloud(ui){
   size.disabled=busy;size.hidden=!credits;
   if(credits)syncSizes(ui,size);
   ui.$('quick').hidden=cloud;
-  ui.$('fit').hidden=!credits||busy||ui.draft.fps!==24||ui.draft.frames>=120||!!ui.draft.clips.length;
+  const fit=cloud&&online&&!busy?timingOption(ui):null;
+  ui.$('fit').hidden=!fit;
+  if(fit)ui.$('fit').textContent='Use '+fit.seconds+'s hosted';
   const signIn=ui.creditSession===false&&!!ui.owner?.sharedSetup?.signInToComfy;
   ui.$('recheck').hidden=!credits||busy||signIn||ui.creditSession!==false;
   ui.$('cloud-tracking').hidden=!ui.pendingSubmission?.config?.comfyCredits||ui.submitting;
@@ -193,7 +242,7 @@ export function renderDirectorCloud(ui){
   if(full){
     const configured=ui.deploymentStatus?.configured;
     const details=ui.draft.frames+' frames · '+ui.draft.fps+' fps · '+ui.draft.clips.length+' cues';
-    note.textContent=details+' · '+(configured?'Review the full graph before uploading. GPU time and storage use Comfy Credits.':
+    note.textContent=details+' · '+(fit&&!configured?'Keep exact timing with a deployment, or choose '+fit.seconds+'s hosted to use Comfy Credits.':configured?'Review the full graph before uploading. GPU time and storage use Comfy Credits.':
       configured===false?'A custom Comfy deployment is required. Check the timeline locally before connecting.':'Checking your deployment…');
     note.hidden=busy;
     ui.$('graph').disabled=busy;
