@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.4.7 - 17 December 2026
+
+- Fixed the disabled Setup button after opening Paint VFX. It now follows canvas loading, saving and model checks. A failed check clears the old availability result.
+- Paint VFX uses the shared Setup panel when available and keeps the original model controls as a fallback.
+
 ## 1.4.6 - 17 December 2026
 
 - Fixed a Video Helper Suite restore error when opening SwitchLight passes.
