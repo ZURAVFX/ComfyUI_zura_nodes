@@ -1,13 +1,13 @@
 {
   "hostSchema": 1,
-  "uiVersion": "1.4.0",
-  "backendVersion": "1.4.0",
-  "sourceSha256": "58222a8829833622b047ab61849b8a742ace3c4b7433131bca85aa1c81b8687a",
+  "uiVersion": "1.4.1",
+  "backendVersion": "1.4.1",
+  "sourceSha256": "4a41047709770058308277a26e1b46081ab805f323f43f3c45bd64ed4933fd5e",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
     "studio_ae_entry.js": "174d86da26972d7be55df19c729a953277c91417a5987a2557ff06ce043ac2c4",
-    "studio_host_version.js": "d9a6fb4a342b855315f652aae4645a07b6501cee033e30b6ddfe6125fd05a3c5"
+    "studio_host_version.js": "ce954c8d3504ab17721b369893c11128fb772f8e591399be0beb2e997aa1b2ad"
   },
   "assetSha256": {
     "assets/fonts/Geist-Variable.woff2": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1",
@@ -258,6 +258,7 @@
     "studio_switch_x.js",
     "studio_switch_x_colab.js",
     "studio_switchlight_graph.js",
+    "studio_take_timing.js",
     "studio_trim.js",
     "studio_ui_patterns.css",
     "studio_upscale.css",

@@ -22,11 +22,11 @@ export function positionStudioPopover(detail, root) {
   const room=right-left;
   if(room<=0||bottom<=top){detail.open=false;return;}
   // Re-read the stylesheet width when a dock is resized or a phone rotates.
-  const previous=panelBounds.get(panel);
-  if(!previous||previous.room!==room||previous.viewport!==view.innerWidth){
+  const previous=panelBounds.get(panel), still=detail.hasAttribute?.("data-still-duration")===true;
+  if(!previous||previous.room!==room||previous.viewport!==view.innerWidth||previous.still!==still){
     panel.style.removeProperty('width');
     panel.style.removeProperty('max-width');
-    panelBounds.set(panel,{room,viewport:view.innerWidth});
+    panelBounds.set(panel,{room,viewport:view.innerWidth,still});
   }
   const width=Math.min(Math.max(panel.getBoundingClientRect().width,240),room);
   const below=Math.max(0,bottom-anchor.bottom-gap), above=Math.max(0,anchor.top-top-gap);

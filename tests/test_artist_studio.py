@@ -515,7 +515,7 @@ class SharedEngineTests(unittest.TestCase):
             for method, paths in {
                 "GET": ("h3-cloud/{identity}", "director/cloud/config", "director/cloud/jobs/{identity}"),
                 "POST": ("image-layers/preflight", "h3-cloud/quote", "h3-cloud/{identity}/submit",
-                         "h3-cloud/{identity}/cancel", "director/cloud/preflight",
+                         "h3-cloud/{identity}/cancel", "h3-cloud/{identity}/recover", "director/cloud/preflight",
                          "director/cloud/jobs/{identity}", "director/cloud/jobs/{identity}/cancel"),
             }.items():
                 current_only.update((method, "/genj/studio/" + path) for path in paths)

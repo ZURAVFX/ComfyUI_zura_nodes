@@ -1,6 +1,8 @@
 """Paid H3 requests are opt-in. Only a confirmed, short-lived quote can be queued."""
 import asyncio
+import hashlib
 import hmac
+import json
 import re
 import tempfile
 import time
@@ -38,6 +40,24 @@ def credentials(request, body):
             or token.startswith("comfyui-") or body.get("api_key_comfy_org")):
         raise ValueError("Sign in to ComfyUI and check the price again to use Comfy Credits.")
     return {"Authorization": "Bearer " + token}
+
+
+def _viewport_key(project):
+    # Persist only the identity of the reviewed inputs. UI state, receipt state
+    # and result history can change without changing the selected media.
+    fields = ("id", "config", "source", "references", "character", "viewport_footage",
+              "audio", "reference_audio", "viewport_keyframes", "viewport_pose_asset")
+    data = {k: project.get(k) for k in fields}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _recoverable(job, action):
+    return bool(job.get("state") == "failed" and action.get("cloud") is True
+                and action.get("paid") is True and action.get("stage") == "h3"
+                and not action.get("cancel_pending")
+                and not re.search(r"cancel(?:led|ed)", str(job.get("error", "")), re.I)
+                and isinstance(job.get("request_id"), str)
+                and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", job["request_id"]))
 
 
 class CloudJobs:
@@ -94,6 +114,8 @@ class CloudJobs:
             project.update(phase="working", error=None)
         job = {"id": identity, "kind": "h3_cloud", "state": "sending", **price,
                "duration": plan["frames"] / plan["fps"], "width": plan["width"], "height": plan["height"]}
+        if project:
+            job["viewport_key"] = _viewport_key(project)
         self.studio.store.save(job)
         # A failed receipt write must never strand a project in "working".
         if project:
@@ -103,14 +125,79 @@ class CloudJobs:
         task.add_done_callback(lambda _: self.running.pop(identity, None))
         return public_project(project) if project else {"id": identity}
 
+    async def recover(self, identity, body, router):
+        """Restore one previously paid result. The browser never supplies a remote id."""
+        from .studio import public_project
+        project_id = body.get("project")
+        async with self.studio.lock:
+            project = self.studio.store.load(project_id)
+            job = self.studio.store.load(identity)
+            actions = project.get("actions") or []
+            action = actions[-1] if actions else {}
+            if (project.get("kind") != "project" or project.get("id") != project_id
+                    or project.get("phase") != "error" or action.get("id") != identity
+                    or action.get("state") != "failed" or job.get("id") != identity
+                    or job.get("kind") != "h3_cloud" or not _recoverable(job, action)
+                    or identity in self.running):
+                raise ValueError("No failed paid Viewport render is available for this shot.")
+            if "updated" in body and body["updated"] != project["updated"]:
+                raise ValueError("This shot changed in another window. Reopen it before recovering.")
+            # Pre-1.4.1 receipts did not fingerprint project inputs. Require the
+            # original matching project failure and its stored request reference.
+            key = _viewport_key(project)
+            if "viewport_key" in job:
+                if job["viewport_key"] != key:
+                    raise ValueError("The original Viewport settings or references changed.")
+            elif (job.get("error") != project.get("error") or
+                  job["request_id"] not in str(project.get("error") or "")):
+                raise ValueError("Cannot verify the original Viewport receipt.")
+
+        # Recheck source hashes and the soundtrack selection outside the lock.
+        # No encoding of media, pricing, upload or submission happens here.
+        async with self.preparing:
+            plan = await asyncio.to_thread(media.viewport_plan, project)
+        if (plan["width"] != job.get("width") or plan["height"] != job.get("height")
+                or plan["frames"] / plan["fps"] != job.get("duration")):
+            raise ValueError("The shot size or duration differs from the original paid render.")
+        async with self.studio.lock:
+            if (identity in self.running or self.studio.store.load(project_id) != project
+                    or self.studio.store.load(identity) != job):
+                raise ValueError("This shot changed or is already being recovered.")
+            job.update(state="rendering", viewport_key=key)
+            job.pop("error", None)
+            action.update(state="queued", recoverable=False)
+            project.update(phase="working", error=None)
+            self.studio.store.save(project)
+            self.studio.store.save(job)
+            task = asyncio.create_task(self.fetch_existing(router, job, plan))
+            self.running[identity] = (task, router)
+            task.add_done_callback(lambda _: self.running.pop(identity, None))
+            return public_project(project)
+
+    @staticmethod
+    def _failed(job, exc):
+        reason = str(exc) if isinstance(exc, ValueError) else "The cloud connection or local video processing failed."
+        receipt = job.get("request_id", job["id"])
+        job.update(state="failed", error=f"{reason} Check Comfy before retrying. Reference {receipt}.")
+
     async def execute(self, router, job, payload, plan):
-        import folder_paths
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
                 request_id = await router.submit(session, payload, job["provider"], job["id"])
-                del payload
-                job.update(request_id=request_id, state="rendering")
-                self.studio.store.save(job)
+        except Exception as exc:
+            self._failed(job, exc)
+            self.studio.store.save(job)
+            return
+        del payload
+        job.update(request_id=request_id, state="rendering")
+        self.studio.store.save(job)
+        await self.fetch_existing(router, job, plan)
+
+    async def fetch_existing(self, router, job, plan):
+        import folder_paths
+        request_id = job["request_id"]
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
                 with tempfile.TemporaryDirectory() as tmp:
                     source = Path(tmp) / "result.mp4"
                     deadline = time.monotonic() + 3600
@@ -132,9 +219,7 @@ class CloudJobs:
                     file = await asyncio.to_thread(media.deliver, source, plan, job["id"], folder_paths.get_output_directory())
                     job.update(state="complete", file=file)
         except Exception as exc:
-            reason = str(exc) if isinstance(exc, ValueError) else "The cloud connection or local video processing failed."
-            receipt = job.get("request_id", job["id"])
-            job.update(state="failed", error=f"{reason} Check Comfy before retrying. Reference {receipt}.")
+            self._failed(job, exc)
         self.studio.store.save(job)
 
     def status(self, identity):
@@ -162,6 +247,7 @@ class CloudJobs:
         else:
             return project
         action["state"] = job["state"]
+        action["recoverable"] = _recoverable(job, action)
         self.studio.store.save(project)
         return project
 
@@ -197,6 +283,13 @@ def register(studio, routes, response):
         auth = credentials(request, await request.json())
         async with studio.lock:
             return web.json_response(jobs.confirm(request.match_info["identity"], auth))
+
+    @routes.post("/zura/studio/h3-cloud/{identity}/recover")
+    @response
+    async def recover(request):
+        body = await request.json()
+        router = Router(credentials(request, body))
+        return web.json_response(await jobs.recover(request.match_info["identity"], body, router))
 
     @routes.get("/zura/studio/h3-cloud/{identity}")
     @response

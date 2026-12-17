@@ -1,3 +1,4 @@
+import {takeTiming} from './studio_take_timing.js';
 import {frameCreditControls,frameCreditOptions,bindFrameCredits,renderFrameCredits,frameCreditConfig,frameCreditPlan,frameCreditStatus,checkFrameCredits,submitFrameCredits,recoverFrameCredits} from './studio_frames_credits.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {AttachmentPreview,attachmentFileURL} from './studio_composer_patterns.js';
@@ -38,7 +39,7 @@ export class FrameVideoWorkspace{
       </div>
       <div class="zf-viewer">
         <div id="zf-empty"><h3>Bring your image to life</h3><p>Add a first frame and describe the movement. Add a last frame if you want to guide the ending.</p></div>
-        <div id="zf-image-slot" hidden></div><video id="zf-result" controls playsinline hidden></video>
+        <div id="zf-image-slot" hidden></div><video id="zf-result" controls playsinline hidden></video><span id="zf-delivered" role="status" hidden></span>
         <div id="zf-progress" hidden><strong id="zf-progress-title">Queued</strong><button id="zf-cancel" type="button">Cancel run</button><button id="zf-receipt" type="button" hidden>Clear tracking</button><progress id="zf-bar" max="100" aria-label="Video generation progress"></progress><span id="zf-progress-detail"></span></div>
         <p id="zf-message" role="status" hidden></p>
       </div>
@@ -283,9 +284,14 @@ export class FrameVideoWorkspace{
     renderFrameCredits(this,c,busy);
     this.owner.sharedSetup?.sync();
   }
-  renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${item.config.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · ':''}${(item.config.frames/24).toFixed(2)}s</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}
+  renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${item.config.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · ':''}${escape(takeTiming(item.file,item.config))}</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}
   showResult(file){this.attachmentPreview?.close();this.selectedResult=file;const take=this.items.find(item=>item.file===file||item.file?.filename===file?.filename&&item.file?.subfolder===file?.subfolder&&item.file?.type===file?.type);const convert=this.$('convert-hdr');if(convert)convert.hidden=!!take?.hdrFiles||take?.config?.engine!=='ltx'||typeof this.owner.openHDR!=='function';this.showHDRDownloads?.(take?.hdrFiles||[]);this.nativeSamplePreview?.clear();this.$('empty').hidden=true;this.$('image-slot').hidden=true;this.$('result').hidden=false;this.$('result').src=view(this.api,playbackFile(file));this.previewZoom?.update(this.$('result').src);this.$('history').open=false;
     if(!this.masterDownload){this.masterDownload=this.page.ownerDocument.createElement('a');this.masterDownload.className='zc-tool';this.masterDownload.textContent='Download master';this.page.querySelector('.zf-heading').append(this.masterDownload);}
+    const timing=this.$('delivered');
+    if(timing){
+      timing.textContent=take?.config?.comfyCredits?takeTiming(file,take.config):'';
+      timing.hidden=!timing.textContent;
+    }
     this.masterDownload.hidden=!!take?.hdrFiles;this.masterDownload.href=view(this.api,file);this.masterDownload.download=file.filename;
   }
   elapsed(step,max){const elapsed=Math.floor((Date.now()-this.job.started)/1000);const sampleElapsed=this.sampleStarted?(Date.now()-this.sampleStarted)/1000:0;if(!this.sampleStarted&&step)this.sampleStarted=Date.now();return step>1&&sampleElapsed>0?`About ${Math.ceil(sampleElapsed/(step-1)*(max-step))}s left in sampling · ${elapsed}s elapsed`:`${elapsed}s elapsed`;}

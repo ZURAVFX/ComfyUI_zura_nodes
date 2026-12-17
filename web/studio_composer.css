@@ -542,3 +542,24 @@
   #genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-bottom{flex-wrap:wrap;row-gap:8px}
   #genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-submit{margin-left:auto}
 }
+#genj-studio .zf-viewer #zf-result[hidden] ~ #zf-delivered{display:none!important}
+#genj-studio .zf-viewer #zf-delivered:not([hidden]){
+  position:absolute;top:12px;right:12px;max-width:calc(100% - 156px);
+  padding:6px 10px;border-radius:6px;pointer-events:none;font-size:12px;
+  background:rgba(16,16,16,.88);color:#fff;font-variant-numeric:tabular-nums;
+}
+
+/* Single-value duration editor for a still. Video retains its full trim panel. */
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration]>.zc-tool-panel{
+  width:min(264px,calc(100vw - 24px));padding:16px;display:grid;gap:12px;
+}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] .gs-clip-length{margin:0;gap:0}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] .gs-clip-length>.gs-label{display:block;margin:0;font-size:14px}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] :is(.gs-length-choice,#gs-trimmer,#gs-trim-precision>summary,#gs-trim-start){display:none!important}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-trim-precision{margin:0;border:0;padding:0}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-trim-precision .gs-two{display:block;margin:0}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-duration-setting{
+  display:flex;flex-direction:row-reverse;align-items:center;gap:12px;margin:0;
+}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-duration-setting>.gs-label{margin:0;font-size:13px;font-weight:400;color:var(--gs-muted)}
+#genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-duration{margin:0;min-width:0;flex:1;width:100%;height:40px;font-size:15px;font-variant-numeric:tabular-nums}

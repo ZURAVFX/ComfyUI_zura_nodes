@@ -33,6 +33,16 @@ export async function cloudRequest(api,path,body){
   return data;
 }
 
+// Poll a previously paid request. This endpoint accepts no prompt or media.
+export async function recoverCloudVideo(api,identity,project,updated,current){
+  if(!/^[a-f0-9]{32}$/.test(identity)||!/^[a-f0-9]{32}$/.test(project))
+    throw Error('Reopen the original saved shot to recover this video.');
+  const path='/'+identity+'/recover';
+  const credentials=await requireCreditSession(api,root+path);
+  if(!current())return;
+  return cloudRequest(api,path,{project,updated,...credentials});
+}
+
 function confirmPrice(q,director){
   const dialog=document.createElement('dialog');
   dialog.className='zh3-confirm';

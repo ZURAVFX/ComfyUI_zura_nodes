@@ -3,7 +3,7 @@ import asyncio
 import json
 import re
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import aiohttp
 
@@ -13,6 +13,36 @@ TARIFF = "https://docs.comfy.org/tutorials/partner-nodes/pricing.md"
 BILLING = "https://docs.comfy.org/development/comfy-router/pricing.md"
 COVERAGE = "https://docs.comfy.org/development/comfy-router/providers.md"
 PROVIDERS = {"fal", "higgsfield", "minimax", "pika", "runware", "tencent", "wavespeed"}
+
+
+def validate_result_url(url):
+    """Only fetch provider output from Comfy or its signed partner storage."""
+    error = "Unexpected cloud video host. Check the existing request in Comfy."
+    if not isinstance(url, str) or len(url) > 16384 or any(ord(c) < 33 or ord(c) == 127 for c in url):
+        raise ValueError(error)
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "https" or parsed.fragment or parsed.username is not None
+                or parsed.password is not None or parsed.port is not None):
+            raise ValueError(error)
+        if parsed.netloc in {"storage.comfy.org", "api.comfy.org"}:
+            return url
+        # The actual Router H3 output is a signed Google Cloud Storage URL.
+        # Reject arbitrary buckets, encoded traversal and re-encoded paths.
+        path = unquote(parsed.path, errors="strict")
+        if (parsed.netloc != "storage.googleapis.com"
+                or not parsed.path.startswith("/partner-nodes-assets/")
+                or "%" in path or chr(92) in path or any(ord(c) < 32 for c in path)
+                or any(part in ("", ".", "..") for part in path[1:].split("/"))):
+            raise ValueError(error)
+        params = parse_qs(parsed.query, max_num_fields=32)
+        if not all(len(params.get(k, [])) == 1 for k in ("GoogleAccessId", "Signature", "Expires")):
+            raise ValueError(error)
+        if not params["Expires"][0].isdigit():
+            raise ValueError(error)
+        return url
+    except (ValueError, UnicodeError):
+        raise ValueError(error) from None
 
 
 def providers(markdown):
@@ -180,11 +210,10 @@ class Router:
         task = result.get("task") or {}
         if task.get("status") != "succeeded" or task.get("error"):
             raise ValueError("H3 returned no completed video.")
-        url = task["content"]["url"]
-        parsed = urlsplit(url)
-        if parsed.scheme != "https" or parsed.netloc not in {"storage.comfy.org", "api.comfy.org"}:
-            raise ValueError("Unexpected cloud video host. Retrieve this result from Comfy.")
-        async with session.get(url, allow_redirects=False) as response:
+        url = validate_result_url((task.get("content") or {}).get("url"))
+        # Keep signed query bytes intact and never forward the Comfy bearer.
+        from yarl import URL
+        async with session.get(URL(url, encoded=True), allow_redirects=False) as response:
             if response.status != 200:
                 raise ValueError("Could not download the finished shot from Comfy.")
             with target.open("wb") as output:

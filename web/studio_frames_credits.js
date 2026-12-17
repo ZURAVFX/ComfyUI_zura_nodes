@@ -159,6 +159,7 @@ export function renderFrameCredits(ui,c,busy){
   ui.$('size-label').closest('details').hidden=credits;
   ui.$('steps').closest('label').hidden=ui.$('refresh').hidden=credits;
   ui.$('model-downloads').hidden=credits||ui.availability?.ready!==false;
+  if(ui.$('fast-hint'))ui.$('fast-hint').hidden=credits&&!c.fast;
   if(!credits){ui.$('prompt').required=true;return;}
   syncOptions(ui);
   ui.$('cloud-size').disabled=ui.$('cloud-length').disabled=busy;
@@ -186,7 +187,7 @@ function review(ui,plan,config){
   add('p',plan.summary);
   add('p','Comfy will receive your '+plan.media+'. The provider generates a new soundtrack in SDR video.');
   add('small',config.engine==='ltx'?
-    'The estimate uses the current LTX node price. Results can vary with the same seed. Cancellation can still incur charges.':
+    'The estimate uses the current LTX rate. The clip can include an extra endpoint frame. Results can vary with the same seed. Cancellation can still incur charges.':
     'Billed by GPU time. The total is unknown and cancellation can still incur charges. Duration and output dimensions are approximate.');
   const actions=add('div','');
   for(const [label,value] of [['Cancel','cancel'],['Render with credits','send']]){

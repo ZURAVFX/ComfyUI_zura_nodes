@@ -1,4 +1,5 @@
 """No key or GPU required. Never sends a request to a provider."""
+import asyncio
 import importlib
 import json
 import shutil
@@ -140,7 +141,7 @@ class CloudRender(unittest.IsolatedAsyncioTestCase):
             item.start()
             self.addCleanup(item.stop)
         self.store = studio.Store(self.root / "projects")
-        self.jobs = cloud.CloudJobs(types.SimpleNamespace(store=self.store))
+        self.jobs = cloud.CloudJobs(types.SimpleNamespace(store=self.store, lock=asyncio.Lock()))
         folder = self.root / "genj_studio"
         folder.mkdir()
         self.video = folder / "source.mp4"
@@ -262,3 +263,107 @@ class CloudRender(unittest.IsolatedAsyncioTestCase):
         p["config"]["h3_viewport_guide"] = "depth"
         with self.assertRaisesRegex(ValueError, "Flexible"):
             media.viewport_plan(p)
+
+    async def failed_viewport(self):
+        project = self.project()
+        api = types.SimpleNamespace(auth={"Authorization": "Bearer fixture"},
+                                    quote=AsyncMock(return_value={"usd": "0.36", "provider": ""}),
+                                    submit=AsyncMock(return_value="saved-receipt"),
+                                    download=AsyncMock(side_effect=ValueError("Unexpected cloud video host.")))
+        quote = await self.jobs.quote({"mode": "viewport", "project": project["id"]}, api)
+        self.jobs.confirm(quote["id"], api.auth)
+        await self.jobs.running[quote["id"]][0]
+        failed = self.jobs.collect(self.store.load(project["id"]))
+        self.assertTrue(failed["actions"][-1]["recoverable"])
+        self.assertEqual(failed["phase"], "error")
+        return failed, self.store.load(quote["id"])
+
+    async def test_recover_existing_paid_result_using_only_recorded_request(self):
+        failed, job = await self.failed_viewport()
+        async def download(session, request, target):
+            self.assertEqual(request, "saved-receipt")
+            shutil.copyfile(self.video, target)
+            return True
+        api = types.SimpleNamespace(download=AsyncMock(side_effect=download), quote=AsyncMock(), submit=AsyncMock())
+        body = {"project": failed["id"], "updated": failed["updated"], "request_id": "ignore-this"}
+        with patch.object(media, "prepare", side_effect=AssertionError("must not prepare uploads")):
+            first = await self.jobs.recover(job["id"], body, api)
+            self.assertEqual(first["phase"], "working")
+            self.assertFalse(first["actions"][-1]["recoverable"])
+            run = self.jobs.running[job["id"]][0]
+            with self.assertRaises(ValueError):
+                await self.jobs.recover(job["id"], body, api)
+            await run
+        result = self.jobs.collect(self.store.load(failed["id"]))
+        self.assertEqual(result["phase"], "done")
+        self.assertEqual(len(result["actions"]), 1)
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["results"][0]["action_id"], job["id"])
+        api.quote.assert_not_awaited()
+        api.submit.assert_not_awaited()
+        api.download.assert_awaited_once()
+        with self.assertRaises(ValueError):
+            await self.jobs.recover(job["id"], body, api)
+
+    async def test_legacy_recovery_route_checks_auth_and_preserves_receipt_on_failure(self):
+        failed, job = await self.failed_viewport()
+        del job["viewport_key"]
+        del failed["actions"][-1]["recoverable"]
+        self.store.save(job)
+        self.store.save(failed)
+        routes = cloud.web.RouteTableDef()
+        cloud.register(self.jobs.studio, routes, lambda f: f)
+        handler = next(r.handler for r in routes if r.path.endswith("/recover"))
+        request = types.SimpleNamespace(remote="127.0.0.1", url=types.SimpleNamespace(host="localhost"),
+                                        match_info={"identity": job["id"]})
+        body = {"project": failed["id"]}
+        args = types.SimpleNamespace(offline=False, disable_partner_nodes=False)
+        with patch.dict(sys.modules, {"comfy.cli_args": types.SimpleNamespace(args=args)}),                 patch.object(cloud, "Router") as router_class:
+            request.json = AsyncMock(return_value=body)
+            with self.assertRaisesRegex(ValueError, "Sign in"):
+                await handler(request)
+            router_class.assert_not_called()
+            request.json = AsyncMock(return_value={**body, "auth_token_comfy_org": "synthetic-session"})
+            api = router_class.return_value
+            api.download = AsyncMock(side_effect=ValueError("Result unavailable."))
+            response = await handler(request)
+            self.assertEqual(json.loads(response.body)["phase"], "working")
+            jobs = self.jobs.studio.h3_cloud
+            await jobs.running[job["id"]][0]
+            api.submit.assert_not_called()
+            api.quote.assert_not_called()
+            self.assertEqual(api.download.await_args.args[1], job["request_id"])
+            current = jobs.collect(self.store.load(failed["id"]))
+            self.assertEqual(current["phase"], "error")
+            self.assertEqual(len(current["actions"]), 1)
+            self.assertTrue(current["actions"][-1]["recoverable"])
+            self.assertNotIn("synthetic-session", json.dumps([current, self.store.load(job["id"])]))
+
+    async def test_recovery_rejects_stale_or_invalid_receipts_and_changed_media(self):
+        failed, job = await self.failed_viewport()
+        api = types.SimpleNamespace(download=AsyncMock(), quote=AsyncMock(), submit=AsyncMock())
+        body = {"project": failed["id"]}
+        for changes in ({"width": 1}, {"height": 1}, {"duration": 1.1}, {"kind": "asset"},
+                        {"state": "complete"}, {"request_id": None}, {"request_id": "../jobs"},
+                        {"viewport_key": "wrong"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.store.save({**job, **changes})
+                await self.jobs.recover(job["id"], body, api)
+        self.store.save(job)
+        with self.assertRaisesRegex(ValueError, "another window"):
+            await self.jobs.recover(job["id"], {**body, "updated": 0}, api)
+        for change in ({"state": "queued"}, {"cloud": False}, {"paid": False},
+                       {"stage": "video"}, {"cancel_pending": True}, {"id": "c"*32}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.store.save({**failed, "actions": [{**failed["actions"][0], **change}]})
+                await self.jobs.recover(job["id"], body, api)
+        self.store.save({**failed, "config": {**failed["config"], "prompt": "Changed shot."}})
+        with self.assertRaisesRegex(ValueError, "references changed"):
+            await self.jobs.recover(job["id"], body, api)
+        self.store.save(failed)
+        self.video.write_bytes(b"different media")
+        with self.assertRaisesRegex(ValueError, "uploaded reference has changed"):
+            await self.jobs.recover(job["id"], body, api)
+        api.download.assert_not_awaited()
+        api.quote.assert_not_awaited()
+        api.submit.assert_not_awaited()

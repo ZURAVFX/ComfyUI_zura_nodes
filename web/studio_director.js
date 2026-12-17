@@ -1,3 +1,4 @@
+import {takeTiming} from './studio_take_timing.js';
 import {reviewDeployment,pollDeployment,cancelDeployment,isDeploymentJob} from './director_deployment.js';
 import {videoPreflight} from './studio_core_video.js';
 import {coreProfile} from './studio_core_profile.js';
@@ -626,7 +627,8 @@ export class DirectorWorkspace{
     if(result){
       const url=this.view(playbackFile(result));
       if(output.getAttribute('src')!==url)output.src=url;
-      this.$('result-name').textContent=result.filename||result.name||'Finished shot';
+      const timing=this.selectedResult?.config?.comfyCredits?takeTiming(result,this.selectedResult.config):'';
+      this.$('result-name').textContent=timing||result.filename||result.name||'Finished shot';
       this.$('download').href=this.view(result);
       this.$('download').download=result.filename||'zura-director.mp4';
       this.$('download').hidden=false;
@@ -704,7 +706,7 @@ export class DirectorWorkspace{
     if(note.textContent!==text)note.textContent=text;
     note.hidden=!note.textContent;
   }
-  renderHistory(){this.$('history').innerHTML=this.items.length?this.items.map((item,index)=>{const file=item.file||item;return`<button type="button" class="zdir-tool" data-result="${index}"><video src="${escape(this.view(playbackFile(file),'output'))}" muted playsinline preload="metadata"></video><span>${escape(item.config?.prompt||file.filename||'Director shot')}<small>${item.config?.engine==='h3'?'MiniMax H3':'LTX 2.5'} · ${item.config?.fullCloud?'Cloud · Full timeline':item.config?.comfyCredits?'Cloud · '+item.config.cloudResolution:(item.config?.frames||'?')+' frames'}</small></span></button>`;}).join(''):'<p class="zdir-note">No finished shots yet.</p>';}
+  renderHistory(){this.$('history').innerHTML=this.items.length?this.items.map((item,index)=>{const file=item.file||item;return`<button type="button" class="zdir-tool" data-result="${index}"><video src="${escape(this.view(playbackFile(file),'output'))}" muted playsinline preload="metadata"></video><span>${escape(item.config?.prompt||file.filename||'Director shot')}<small>${item.config?.engine==='h3'?'MiniMax H3':'LTX 2.5'} · ${item.config?.fullCloud?'Cloud · Full timeline':item.config?.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · '+takeTiming(file,item.config):(item.config?.frames||'?')+' frames'}</small></span></button>`;}).join(''):'<p class="zdir-note">No finished shots yet.</p>';}
   render(){if(!this.page)return;this.refreshEdits();this.owner.sharedSetup?.sync();
     if(!this.job||this.job.cancelPending)this.nativeSamplePreview?.clear();
     const busy=this.busy(),engine=this.engine(),size=this.dimensions(),source=this.sourceAsset();this.$('prompt').value=this.draft.prompt;this.$('frames').value=this.draft.frames;this.$('seed').value=this.draft.seed;this.$('random').checked=this.draft.random;

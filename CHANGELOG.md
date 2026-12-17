@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.4.1 - 17 December 2026
+
+- Viewport to Render shows a compact Clip length editor for still images. Video sources retain the trim timeline and precise start and duration fields.
+
+- Viewport to Render can receive H3 results from Comfy’s signed partner storage. Studio still checks the destination before downloading. It never forwards your account token to the video host.
+- If a paid Viewport render finished but the download failed, reopen the original project and choose **Recover video**. Studio checks the saved receipt without quoting, uploading references or buying another render.
+- First & Last Frame and Director now show the delivered frame count and running time when ComfyUI supplies that information. Some providers include an extra frame. Studio preserves both the original result and your requested settings.
+
 ## 1.4.0 - 17 December 2026
 
 - Open **Setup** to check the current ComfyUI instance, model folders, missing files, node packs and sign-in. Credits workflows check the account and hosted inputs independently of local model files.
