@@ -557,6 +557,7 @@
 
 #genj-studio[data-zs-setup]:not([data-zs-manual]) :is(#zf-model-downloads,#zr-model-downloads,.zup-extend .gs-model-downloads,.zru-page .gs-model-downloads){display:none!important}
 
+#genj-studio[data-zs-setup][data-workspace=paint_vfx] [data-vfx="refresh"],
 #genj-studio[data-zs-setup][data-zs-manual][data-workspace=paintout] :is(.zura-inline-install-btn,.gs-model-quick),
 #genj-studio[data-zs-setup]:is([data-workspace=interpolation],[data-workspace=upscale],[data-workspace=paint_vfx],[data-workspace=frames],[data-workspace=references]) :is(.gs-model-downloads,.zura-picker-install-btn){display:none!important}
 

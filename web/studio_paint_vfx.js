@@ -162,7 +162,23 @@ export class PaintVFXWorkspace{
     })();this.saving=work;this.render();try{await work;}finally{if(this.saving===work)this.saving=null;this.render();}
   }
   async selectKey(frame){if(this.busy())return;await this.flushKey();this.selected=frame;this.review=false;this.save();await this.loadKey();}
-  async refreshSetup(){try{this.info=await this.fetch('/object_info');this.availability=paintVfxAvailability(this.info);this.modelDownloads.setMissingContext('paint_vfx',this.availability.missing,'Paint VFX');}catch(error){this.message('Could not check Paint VFX models. '+error.message);}this.render();}
+  async refreshSetup(){
+    const token=this.setupToken={};
+    try{
+      const info=await this.fetch('/object_info');
+      if(token!==this.setupToken)return;
+      this.info=info;
+      this.availability=paintVfxAvailability(info);
+      this.modelError='';
+      this.modelDownloads.setMissingContext('paint_vfx',this.availability.missing,'Paint VFX');
+    }catch(error){
+      if(token!==this.setupToken)return;
+      this.info=null;this.availability=null;
+      this.modelError='Could not check Paint VFX models. '+error.message;
+      this.message(this.modelError);
+    }
+    this.render();
+  }
   async open(){if(!this.active)this.admissionEpoch++;this.active=true;this.closed=false;this.modelDownloads.resume();this.owner.outputSettings?.delivery?.bind(this,'paint_vfx');if(!this.viewer)await this.loadKey();await this.refreshSetup();if(this.job||this.pendingSubmission)this.startPolling();}
   render(){
     if(!this.page)return;const busy=this.busy();this.$('canvas').hidden=!!this.review;this.$('result').hidden=!this.review;this.$('edit').hidden=!this.review;this.$('download').hidden=!this.review;this.page.querySelector('.zvfx-tools').hidden=!!this.review;this.page.querySelector('.zvfx-workbench').classList.toggle('is-review',!!this.review);
@@ -193,8 +209,15 @@ export class PaintVFXWorkspace{
     const painted=frame=>this.state.keys.some(key=>key.frame===frame&&key.painted&&key.image);
     const paintHint=!painted(0)?'Paint the starting shape on First frame.':!painted(this.state.frames-1)?'Select Last frame and paint the ending shape.':'Both frames are ready. Describe the effect, then generate.';
     this.$('key-status').textContent='Frame '+this.selected+' of '+(this.state.frames-1)+' · '+paintHint;this.$('progress').hidden=!this.job&&!this.pendingSubmission&&!this.submitting;
-    const config=this.config(),missing=this.availability?.ready?'':this.info?'Set up the missing models below to generate.':'Checking installed models…',error=paintVfxValidation(config);
+    const config=this.config(),missing=this.availability?.ready?'':this.modelError||(this.info?'Open Setup to check the missing Paint VFX requirements.':'Checking installed models…'),error=paintVfxValidation(config);
     this.$('readiness').textContent=busy?(this.saving?'Saving the painted frame…':'Working…'):this.loadError||(['Paint the first and last keyframes before generating.','Describe the effect to generate.'].includes(error)?paintHint:error)||missing;this.$('generate').disabled=busy||!!this.loadError||!!error||!this.availability?.ready;
+    // The first canvas and model checks finish after the mode switch. Keep
+    // Setup current when those checks settle and during saves and generation.
+    if(this.active&&this.owner.mode==='paint_vfx'&&this.owner.sharedSetup&&
+      (this.setupBusy!==busy||this.setupAvailability!==this.availability)){
+      this.setupBusy=busy;this.setupAvailability=this.availability;
+      this.owner.sharedSetup.sync();
+    }
     this.$('history').replaceChildren(...this.items.map((item,index)=>{const button=this.page.ownerDocument.createElement('button');button.type='button';button.textContent='Take '+(this.items.length-index)+' · '+item.config.width+' × '+item.config.height;button.onclick=()=>this.showResult(item);return button;}));
   }
   async reset(){
