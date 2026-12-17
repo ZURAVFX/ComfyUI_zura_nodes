@@ -1,0 +1,40 @@
+"""Bundle already published node ZIPs. The installer itself never fetches a node pack."""
+import argparse
+import json
+from pathlib import Path
+import zipfile
+
+from install_studio import HERE, PACK, files, sha, tree_digest
+
+
+def bundle(target, archives, version):
+    releases = {}
+    package = None
+    for archive in archives:
+        label = archive.stem.removeprefix(PACK + "-")
+        with zipfile.ZipFile(archive) as z:
+            contents = dict(files(z))
+        assert f'version = "{label}"' in contents["pyproject.toml"].decode()
+        assert f'__version__ = "{label}"' in contents["__init__.py"].decode()
+        releases[tree_digest((n, sha(raw)) for n, raw in contents.items())] = label
+        if label == version:
+            package = archive.read_bytes()
+    if not package:
+        raise ValueError("Pass the current official ZIP and any older ZIPs supported for upgrades.")
+    config = {"version": version, "sha256": sha(package), "releases": releases}
+    with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(HERE / "Install Zura Studio.cmd", "Install Zura Studio.cmd")
+        z.write(HERE / "install_studio.py", "setup/install_studio.py")
+        z.writestr("setup/nodes.zip", package)
+        z.writestr("setup/release.json", json.dumps(config, indent=2))
+    print(target.name, sha(target.read_bytes()))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("archives", type=Path, nargs="+")
+    options = parser.parse_args()
+    version = next(line.split('"')[1] for line in (HERE.parents[1] / "pyproject.toml").read_text().splitlines()
+                   if line.startswith("version = "))
+    bundle(options.output, options.archives, version)

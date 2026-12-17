@@ -34,3 +34,13 @@ Comfy Cloud's curated node environment.
 Run `python tools/check_package.py` to check metadata and assets locally.
 `pyproject.toml` is the canonical metadata; keep its dependencies aligned with
 `requirements.txt`. Testing changes may stay on `main` without a release tag.
+
+## Optional Windows setup asset
+
+Build this separately from the Registry pack. Use verified official release ZIPs, including the current release, and an empty destination. Check each input against the SHA-256 GitHub reports for that release asset. For example, from the repository root run
+
+```sh
+python tools/windows_setup/bundle.py ../Zura-Studio-Setup-Windows-1.4.2.zip ../ComfyUI_zura_nodes-1.4.0.zip ../ComfyUI_zura_nodes-1.4.1.zip ../ComfyUI_zura_nodes-1.4.2.zip
+```
+
+Only the current ZIP is embedded. The installer records file hashes for recognising previous clean installations. Test a new install, an upgrade with backup and a modified pack that must be preserved. Update the version links in INSTALL_STUDIO.md. Upload the verified setup asset alongside the existing node ZIP. Check both downloads before announcing the release.
