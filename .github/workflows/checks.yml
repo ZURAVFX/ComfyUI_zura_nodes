@@ -83,6 +83,7 @@ jobs:
           node tests/test_studio_shared_setup.mjs
           node tests/test_studio_render_routes.mjs
           node tests/test_studio_upload_dom.mjs
+          python -m unittest discover -s tests -p 'test_studio_upload.py'
           python -m unittest discover -s tests -p 'test_director_cloud*.py'
           python -m unittest discover -s tests -p 'test_director_deploy.py'
       - name: Check local bridge, exact frames and real EXR precision

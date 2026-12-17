@@ -55,7 +55,10 @@ class UploadTests(fixtures.unittest.IsolatedAsyncioTestCase):
                 calls.append((media,dest));started.set()
                 if not release.wait(5):raise RuntimeError('Test did not release its preview worker')
                 if fail:raise ValueError('test proxy failure')
-                dest.write_bytes(b'playable proxy')
+                # Match build_proxy's atomic publication so is_file() never sees a partial write.
+                partial = dest.with_name(dest.stem + '.partial.mp4')
+                partial.write_bytes(b'playable proxy')
+                partial.replace(dest)
             with patch.dict(sys.modules, {'server':module}), \
                     patch.object(studio,'Studio',return_value=instance), \
                     patch.object(importlib.import_module('ComfyUI_zura_nodes.artist_studio'),'ffmpeg',lambda *args:None,create=True), \
