@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.4.5 - 17 December 2026
+
+- Fixed the first click on Generate video after typing a prompt. Saving the prompt could disable the button before the click reached it. Studio now takes the current prompt on the first click. Cloud jobs still require review and approval.
+
 ## 1.4.4 - 17 December 2026
 
 - Viewport to Render now offers LTX Layout to Render through Comfy Credits. Add a viewport video, a finished first frame and up to three extra stills. The source soundtrack stays local.

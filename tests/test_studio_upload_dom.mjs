@@ -422,6 +422,38 @@ ui.modelStatus={...status,ltx_viewport_pose:{ready:true,manual_ready:true,missin
   ui.storage.setItem('zura-studio-approved-frame',ui.frameReviewKey());
   ui.syncForm();ui.render();
   assert.match(ui.$('primary').textContent,/Generate video/);
+  // Browser focus moves on mousedown, before click. A change handler on
+  // prompt blur otherwise saves settings and disables the button mid-click.
+  const primary=ui.$('primary'),prompt=ui.$('prompt'),before=prompt.value;
+  const oldFocus=Object.getOwnPropertyDescriptor(document,'activeElement');
+  const oldRecipe=ui.primaryRecipe, oldProject=ui.project;
+  const calls=[];
+  try{
+    Object.defineProperty(document,'activeElement',{value:prompt,configurable:true});
+    ui.primaryRecipe=async()=>calls.push(ui.readConfig().prompt);
+    const down=button=>{
+      const event=new window.Event('mousedown',{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'button',{value:button});
+      primary.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    prompt.value='A new camera direction';
+    assert.equal(down(2),false,'leave secondary clicks alone');
+    assert.equal(down(0),true,'do not blur this prompt before the click');
+    assert.equal(calls.length,0,'pressing without releasing cannot submit a render');
+    primary.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,['A new camera direction']);
+    ui.project=null;
+    assert.equal(down(0),false,'no pending project autosave');
+    ui.project=oldProject;
+    Object.defineProperty(document,'activeElement',{value:ui.$('source'),configurable:true});
+    assert.equal(down(0),false,'other controls keep normal focus behaviour');
+  }finally{
+    ui.project=oldProject;ui.primaryRecipe=oldRecipe;prompt.value=before;
+    if(oldFocus)Object.defineProperty(document,'activeElement',oldFocus);
+    else delete document.activeElement;
+  }
   const creative=ui.creative, priorStatus=ui.modelStatus;
   let opened=0;
   ui.creative={...creative,sharedSetup:{open(){opened++;},sync(){}}};
