@@ -40,9 +40,14 @@ def write_prores4444(frames, destination, *, width, height, count, fps,
     if source_space not in ('acescg','acescct','linear_rec709','srgb_display','rec709_oetf','rec709_gamma24'):
         raise ValueError('Choose the working RGB space for ProRes delivery.')
     if channels not in (3,4):raise ValueError('ProRes delivery needs RGB or RGBA frames.')
-    # A source clock is already exact. Only approximate decimal FPS inputs.
-    rate=fps if isinstance(fps,Fraction) else Fraction(str(fps)).limit_denominator(1_000_000)
-    if not 1<=rate<=120 or min(width,height,count)<1:raise ValueError('Invalid ProRes dimensions or frame range.')
+    rate = fps if isinstance(fps, Fraction) else Fraction(str(fps)).limit_denominator(1_000_000)
+    if not 1 <= rate <= 120 or min(width, height, count) < 1:
+        raise ValueError('Invalid ProRes dimensions or frame range.')
+    # GetVideoComponents -> CreateVideo can turn 24000/1001 into a binary
+    # float fraction with a 16-digit numerator. Both the raw input clock and
+    # MOV track timescale must fit signed 32 bits. Preserve legal source clocks.
+    if rate.numerator > 2_147_483_647:
+        rate = rate.limit_denominator(1_000_000)
     executable=_ffmpeg(executable)
     destination=Path(destination)
     if destination.suffix.lower()!='.mov' or destination.exists():raise ValueError('Choose a new MOV destination.')
