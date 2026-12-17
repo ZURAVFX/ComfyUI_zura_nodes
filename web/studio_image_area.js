@@ -3,7 +3,7 @@
  * https://github.com/heydamir/unslop
  */
 import {removableAttachment} from './studio_composer_patterns.js';
-import {selectionPreviewPixels} from './studio_image_area_preview.js';
+import {installEditSelectionPreview} from './studio_image_area_preview.js';
 import {PaintoutMaskViewer} from './paintout_studio/paintout_viewer.js';
 import {installImagePaintControls} from './studio_paint_toolbar.js';
 
@@ -88,7 +88,7 @@ export class ImageEditArea {
   setPaintAPlateMode(enabled){
     this.paintAPlateEnabled=enabled===true;
     this.viewer?.setPaintAPlateMode?.(this.paintAPlateEnabled);
-    for(const node of this.tools.querySelectorAll('[data-area-tool=light],[data-area-action=redo]'))node.hidden=!this.paintAPlateEnabled;
+    for(const node of this.tools.querySelectorAll('[data-area-action=redo]'))node.hidden=!this.paintAPlateEnabled;
     this.syncPaintColour();
   }
   syncPaintColour(){
@@ -151,7 +151,7 @@ export class ImageEditArea {
     const preview=!!(visible&&source&&!this.editing&&this.isCurrent()&&o.editInputs.showSource&&(this.state.enabled&&(this.state.mask||this.dirty&&this.viewer?.maskPresent)||this.state.sketch||this.dirty&&this.viewer?.sketchPresent));
     const show=visible&&!!source&&(this.editing||preview);this.host.hidden=!show;
     this.host.querySelector('.zia-toolbar').hidden=preview;
-    this.host.querySelector('.zia-editor-title').textContent=({draw:'Paint guidance',light:'Paint light',brush:'Select area',protect:this.editorMode==='guide'?'Erase guidance':'Erase selection',pan:'Pan image'})[this.viewer?.tool]||(this.editorMode==='guide'?'Paint guidance':'Select area');
+    this.host.querySelector('.zia-editor-title').textContent=({draw:'Paint guidance',brush:'Select area',protect:this.editorMode==='guide'?'Erase guidance':'Erase selection',pan:'Pan image'})[this.viewer?.tool]||(this.editorMode==='guide'?'Paint guidance':'Select area');
     this.tools.querySelector('[data-area-tool=draw]').hidden=!this.paintAPlateEnabled&&this.editorMode!=='guide';
     this.tools.querySelector('[data-area-tool=brush]').hidden=this.paintAPlateEnabled&&!this.owner.plate?.propagation?.()||!this.paintAPlateEnabled&&this.editorMode==='guide';
     this.syncPaintColour();
@@ -189,7 +189,7 @@ export class ImageEditArea {
     if(focused!==this.context)this.context.value=String(this.state.context);
     if(focused!==this.feather)this.feather.value=String(this.state.feather);
     const capability=this.owner.imageAreaCapabilities;
-    this.status.textContent=this.error||(!capability?.available&&capability&&this.state.enabled?'Smart crop nodes are needed before this selection can be applied. Open Models to check setup.':this.upload?.key===this.state.source_key?'Saving painting…':this.paintAPlateEnabled?(this.viewer?.tool==='light'?'Paint where the light should come from.':this.viewer?.tool==='brush'?'Paint the area to replace or inpaint, or switch to Paint to draw a visual guide.':'Paint what you want to add or change, then generate.'):this.editorMode==='guide'?'Draw what should appear, then describe it in the prompt. The original stays unchanged.':'Select where the edit may appear. Everything outside stays untouched.');
+    this.status.textContent=this.error||(!capability?.available&&capability&&this.state.enabled?'Smart crop nodes are needed before this selection can be applied. Open Models to check setup.':this.upload?.key===this.state.source_key?'Saving painting…':this.paintAPlateEnabled?(this.viewer?.tool==='brush'?'Paint the area to replace or inpaint, or switch to Paint to draw a visual guide.':'Paint what you want to add or change, then generate.'):this.editorMode==='guide'?'Draw what should appear, then describe it in the prompt. The original stays unchanged.':'Select where the edit may appear. Everything outside stays untouched.');
   }
   openEditor(tool='brush'){
     if(tool)this.pendingTool=tool;
@@ -250,27 +250,17 @@ export class ImageEditArea {
     finally{if(this.load===work){this.load=null;for(const {remove} of [this.areaAttachment,this.guideAttachment])remove.disabled=this.busy();}this.refreshTools();this.owner.plate?.surface?.inlineEditor?.sync?.();}
   }
   installSelectionPreview(viewer){
-    // Display-only raster: never export it through maskCanvas or sketchCanvas.
-    const draw=viewer.draw.bind(viewer),canvas=this.owner.root.ownerDocument.createElement('canvas');let version=-1;
-    viewer.draw=()=>{
-      const opacity=viewer.opacity;viewer.opacity=0;try{draw();}finally{viewer.opacity=opacity;}
-      const hideOverlay=this.paintAPlateEnabled&&(viewer.tool==='draw'||viewer.tool==='light'||viewer.sketchPresent&&viewer.tool!=='brush');
-      if(hideOverlay||!this.isCurrent()||!viewer.image||!this.state.enabled&&!viewer.maskPresent)return;
-      const t=viewer.transform(),previewVersion=viewer.maskVersion+':'+Math.min(32,Math.max(1,Math.ceil(1.25/Math.max(.04,t.scale))));
-      if(version!==previewVersion){
-        version=previewVersion;canvas.width=viewer.width;canvas.height=viewer.height;
-        const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(canvas.width,canvas.height);
-        pixels.data.set(selectionPreviewPixels(viewer.maskCtx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{scale:t.scale}));ctx.putImageData(pixels,0,0);
-      }
-      const ctx=viewer.ctx;ctx.save();try{ctx.globalAlpha=opacity>0?1:0;ctx.imageSmoothingEnabled=false;ctx.drawImage(canvas,t.x,t.y,viewer.width*t.scale,viewer.height*t.scale);}finally{ctx.restore();}
-    };viewer.draw();
+    installEditSelectionPreview(viewer,()=>{
+      const paintingGuide=viewer.tool==='draw'||this.editorMode==='guide';
+      return !paintingGuide&&this.isCurrent()&&(this.state.enabled||viewer.maskPresent)&&{effective:false};
+    });
   }
   setTool(tool){
     if(this.paintAPlateEnabled&&tool==='brush'&&!this.owner.plate?.propagation?.())tool='draw';
-    if(tool==='draw'||tool==='light')this.editorMode='guide';else if(tool==='brush')this.editorMode='area';
+    if(tool==='draw')this.editorMode='guide';else if(tool==='brush')this.editorMode='area';
     if(!this.editing){this.openEditor(tool);return;}
     if(!this.viewer){this.pendingTool=tool;return;}this.viewer.guideOnly=this.editorMode==='guide';this.viewer.setTool(tool);this.sync();
-    this.viewer.root.setAttribute('aria-label',tool==='draw'?'Draw a visual guide for the image edit':tool==='light'?'Paint a light source':tool==='brush'?'Paint the image area to edit':tool==='protect'?'Erase from the edit area':'Drag to pan the image');
+    this.viewer.root.setAttribute('aria-label',tool==='draw'?'Draw a visual guide for the image edit':tool==='brush'?'Paint the image area to edit':tool==='protect'?'Erase from the edit area':'Drag to pan the image');
     this.tools.querySelectorAll('[data-area-tool]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.areaTool===tool)));
   }
   applyBrushSize(){this.brushControl?.sync();this.viewer?.setBrushSize(Math.max(1,this.brushSize*(this.sourceScale||1)));}

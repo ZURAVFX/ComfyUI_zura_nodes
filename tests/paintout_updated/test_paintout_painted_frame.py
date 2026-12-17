@@ -41,6 +41,10 @@ class PaintedFrameTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.temp.name)
+        folders = patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root))})
+        folders.start()
+        self.addCleanup(folders.stop)
         self.source = self.root / 'source.mp4'
         self.source.write_bytes(b'fixture')
         self.description = dict(width=5, height=4, count=6)
@@ -204,6 +208,10 @@ class LocalEditedFrameTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.temp.name)
+        folders = patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root))})
+        folders.start()
+        self.addCleanup(folders.stop)
         self.source = self.root / 'plate.mp4';self.source.write_bytes(b'fixture')
         self.original = self.root / 'external-edit.png'
         Image.new('RGB', (5, 4), color=(12, 34, 56)).save(self.original)
@@ -259,7 +267,7 @@ class LocalEditedFrameTests(unittest.TestCase):
 
     def test_wrong_shot_frame_extension_or_size_are_rejected_without_mutation(self):
         other = self.root / 'other.mp4';other.write_bytes(b'other')
-        wrong = self.root / 'edited.jpg';Image.new('RGB', (5, 4)).save(wrong)
+        wrong = self.root / 'edited.bmp';Image.new('RGB', (5, 4)).save(wrong)
         for change in ({'source': str(other)}, {'frame': -1}, {'frame': 6}, {'file': str(wrong)}):
             with self.assertRaises(ValueError):
                 routes.import_local_image(dict(self.body, **change))

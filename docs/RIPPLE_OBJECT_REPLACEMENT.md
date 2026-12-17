@@ -13,3 +13,5 @@ Changing the trim requires reviewing the new first frame. Later-frame injection 
 Open **Models** in the workspace to check the complete LTX component package before downloading. The Ripple v11 adapter is about 654 MB; required LTX transformer, text encoder and VAEs are listed separately with their installed state and download sizes. Selecting a package does not start a download.
 
 The adapter comes from [WepeNerd/LTX-Ripple](https://huggingface.co/WepeNerd/LTX-Ripple). Model weights are downloaded separately, rather than bundled with Zura Nodes.
+
+LTX Ripple requires the edited source frame to match the trim In point. Studio shows the required frame number and retains later edits for H3 or a different trim.

@@ -45,7 +45,25 @@ const expectedOwner=engine=>engine.id==='h3'
 function wrongDirectorOwner(info,engine){
   const director=info?.[engine.node];
   if(!director||!director.python_module)return null;
-  return director.python_module===expectedOwner(engine)?null:director.python_module;
+  // Official Manager and GitHub installs use different Python module names.
+  const owner=director.python_module;
+  if(engine.id==='h3'&&owner.toLowerCase()==='custom_nodes.comfyui-minimaxh3-director')return null;
+  return owner===expectedOwner(engine)?null:owner;
+}
+
+function directorSchemaIssue(info,engine,c){
+  const node=info?.[engine.node];
+  if(engine.id!=='h3'||!node?.python_module)return null;
+  const inputs={...node.input?.required,...node.input?.optional};
+  const contract={
+    clip:'CLIP',vae:'VAE',audio_vae:'VAE',timeline_data:'STRING',global_prompt:'STRING',
+    start_frame:'INT',end_frame:'INT',duration_frames:'INT',frame_rate:'FLOAT',
+    [usesH3MotionReferences(c)?'model_ref2va':'model']:'MODEL',
+  };
+  const missing=Object.entries(contract).filter(([key,type])=>inputs[key]?.[0]!==type).map(([key])=>key);
+  const outputs=['MODEL','CONDITIONING','LATENT','AUDIO'];
+  if(outputs.some((type,i)=>node.output?.[i]!==type))missing.push('output ports');
+  return missing.length?'Update MiniMax H3 Director and restart ComfyUI. Incompatible '+engine.node+': '+missing.join(', ')+'.':null;
 }
 
 // endFrame is exclusive throughout Studio and native timelines. A clip from
@@ -129,7 +147,7 @@ function timelineSegments(config,engine,frames,startFrame){
       const path=assetPath(imageClip.asset,`image clip ${imageClip.id||imageClip.index+1}`);
       segments.push({
         id,start,length:end-start,prompt:text,type:'image',imageFile:path,
-        guideStrength:Number(imageClip.strength??1),isEndFrame:imageClip.isEndFrame===true,
+        guideStrength:Number(imageClip.strength??1),isEndFrame:engine.id==='h3'?start>startFrame&&end===endFrame&&end-start===1:imageClip.isEndFrame===true,
       });
       strengths.push(Number(imageClip.strength??1).toFixed(2));
     }else{
@@ -335,6 +353,8 @@ export function buildDirectorGraph(c,info){
   const engine=engineFor(c?.engine);
   const owner=wrongDirectorOwner(info,engine);
   if(owner)throw new Error(`${engine.node} is loaded from ${owner}; expected ${expectedOwner(engine)}.`);
+  const schemaIssue=directorSchemaIssue(info,engine,c);
+  if(schemaIssue)throw new Error(schemaIssue);
   const fps=Number(c.fps??24);
   if(!DIRECTOR_RATES.includes(fps))throw Error('Choose a supported timeline FPS.');
   const frames=c.fps==null?directorFrameCount(engine.id,c.frames):Number(c.frames);
@@ -387,15 +407,15 @@ function nodeOptions(info,node,key){
 
 const COMMON_NODES=['RandomNoise','SamplerCustomAdvanced','CreateVideo','ZuraSaveProRes4444'];
 const H3_NODES=['UNETLoader','LoraLoaderModelOnly','CLIPLoader','VAELoader','MiniMaxH3DirectorCS',
-  'BasicGuider','BasicScheduler','KSamplerSelect','VAEDecode','VAEDecodeAudio',...COMMON_NODES];
+  'BasicGuider','BasicScheduler','KSamplerSelect','VAEDecode',...COMMON_NODES];
 const LTX_NODES=['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','LTXDirector',
   'LTXVConcatAVLatent','CFGGuider','ManualSigmas','KSamplerSelect','LTXVSeparateAVLatent',
-  'LTXVCropGuides','VAEDecodeTiled','LTXVAudioVAEDecode',...COMMON_NODES];
+  'LTXVCropGuides','VAEDecodeTiled',...COMMON_NODES];
 
 export function directorAvailability(info={},c={}){
   const engine=engineFor(c.engine??'ltx'),required=engine.id==='h3'?H3_NODES:LTX_NODES;
   const reference=usesH3MotionReferences(c);
-  const audioNodes=c.clips?.some(clip=>clip.kind==='audio')?['TrimAudioDuration',...(engine.id==='h3'?(reference?[]:['MiniMaxH3AddGuide']):['LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'])]:[];
+  const audioNodes=c.clips?.some(clip=>clip.kind==='audio')?['TrimAudioDuration',...(engine.id==='h3'?(reference?[]:['MiniMaxH3AddGuide']):['LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'])]:[engine.id==='h3'?'VAEDecodeAudio':'LTXVAudioVAEDecode'];
   const locked=c.clips?.filter(originalClip)||[];
   const timelineNodes=[];
   if(engine.id==='ltx'&&!needsPlateGuides(c))timelineNodes.push(engine.guideNode);
@@ -404,22 +424,30 @@ export function directorAvailability(info={},c={}){
     if(c.clips.some(clip=>clip.kind==='video'))timelineNodes.push('VHS_LoadVideoFFmpeg','GetImagesFromBatchIndexed');
     if(c.clips.some(clip=>clip.kind==='image'))timelineNodes.push('LoadImage','ImageFromBatch');
   }
-  if(locked.length)timelineNodes.push('ImageFromBatch','ImageScale','BatchImagesNode');
+  if(c.outputWidth&&(c.outputWidth!==c.width||c.outputHeight!==c.height))timelineNodes.push('ImageScale');
+  if(locked.length)timelineNodes.push('ImageScale');
+  const wholeOriginal=locked.length===1&&locked[0].startFrame===(c.startFrame??0)&&(locked[0].endFrame??locked[0].startFrame+1)===(c.startFrame??0)+c.frames;
+  if(locked.length&&!wholeOriginal)timelineNodes.push('ImageFromBatch','BatchImagesNode');
   if(locked.some(clip=>clip.kind==='image'&&clip.endFrame>clip.startFrame+1))timelineNodes.push('RepeatImageBatch');
-  if(locked.some(clip=>clip.kind==='image'))timelineNodes.push('LoadImage');
+  if(locked.some(clip=>clip.kind==='image'))timelineNodes.push('LoadImage','ImageFromBatch');
   if(locked.some(clip=>clip.kind==='video'))timelineNodes.push('VHS_LoadVideoFFmpeg');
   if(c.fps&&c.fps!==24)timelineNodes.push('GetImagesFromBatchIndexed');
-  if(locked.length||c.fps&&(!Number.isInteger(c.frames)||c.fps!==24||(c.frames-engine.minFrames)%engine.frameStep!==0||c.frames<engine.minFrames))timelineNodes.push('TrimAudioDuration','ImageFromBatch');
+  const padded=c.fps===24&&((c.frames-engine.minFrames)%engine.frameStep!==0||c.frames<engine.minFrames);
+  if(padded)timelineNodes.push('ImageFromBatch');
+  if(locked.length||padded||c.fps&&c.fps!==24)timelineNodes.push('TrimAudioDuration');
+  const modelPresent=(options,file)=>!c.timedGuides?options.includes(file):options.some(name=>typeof name==='string'&&name.replaceAll('\\','/').split('/').pop()===file);
   const missingNodes=[...required,...audioNodes,...new Set(timelineNodes)].filter(node=>!info?.[node]),missingFiles=[];
   const owner=wrongDirectorOwner(info,engine);
+  const schemaIssue=!owner&&directorSchemaIssue(info,engine,c);
+  if(schemaIssue)missingNodes.push(engine.node);
   if(engine.id==='h3'){
     for(const [node,key,file] of [
       ['UNETLoader','unet_name',reference?REFERENCE_VIDEO_MODELS.ref2va:FRAME_VIDEO_MODELS.model],
       ['CLIPLoader','clip_name',FRAME_VIDEO_MODELS.text],
       ['LoraLoaderModelOnly','lora_name',reference?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora],
-    ])if(!nodeOptions(info,node,key).includes(file))missingFiles.push(file);
+    ])if(!modelPresent(nodeOptions(info,node,key),file))missingFiles.push(file);
     for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]){
-      if(!nodeOptions(info,'VAELoader','vae_name').includes(file))missingFiles.push(file);
+      if(!modelPresent(nodeOptions(info,'VAELoader','vae_name'),file))missingFiles.push(file);
     }
   }else{
     for(const [node,key,file] of [
@@ -431,7 +459,8 @@ export function directorAvailability(info={},c={}){
     }
   }
   return {
-    ready:!missingNodes.length&&!missingFiles.length&&!owner,
+    ready:!missingNodes.length&&!missingFiles.length&&!owner&&!schemaIssue,
+    ...(schemaIssue?{error:schemaIssue}:{}),
     missing:[...new Set([...missingNodes,...missingFiles,...(owner?[`${engine.node} (loaded from ${owner})`]:[])])],
     missingNodes:[...new Set(missingNodes)],
     missingFiles:[...new Set(missingFiles)],

@@ -25,6 +25,10 @@ class HDRCheckpointTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.folder=self.root/'repair';self.folder.mkdir()
+        folders = patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root))})
+        folders.start()
+        self.addCleanup(folders.stop)
         for index in (7,8):
             core.save_exr(self.folder/f'frame_{index:06d}.exr',np.full((73,125,3),.18,np.float32),'acescg',False)
         self.plate=dict(processing='SDR (sRGB)',space='srgb_display',start=7,count=2,

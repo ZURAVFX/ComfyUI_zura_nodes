@@ -1,5 +1,7 @@
 """Clean-frame layers remain independent when earlier cumulative edits are deleted."""
+import base64
 import importlib.util
+import io
 import pathlib
 import sys
 import tempfile
@@ -15,6 +17,20 @@ layers=importlib.util.module_from_spec(spec);sys.modules[spec.name]=layers;spec.
 
 
 class PaintLayerTests(unittest.TestCase):
+    def test_solo_preview_shows_the_same_alpha_as_the_composite(self):
+        rgb = np.ones((16, 16, 3), dtype=np.float32)
+        mask = np.zeros((16, 16), dtype=np.float32)
+        mask[3:13, 3:13] = 1
+        protect = np.zeros_like(mask)
+        protect[8, 8] = 1
+        layer = rgb, mask, 4, 0, .75, 1
+        result = layers.solo_preview(layer, protect, False)
+        image = np.asarray(Image.open(io.BytesIO(base64.b64decode(result['preview'].split(',', 1)[1]))))
+        composite = layers.compose_pixels(np.zeros_like(rgb), [layer], protect)
+        np.testing.assert_array_equal(image[..., 3], np.round(composite[..., 0] * 255).astype(np.uint8))
+        self.assertEqual(image[8, 8, 3], 0)
+        self.assertGreater(image[7, 7, 3], image[7, 2, 3])
+
     def test_unmasked_second_edit_does_not_bake_in_lower_layer(self):
         original = np.zeros((12, 16, 3), dtype=np.float32)
         first = original.copy()
@@ -214,7 +230,8 @@ class PaintLayerTests(unittest.TestCase):
 
     def test_frame_crop_uses_current_base_without_changing_original_source_identity(self):
         mask=np.zeros((73,125),np.float32);mask[25:38,50:66]=1
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {
+                'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             source=pathlib.Path(directory)/'source.png';Image.new('RGB',(125,73),(64,64,64)).save(source)
             base=np.full((73,125,3),.75,np.float32)
             browser=types.SimpleNamespace(checked_path=lambda path: pathlib.Path(path))
@@ -233,7 +250,7 @@ class PaintLayerTests(unittest.TestCase):
             store=types.SimpleNamespace(load_project=lambda project:document, source_identity=lambda *args:{'source':'same'},
                                        mask_descriptor=lambda *args:(_ for _ in ()).throw(ValueError('Create a removal mask before rendering.')),RevisionConflict=Conflict)
             browser=types.SimpleNamespace(checked_path=lambda path:pathlib.Path(path),grant=lambda path:str(path))
-            folders=types.SimpleNamespace(get_output_directory=lambda:str(root/'output'))
+            folders=types.SimpleNamespace(get_input_directory=lambda:str(root),get_output_directory=lambda:str(root/'output'))
             mask=np.zeros((12,16),np.float32);mask[3:6,4:8]=1
             body=dict(project='test',source=str(source),frame=0,colour_space='srgb_display',expected_revision=4,
                       layers=[dict(file=str(candidate),colour_space='srgb_display',mask=png_mask(mask))])
@@ -276,7 +293,8 @@ class PaintLayerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'original shot'):layers.compose_layers(dict(body,source=str(other)))
 
     def test_base_dimension_validation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {
+                'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
             file=pathlib.Path(directory)/'base.png';Image.new('RGB',(10,8)).save(file)
             browser=types.SimpleNamespace(checked_path=lambda path:pathlib.Path(path))
             with patch.dict(sys.modules,{'zura_frame_test.browser':browser}):

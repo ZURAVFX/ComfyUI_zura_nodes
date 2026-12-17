@@ -41,7 +41,7 @@ assert.equal(elements.result.poster,'','Do not retain source poster over a gener
 
 const configured=Object.create(PanoramaCameraWorkspace.prototype);
 configured.state={config:{start:.5,duration:1},geometryMode:'stable_scene',source:{duration:2}};
-configured.$=name=>({size:{value:'768,432'},width:{value:'768'},height:{value:'432'}}[name]);
+configured.state.size='768,432';
 assert.equal(configured.config().geometry_mode,'temporal_scene');
 assert.deepEqual(
   [configured.config().width,configured.config().height,configured.config().start,configured.config().duration],
@@ -52,14 +52,22 @@ assert.equal(configured.config().geometry_mode,'temporal_scene','Legacy geometry
 console.log('Panorama Windows output handoff, geometry mode contract and restored history pass.');
 
 configured.state={source:{width:1920,height:1080,duration:2},sourceSize:true};
-let preset='source';configured.$=name=>({size:{value:preset},width:{value:'1001'},height:{value:'563'}}[name]);
+configured.state.size='source';
 assert.deepEqual([configured.config().width,configured.config().height],[1920,1080]);
 configured.state.sourceSize=false;configured.state.megapixels=.5;
 let d=configured.dimensions();assert.ok(Math.abs(d.width/d.height-16/9)<.025);assert.ok(d.width*d.height<550000);
 configured.state.megapixels=1.5;assert.ok(configured.dimensions().width>d.width);
-preset='square';d=configured.dimensions();assert.equal(d.width,d.height);
-preset='custom';assert.deepEqual(configured.dimensions(),{width:1000,height:560});
+configured.state.size='square';d=configured.dimensions();assert.equal(d.width,d.height);
+Object.assign(configured.state,{size:'custom',width:1001,height:563});assert.deepEqual(configured.dimensions(),{width:1000,height:560});
 console.log('Camera source-aspect, exact source size, megapixel scaling and custom-grid controls pass.');
 
-preset='source';configured.state={source:{width:3840,height:2160,duration:2},sourceSize:true};
+configured.state={source:{width:3840,height:2160,duration:2},sourceSize:true};
 assert.deepEqual([configured.config().width,configured.config().height],[3840,2160]);
+
+for(const two_stage of [false,true]){
+  configured.state={source:{width:3656,height:2288,duration:2},size:'source',sourceSize:true,config:{two_stage}};
+  const {width,height}=configured.config(),grid=two_stage?128:64;
+  assert.equal(width%8,0);assert.equal(height%8,0);
+  assert.ok(Math.ceil(width/grid)*grid*Math.ceil(height/grid)*grid<=8388608,'Panorama checks the padded LTX canvas');
+  assert.ok(Math.abs(width/height-3656/2288)<.02);
+}

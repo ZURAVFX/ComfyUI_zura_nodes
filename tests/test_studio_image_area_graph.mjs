@@ -37,9 +37,14 @@ for(const model of IMAGE_MODELS.filter(item=>item.edit)){
     assert.equal('context_padding' in graph.zura_area_crop.inputs,schema.contextPadding);
     assert.equal('feather_mode' in graph.zura_area_stitch.inputs,schema.featherMode);
     assert.equal(graph.zura_area_stitch.inputs.blend_mode,'Mask Feather');
-    assert.deepEqual(graph.zura_area_composite.inputs.destination,['reference_1',0]);
+    assert.deepEqual(graph.zura_area_composite.inputs.destination,[model.apiModel?'zura_area_original_rgba':'reference_1',0]);
     assert.deepEqual(graph.zura_area_composite.inputs.mask,['zura_area_mask',1]);
     assert.deepEqual(graph.save.inputs.images,['zura_area_composite',0]);
+    if(model.apiModel){
+      assert.deepEqual(graph.browser_image.inputs.edit_mask,['zura_api_selection',0]);
+      assert.deepEqual(graph.browser_image.inputs.reference,['zura_api_reference',0]);
+      assert.deepEqual(graph.zura_area_patch_rgba.inputs.alpha,['browser_image',1]);
+    }
     if(!model.provider){
       const nativeLatent=full.sample?.inputs?.latent_image;
       assert.ok(Array.isArray(nativeLatent),`${model.id}: base recipe supplies its own sampler latent`);
@@ -53,6 +58,7 @@ for(const model of IMAGE_MODELS.filter(item=>item.edit)){
     assert.ok(graph.zura_area_target.inputs.megapixels>0);
     for(const [id,entry] of Object.entries(graph))for(const value of Object.values(entry.inputs)){
       if(Array.isArray(value)&&value.length===2&&typeof value[0]==='string')assert.ok(graph[value[0]],`${model.id}: ${id} references missing ${value[0]}`);
+      if(id.endsWith('_size')&&id.startsWith('zura_api_')){assert.deepEqual(entry.inputs.width,['zura_area_original_size',0]);continue;}
       if(['width','custom_width','output_width'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',0],`${model.id}: ${id} width follows crop`);
       if(['height','custom_height','output_height'].some(k=>entry.inputs[k]===value))assert.deepEqual(value,['zura_area_size',1],`${model.id}: ${id} height follows crop`);
     }
@@ -66,8 +72,8 @@ for(const model of IMAGE_MODELS.filter(item=>item.edit)){
     }
     if(model.provider){
       assert.equal(graph.browser_image.inputs.size,'Custom');
-      assert.deepEqual(graph.browser_image.inputs[model.apiModel?'reference':'reference_1'],['zura_area_working',0]);
-      assert.deepEqual(graph.browser_image.inputs.reference_2,['reference_2',0]);
+      assert.deepEqual(graph.browser_image.inputs[model.apiModel?'reference':'reference_1'],[model.apiModel?'zura_api_reference':'zura_area_working',0]);
+      assert.deepEqual(graph.browser_image.inputs.reference_2,[model.apiModel?'rgba_reference_2':'reference_2',0]);
     }
     const auto=buildImageGraph({...config,shape:'auto',edit_area:selected,smart_crop_schema:schema});
     assert.equal(auto.zura_area_working.class_type,'ImageScaleToTotalPixels');
@@ -102,7 +108,7 @@ assert.equal(guideSketch.count,1,'A guidance stroke enters the coloured sketch')
 assert.equal(guideMask.count,0,'A guidance stroke never enters the edit-area mask');
 assert.equal(separate.maskPresent,false);
 const legacyMask=strokes(),legacySketch=strokes();
-const legacy={...separate,separateGuide:false,maskCtx:legacyMask,sketchCtx:legacySketch,maskPresent:false};
+const legacy={...separate,paintSelection:PaintoutMaskViewer.prototype.paintSelection,separateGuide:false,maskCtx:legacyMask,sketchCtx:legacySketch,maskPresent:false};
 PaintoutMaskViewer.prototype.paint.call(legacy,{x:4,y:4},{x:6,y:6});
 assert.equal(legacyMask.count,1,'Existing Paintout drawing still seeds its mask');
 const restored=[];

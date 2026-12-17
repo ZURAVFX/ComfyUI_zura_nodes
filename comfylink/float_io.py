@@ -578,12 +578,8 @@ def read_exr(path):
         return rgba, side
 
 
-def read_image_layer_exr(path, output_root):
-    """Decode only a receipted product RGB FLOAT composite, never guess HDR.
-
-    Original EXR and preview files stay immutable. Alpha=1 exists only in the
-    internal RGBA wire raster; the product master remains genuine RGB.
-    """
+def read_image_layer_exr(path, output_root, *, allow_alpha=False):
+    """Read a verified SDR FLOAT composite. RGBA export is opt-in; native RGB returns keep their original contract."""
     import OpenImageIO as oiio
     path, root = Path(path).absolute(), Path(output_root).absolute()
     relative = path.relative_to(root)
@@ -597,7 +593,7 @@ def read_image_layer_exr(path, output_root):
         keys = {'schemaVersion','owner','source','colour','sampleType','channels','hasAlpha','controls','artifacts'}
         if (not isinstance(receipt, dict) or set(receipt) != keys or receipt['schemaVersion'] != 1
                 or receipt['owner'] != 'zura_image_layers' or receipt['colour'] != {'encoding':'srgb_display','sceneLinear':False}
-                or receipt['sampleType'] != 'float32' or receipt['channels'] != ['R','G','B'] or receipt['hasAlpha'] is not False
+                or receipt['sampleType'] != 'float32' or not ((receipt['channels'] == list('RGB') and receipt['hasAlpha'] is False) or (allow_alpha and receipt['channels'] == list('RGBA') and receipt['hasAlpha'] is True))
                 or not isinstance(receipt['controls'], list) or len(receipt['controls']) > 32):
             raise ValueError('Invalid image-layer product receipt')
         seen_controls=set()
@@ -646,13 +642,13 @@ def read_image_layer_exr(path, output_root):
         try:
             spec=reader.spec();formats=list(spec.channelformats) or [spec.format]*3
             tag=str(spec.getattribute('oiio:ColorSpace') or '').lower().replace(' ','')
-            if (spec.deep or spec.depth!=1 or spec.nchannels!=3 or set(spec.channelnames)!={'R','G','B'} or spec.alpha_channel!=-1
+            if (spec.deep or spec.depth!=1 or spec.nchannels!=len(receipt['channels']) or list(spec.channelnames)!=receipt['channels'] or spec.alpha_channel!=(3 if receipt['hasAlpha'] else -1)
                     or any(fmt!=oiio.FLOAT for fmt in formats) or spec.width!=chosen['width'] or spec.height!=chosen['height']
                     or spec.get_string_attribute('zura:encoding')!='srgb_display' or spec.get_string_attribute('zura:dynamicRange')!='SDR'
                     or tag not in {'srgb','srgb_display','srgb_rec709_scene','srgbencodedrec.709(srgb)'}
                     or any('icc' in attr.name.lower() or 'profile' in attr.name.lower() for attr in spec.extra_attribs)
                     or spec.get_int_attribute('Orientation',1)!=1 or reader.seek_subimage(1,0)):
-                raise ValueError('Image-layer master is not verified opaque SDR RGB FLOAT')
+                raise ValueError('Image-layer master does not match the verified SDR FLOAT channel layout')
             chroma=spec.getattribute('chromaticities');rec709=(.64,.33,.30,.60,.15,.06,.3127,.3290)
             if chroma is not None and (len(chroma)!=8 or any(not np.isfinite(float(a)) or abs(float(a)-b)>1e-5 for a,b in zip(chroma,rec709))):raise ValueError('Image-layer gamut metadata contradicts sRGB')
             for tag_name in ('colorSpace','colorInteropID'):
@@ -660,11 +656,14 @@ def read_image_layer_exr(path, output_root):
                 if value and value not in {'srgb','srgb_display','srgb_rec709_scene','srgbencodedrec.709(srgb)'}:raise ValueError('Image-layer colour metadata contradicts its receipt')
             if spec.get_int_attribute('acesImageContainerFlag',0):raise ValueError('Image-layer SDR master cannot claim an ACES image container')
             pixels=reader.read_image(format=oiio.FLOAT)
-            if pixels is None or pixels.shape!=(spec.height,spec.width,3) or not np.isfinite(pixels).all():raise ValueError('Invalid image-layer float samples')
+            if pixels is None or pixels.shape!=(spec.height,spec.width,spec.nchannels) or not np.isfinite(pixels).all():raise ValueError('Invalid image-layer float samples')
             rgb=np.ascontiguousarray(pixels[:,:,[list(spec.channelnames).index(c) for c in 'RGB']])
         finally:reader.close()
         for file, entry in records:
             if hashlib.sha256(_read_private(file,entry['byteLength'])).hexdigest()!=entry['sha256']:raise ValueError('Image-layer artifacts changed during decode')
         if _read_private(receipt_path,1024*1024)!=receipt_bytes:raise ValueError('Image-layer receipt changed during decode')
-        rgba=np.concatenate((rgb,np.ones((*rgb.shape[:2],1),dtype=np.float32)),axis=2)
+        alpha = pixels[...,3:] if receipt['hasAlpha'] else np.ones((*rgb.shape[:2],1),dtype=np.float32)
+        if receipt['hasAlpha']:
+            rgb=np.divide(rgb,alpha,out=np.zeros_like(rgb),where=alpha>0)
+        rgba=np.concatenate((rgb,alpha),axis=2)
         return rgba, {'productReceipt':receipt_bytes.decode('utf-8'),'receiptSha256':hashlib.sha256(receipt_bytes).hexdigest(),'sourceImageSha256':source['sha256'],'storage':'float32','colour':{'encoding':'unknown','sceneLinear':False},'alphaAssociation':'straight'}

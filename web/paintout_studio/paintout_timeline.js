@@ -153,6 +153,14 @@ export class PaintoutTimeline{
     const panel=el('div','zp-frame-actions-popover');
     panel.hidden=true;panel.setAttribute('popover','manual');panel.setAttribute('role','group');
     panel.setAttribute('aria-label','Timeline frame actions');
+    const preview=el('div','zp-frame-action-preview');
+    const image=el('img');image.alt='';image.draggable=false;
+    image.onerror=()=>{image.hidden=true;};
+    const label=el('span');
+    preview.append(image,label);
+    panel.append(preview);
+    this.frameActionImage=image;
+    this.frameActionLabel=label;
     const actions=[
       ['onEditFrame','paintbrush','Edit frame','Open the paint controls for this frame'],
       ['onExportFrame','download','Save source frame','Save a full-size frame for Photoshop or another editor'],
@@ -186,10 +194,20 @@ export class PaintoutTimeline{
     this.closeFrameActions();
     this.actionFrame=anchor;
     const panel=this.frameActions,doc=this.frameActionDocument;
+    const index=this.state.anchors.indexOf(anchor);
+    const card=this.cards.querySelector('[data-frame-index="'+index+'"]');
+    const image=card?.querySelector('img');
+    const src=image?.currentSrc||image?.getAttribute('src');
+    this.frameActionImage.hidden=!src;
+    if(src)this.frameActionImage.src=src;
+    else this.frameActionImage.removeAttribute('src');
+    this.frameActionLabel.textContent='Frame '+anchor.frame;
+    panel.setAttribute('aria-label','Actions for frame '+anchor.frame);
     panel.hidden=false;panel.showPopover?.();
     doc.addEventListener('pointerdown',this.dismissFrameActions,true);
     doc.addEventListener('keydown',this.frameActionEscape,true);
     doc.addEventListener('scroll',this.frameActionScroll,true);
+    doc.defaultView?.addEventListener?.('resize',this.frameActionScroll);
     this.positionFrameActions();
     if(keyboard&&!panel.hidden)panel.querySelector('button')?.focus({preventScroll:true});
   }
@@ -204,6 +222,7 @@ export class PaintoutTimeline{
     doc.removeEventListener('pointerdown',this.dismissFrameActions,true);
     doc.removeEventListener('keydown',this.frameActionEscape,true);
     doc.removeEventListener('scroll',this.frameActionScroll,true);
+    doc.defaultView?.removeEventListener?.('resize',this.frameActionScroll);
     if(restoreFocus)trigger?.focus({preventScroll:true});
   }
   positionFrameActions(){
@@ -218,9 +237,13 @@ export class PaintoutTimeline{
     const rect=trigger.getBoundingClientRect(),view=this.frameActionDocument.defaultView;
     if(!view?.innerWidth)return;
     if(!rect.width||rect.bottom<=0||rect.top>=view.innerHeight){this.closeFrameActions();return;}
-    const {width,height}=panel.getBoundingClientRect(),margin=8;
+    const margin=8;
+    const above=Math.max(0,rect.top-2*margin),below=Math.max(0,view.innerHeight-rect.bottom-2*margin);
+    const positionAbove=panel.scrollHeight<=above||above>=below;
+    panel.style.maxHeight=(positionAbove?above:below)+'px';
+    const {width,height}=panel.getBoundingClientRect();
     const left=Math.max(margin,Math.min(rect.left+(rect.width-width)/2,view.innerWidth-width-margin));
-    const top=rect.top>height+margin*2?rect.top-height-margin:Math.min(rect.bottom+margin,view.innerHeight-height-margin);
+    const top=positionAbove?rect.top-height-margin:rect.bottom+margin;
     panel.style.left=left+'px';panel.style.top=Math.max(margin,top)+'px';
   }
   renderCards(){
@@ -237,10 +260,13 @@ export class PaintoutTimeline{
       const state=outsideTrim?'Outside trim':anchor.enabled===false?'Disabled':anchor.status==='accepted'?'Ready':anchor.status==='needs_review'?'Review':anchor.status==='failed'?'Failed':anchor.status==='generating'?'Working':'Draft';
       const meta=el('span','zp-editor-frame-card__meta');meta.append(el('strong','',String(frame)),el('small','',state));pick.append(image,meta);pick.onclick=async event=>{
         event.stopPropagation();
+        const alreadyOpen=this.actionFrame===anchor;
         this.closeFrameActions();
+        if(alreadyOpen)return;
         const loaded=await this.callbacks.onSelect(index);
         if(loaded!==false&&this.state.anchors[this.state.selected]===anchor&&this.state.playhead===frame)this.openFrameActions(anchor,event.detail===0);
       };
+      if(this.frameActions)pick.dataset.frameActionPanel='';
       const remove=el('button','zp-editor-frame-card__remove');remove.innerHTML=maskIcons.x;remove.type='button';remove.disabled=busy;remove.setAttribute('aria-label',`Remove clean frame at source frame ${frame}`);remove.title=`Remove clean frame at source frame ${frame}`;remove.onclick=event=>{event.stopPropagation();this.callbacks.onRemove(index);};
       card.append(pick,remove);this.cards.append(card);
     });

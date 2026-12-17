@@ -168,7 +168,8 @@ class FrameEditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = pathlib.Path(directory) / 'source.png'
             Image.new('RGB', (125, 73), (64, 64, 64)).save(source)
-            with mock_patch.dict(sys.modules, {'zura_frame_test.browser': types.SimpleNamespace(checked_path=lambda path: source)}):
+            with mock_patch.dict(sys.modules, {'zura_frame_test.browser': types.SimpleNamespace(checked_path=lambda path: source),
+                                               'folder_paths': types.SimpleNamespace(get_input_directory=lambda: directory)}):
                 image, model_mask, patch, width, height, selection, erased = editor.ZuraPaintoutFrameCrop().prepare(str(source), 0, 'srgb_display', png_mask(mask), 5, 0, 20, 256)
         coverage = model_mask[..., None]*.45
         expected = image*(1-coverage)+torch.tensor([1., .05, .05])*coverage

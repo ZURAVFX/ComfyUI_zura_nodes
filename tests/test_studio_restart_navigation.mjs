@@ -138,12 +138,20 @@ function workspaceResetFixture(mode,className){
 }
 
 const frames=workspaceResetFixture('frames','zf-page');
+const steps=document.createElement('input');steps.id='steps';frames.page.append(steps);
+const loras=()=>({items:['previous'],setValue(items){this.items=items;}});
+Object.assign(frames.workspace,{recipe:()=>({id:'h3',defaultSteps:8}),setLengths(){this.defaultLength=true;},
+  previousEngine:'wan',preferredFrames:73,h3Steps:16,audioPreferred:true,loras:loras(),wanHighLoras:loras(),wanLowLoras:loras()});
 const framesCreative={mode:'frames',frames:frames.workspace,show(mode){shown=mode;}};
 assert.equal(await resetStudioWorkspace(framesCreative),true);
 assert.equal(frames.prompt.value,'');
 assert.equal(frames.task.value,'frames','Frame reset keeps the shared workflow selector');
 assert.equal(frames.saves(),1,'Frame reset persists the cleared draft');
 assert.equal(frames.workspace.sourceSize,true,'A new shot returns to image 1 dimensions');
+assert.equal(frames.workspace.previousEngine,'h3');assert.equal(frames.workspace.preferredFrames,null);
+assert.equal(frames.workspace.h3Steps,null);assert.equal(frames.workspace.audioPreferred,false);
+assert.equal(frames.workspace.defaultLength,true);assert.equal(steps.value,'8');
+assert.deepEqual(frames.workspace.wanHighLoras.items,[]);
 
 let directorResets=0;
 const directorCreative={mode:'director',director:{job:null,busy(){return !!this.job;},async reset(){directorResets++;return true;}},show(mode){shown=mode;}};

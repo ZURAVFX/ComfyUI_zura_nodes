@@ -84,7 +84,7 @@ export class PaintoutEditor{
 
         <details class="zp-editor-segments"><summary data-editor="segments-label">Tracking segments</summary><ol data-editor="segments"></ol></details>
         <details><summary>Absence / mask history</summary><div class="zp-editor-tool-row"><button type="button" data-editor="absent">Subject absent in section</button><button type="button" data-editor="previous-mask">Previous mask pass</button><button type="button" data-editor="next-mask">Next mask pass</button></div></details></div>
-      <div class="zp-editor-clean-actions" hidden><strong data-editor="frame-label">Add a clean frame on the timeline</strong><label class="zp-editor-description">Cleanup instruction<textarea data-editor="instruction" rows="3" aria-label="Edit prompt">Remove the foreground object</textarea></label><button type="button" class="zp-editor-primary" data-editor="clean">Clean with FLUX 3</button><button type="button" data-editor="download">Download original</button><button type="button" data-editor="reference" hidden>Download frame reference</button><button type="button" data-editor="import">Import edited frame</button><label data-editor="version-control" hidden>Saved version<select data-editor="version" aria-label="Saved clean-frame version"></select></label><button type="button" data-editor="reject" hidden>Remove all paint layers</button></div>
+      <div class="zp-editor-clean-actions" hidden><strong data-editor="frame-label">Add a clean frame on the timeline</strong><label class="zp-editor-description">Cleanup instruction<textarea data-editor="instruction" rows="3" aria-label="Edit prompt">Remove the foreground object</textarea></label><button type="button" class="zp-editor-primary" data-editor="clean">Clean with FLUX 3</button><button type="button" data-editor="download">Download original</button><button type="button" data-editor="reference" hidden>Download frame reference</button><button type="button" data-editor="import">Import edited frame</button><button type="button" data-editor="reject" hidden>Remove all paint layers</button></div>
       <p data-editor="status" role="status" aria-live="polite"></p><div data-editor="job" hidden><progress aria-label="Mask or frame processing progress"></progress><span data-editor="job-label">Queued</span><button type="button" data-editor="cancel">Cancel this run</button><div data-editor="job-steps"></div></div>`;
     const nextRender=el('button','Next: render');nextRender.type='button';nextRender.dataset.editor='render-next';nextRender.onclick=()=>this.setStage('render');this.tools.querySelector('.zp-editor-clean-actions').append(nextRender);
     this.$('instruction').placeholder='e.g. Remove only the silver car. Keep the other vehicles.';
@@ -135,7 +135,6 @@ export class PaintoutEditor{
     this.$('previous-mask').onclick=()=>this.selectMask(-1);this.$('next-mask').onclick=()=>this.selectMask(1);
     this.maskReview=el('div');this.maskReview.className='zp-editor-mask-review';this.maskReview.hidden=true;this.maskReview.innerHTML='<span data-editor="review-count"></span><button type="button" data-editor="review-next">Review next change</button><small data-editor="review-reason"></small>';this.tools.querySelector('.zp-editor-mask-actions').append(this.maskReview);this.$('review-next').onclick=()=>this.nextMaskReview().catch(error=>this.status(error.message));
     this.$('instruction').oninput=()=>{const anchor=this.selected();this.w.cleanupPrompt=this.$('instruction').value;if(this.w.plate?.action==='remove')this.w.plate.rememberPrompt(this.w.cleanupPrompt,'remove');if(isRipple(this)){this.w.$('prompt').value=this.w.cleanupPrompt;this.w.prompts.ripple=this.w.cleanupPrompt;}if(anchor)anchor.editPrompt=this.w.cleanupPrompt;this.w.save();this.updateControls();};this.$('clean').onclick=()=>this.cleanFrame();this.$('reject').onclick=()=>this.discardFrame();
-    this.$('version').onchange=()=>this.selectVersion(this.$('version').value);
     this.layersPanel=el('section');this.layersPanel.className='zp-editor-paint-layers';this.layersPanel.setAttribute('aria-label','Paint layers');this.layersPanel.hidden=true;this.tools.querySelector('.zp-editor-clean-actions').after(this.layersPanel);
     this.$('reference').onclick=()=>{const a=this.selected();if(!a?.exportReference)return;const blob=new Blob([JSON.stringify(a.exportReference,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=`${this.project}_frame_${String(a.frame).padStart(6,'0')}.reference.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};this.$('download').onclick=()=>this.downloadFrame();this.$('import').onclick=()=>this.importFrame();this.$('cancel').onclick=()=>this.cancel();
     this.importReview=el('section');this.importReview.className='zp-editor-import-review';this.importReview.hidden=true;
@@ -184,9 +183,9 @@ export class PaintoutEditor{
     for(const menu of this.tools.querySelectorAll('.zp-editor-action-menu'))menu.title='More actions for this step';
     // Keep references and the edit prompt in the same composer as the video step.
     const composer=workspace.page.querySelector('.zf-composer'),bottom=composer.querySelector('.zc-prompt-bottom');
-    this.frameActions=el('div');this.frameActions.className='zp-frame-actions';this.$('version-control').firstChild.textContent='Result';
+    this.frameActions=el('div');this.frameActions.className='zp-frame-actions';
     const newArea=el('button','Paint another area');newArea.type='button';newArea.dataset.editor='new-area';newArea.onclick=()=>this.newPaintArea();
-    this.frameActions.append(this.$('version-control'),newArea,cleanActions.querySelector('.zp-editor-action-menu'),this.$('clean'));
+    this.frameActions.append(newArea,cleanActions.querySelector('.zp-editor-action-menu'),this.$('clean'));
     bottom.append(this.frameActions);bottom.before(cleanActions);
     this.$('clean').classList.add('gs-primary');
     this.objectReferenceTools.classList.add('zc-composer-attachments');this.objectReferenceAdd.classList.add('zc-attachment');
@@ -340,45 +339,10 @@ export class PaintoutEditor{
     this.status(`${next.label||'Mask changed'} at source frame ${next.start_frame}. Advisory only: inspect the mask and paint or erase if needed.`);
   }
 
-  frameVersions(anchor=this.selected()){
-    if(!anchor)return [];
-    const versions=(anchor.versions||[]).filter((v,i,list)=>v.file&&list.findIndex(other=>other.file===v.file)===i).map(v=>({...v}));
-    if(anchor.file&&!versions.some(v=>v.file===anchor.file))versions.push(this.frameVersion(anchor));
-    return versions;
-  }
-  frameVersion(anchor){
-    return {file:anchor.file,preview_file:anchor.preview_file,preview_colour_space:anchor.preview_colour_space,colour_space:anchor.colour_space,
-      layers:copyLayers(this.ensureLayers(anchor)),attempt:anchor.cleanAttempt?structuredClone(anchor.cleanAttempt):null,editMask:anchor.editMask,editGrow:anchor.editGrow,
-      plateEditLayerId:anchor.plateEditLayerId,edit_area:structuredClone(anchor.edit_area||null),
-      method:anchor.layers?.at(-1)?.method};
-  }
-  saveFrameVersion(anchor){
-    if(!anchor.file)return;
-    const version=this.frameVersion(anchor),versions=this.frameVersions(anchor),index=versions.findIndex(item=>item.file===version.file);
-    if(index<0)versions.push(version);else versions[index]=version;
-    anchor.versions=versions;
-  }
-  async selectVersion(file){
-    if(this.w.busy()||this.candidate||this.stage!=='clean')return;
-    const anchor=this.selected(),versions=this.frameVersions(anchor),version=versions.find(v=>v.file===file);
-    if(!anchor||anchor.frame!==this.w.playhead||!version||anchor.file===file)return;
-    this.saveFrameVersion(anchor);
-    Object.assign(anchor,{file:version.file,preview_file:version.preview_file||version.png_file||'',preview_colour_space:version.preview_colour_space||'srgb_display',colour_space:version.colour_space||anchor.colour_space,status:'accepted'});
-    // Restore the matching stack, so blending or deleting a layer cannot rebuild a different attempt.
-    anchor.layers=version.layers?copyLayers(version.layers):undefined;this.ensureLayers(anchor);
-    if(Object.hasOwn(version,'plateEditLayerId')||!anchor.layers.some(layer=>layer.id===anchor.plateEditLayerId)){
-      anchor.plateEditLayerId=version.plateEditLayerId??null;
-      anchor.edit_area=structuredClone(version.edit_area||null);
-    }
-    anchor.cleanAttempt=version.attempt?structuredClone(version.attempt):null;
-    anchor.editMask=version.editMask||anchor.cleanAttempt?.mask||anchor.editMask;anchor.editGrow=version.editGrow??anchor.cleanAttempt?.grow??0;
-    this.showOriginal=false;this.frameKey=null;this.w.syncAnchorControls?.(this.w.selected);this.w.changed();
-    await this.frameChanged(true);this.status('Using saved version '+(versions.indexOf(version)+1)+' for source frame '+anchor.frame+'. Other versions are kept.');
-  }
   newPaintArea(){
     const anchor=this.selected();if(this.w.busy()||this.candidate||this.stage!=='clean'||!anchor||anchor.frame!==this.w.playhead)return;
     this.framePreview=false;
-    this.saveFrameVersion(anchor);delete anchor.cleanAttempt;anchor.retrySchema=1;
+    delete anchor.cleanAttempt;anchor.retrySchema=1;
     this.viewer.clear();anchor.editMask=this.viewer.getSelection().mask;anchor.editGrow=0;
     this.$('grow').value=0;this.$('grow-value').textContent='0 px';this.viewer.setGrow(0,0);this.viewer.setOpacity(Number(this.$('opacity').value)/100);this.tool='brush';this.viewer.setTool('brush');
     this.w.save();this.updateControls();this.status('Paint the next area to repair. Your chosen result is kept underneath.');
@@ -391,7 +355,7 @@ export class PaintoutEditor{
     if(hasMask||last?.method!=='flux3'||!last.layer_mask)return false;
     const before=copyLayers(layers.slice(0,-1)),base=before.at(-1);
     anchor.cleanAttempt={id:crypto.randomUUID(),source:this.w.state.source,frame:anchor.frame,base_file:base?.file||'',base_colour_space:base?.colour_space||this.w.state.sourceColour,mask:last.layer_mask,grow:0,layers:before};
-    anchor.editMask=last.layer_mask;anchor.editGrow=0;this.saveFrameVersion(anchor);this.w.save();return true;
+    anchor.editMask=last.layer_mask;anchor.editGrow=0;this.w.save();return true;
   }
   showMaskChoices(result){
     this.maskChoices={...result,source:this.w.state.source};this.subjectChoices.replaceChildren(el('strong','Several subjects matched. Choose the one to remove.'));
@@ -475,6 +439,7 @@ export class PaintoutEditor{
   }
   async loadDocument(guard=()=>true){const doc=await this.w.fetch(endpoint+'/project',{id:this.project});if(!guard())return null;this.document=doc;this.revision=doc.revision;this.w.state.maskCoverage=doc.mask_coverage;return doc;}
   async setStage(stage){
+    if(this.w.state.mode==='full'&&['mask','clean'].includes(stage)&&!this.w.plate?.usesVideoRunner())stage='render';
     if(this.w.busy()||!['trim','mask','clean','render'].includes(stage))return;if(isRipple(this)&&stage==='render'&&!this.w.state.anchors.some(a=>a.frame===this.w.state.startFrame&&a.file&&a.rippleReviewedFile===a.file&&a.status==='accepted'&&a.enabled!==false)){stage='clean';this.status('Create or import the first-frame replacement before generating.');}if(isRipple(this)&&['mask','clean'].includes(stage))this.w.playhead=this.w.state.startFrame;if(this.w.state.clipTrimConfirmed===false&&stage!=='trim')stage='trim';if(stage!==this.stage){this.autoPreviewPending=false;clearTimeout(this.autoPreviewTimer);this.maskEditVersion++;}try{await this.flushManual();}catch(e){this.status(e.message);return;}if(isRipple(this)&&this.stage==='mask'&&stage==='clean'){
       const selection=this.viewer.getSelection();
       if(selection.hasMask&&this.viewer.frame===this.w.state.startFrame){
@@ -525,6 +490,7 @@ export class PaintoutEditor{
   }
   update(){
     const w=this.w,has=!!w.state.source;
+    const full=w.state.mode==='full'&&!w.plate?.usesVideoRunner();
     w.page.classList.toggle('zp-navigation-only',!!w.owner?.videoComposer&&(!has||this.stage!=='render'));
     w.page.classList.toggle('zp-frame-editing',has&&this.stage==='clean');
     this.frameActions.hidden=!has||this.stage!=='clean';
@@ -536,7 +502,7 @@ export class PaintoutEditor{
     for(const b of this.nav.querySelectorAll('[data-stage]')){b.setAttribute('aria-current',b.dataset.stage===this.stage?'step':'false');b.disabled=this.busy()||w.state.clipTrimConfirmed===false&&b.dataset.stage!=='trim';b.hidden=w.state.mode==='full'&&['mask','clean'].includes(b.dataset.stage);}
     const track=this.trackingRange(),range=this.stage==='mask'?track:{start:w.state.startFrame,end:w.state.startFrame+w.state.frameCount-1};
     this.timeline.update({sourceFrames:w.sourceInfo?.frames,startFrame:range.start,frameCount:range.end-range.start+1,trimMin:this.stage==='mask'?w.state.startFrame:0,trimMax:this.stage==='mask'?w.state.startFrame+w.state.frameCount-1:undefined,trimEditable:['trim','mask'].includes(this.stage),exportStart:w.state.startFrame,exportEnd:w.state.startFrame+w.state.frameCount-1,fps:w.fps(),playhead:w.playhead,
-      anchors:w.state.anchors,selected:w.selected,stage:this.stage,newMaskPending:!!this.maskSegment(),maskSegments:this.document?.mask_segments||[],selectedMask:this.activeMaskId(),busy:w.busy(),thumbnail:a=>a.file?w.thumbnail(a.preview_file||a.file,0,a.preview_file?(a.preview_colour_space||'srgb_display'):a.colour_space):w.thumbnail(w.state.source,a.frame,w.state.sourceColour),maskRanges:[...(this.document?.mask_history||[]).filter(pass=>pass.revision<=w.state.maskRevision).map(pass=>({...pass,status:'tracked'})),...this.maskReviewRanges()]});
+      anchors:full?[]:w.state.anchors,selected:full?-1:w.selected,stage:this.stage,newMaskPending:!full&&!!this.maskSegment(),maskSegments:full?[]:this.document?.mask_segments||[],selectedMask:full?null:this.activeMaskId(),busy:w.busy(),thumbnail:a=>a.file?w.thumbnail(a.preview_file||a.file,0,a.preview_file?(a.preview_colour_space||'srgb_display'):a.colour_space):w.thumbnail(w.state.source,a.frame,w.state.sourceColour),maskRanges:full?[]:[...(this.document?.mask_history||[]).filter(pass=>pass.revision<=w.state.maskRevision).map(pass=>({...pass,status:'tracked'})),...this.maskReviewRanges()]});
     if(has&&this.source!==w.state.source){this.source=w.state.source;this.frameKey=null;this.project=null;this.projectSource=null;this.revision=-1;
       this.customRange=false;this.$('range-start').value=w.state.startFrame;this.$('range-end').value=w.state.startFrame+w.state.frameCount-1;
       this.ensureProject().then(()=>{if(this.projectSource===w.state.source){this.stage=w.state.editorStage==='trim'||w.state.clipTrimConfirmed===false?'trim':w.state.mode==='full'||w.result?'render':w.state.editorStage||'mask';this.active=['mask','clean'].includes(this.stage);this.candidate=this.stage==='clean'?this.selected()?.candidate||null:null;if(this.candidate&&!this.candidate.review){this.addPaintLayer(this.selected(),{...this.candidate,method:'flux3',layer_mask:this.candidate.layer_mask||this.candidate.effective_mask||this.candidate.target_mask});this.candidate=null;}if(this.active){w.view=this.stage==='clean'?'anchor':'mask';this.frameChanged(true);}else w.preview(this.stage==='trim'?'source':w.result?'result':'source');this.update();}}).catch(e=>this.status(e.message));}
@@ -611,9 +577,7 @@ export class PaintoutEditor{
     if(outsideMask){for(const b of this.viewerToolbar.querySelectorAll('button'))b.disabled=true;this.$('selection').disabled=true;this.$('track').disabled=true;this.$('tool-help').textContent=`Outside ${selectedMask.name}. Select another mask bar, extend its ends, or choose Add mask.`;}
     this.$('track').classList.toggle('zp-editor-primary',!this.$('track').disabled);
     const a=this.selected();this.$('frame-label').textContent=a?`${inpaint?'Reference':'Clean'} frame ${a.frame} · ${a.frame<this.w.state.startFrame||a.frame>=this.w.state.startFrame+this.w.state.frameCount?'Outside trim. Extend the range to use this guide.':({needs_review:'Review',needs_edit:'Unpainted',draft:'Unpainted',accepted:'Painted'})[a.status]||'Unpainted'}`:`Add a ${inpaint?'reference':'clean'} frame on the timeline`;
-    const versions=this.frameVersions(a),versionSelect=this.$('version'),onFrame=a?.frame===this.w.playhead,showLayers=!!a&&(clean&&onFrame||(this.stage==='render'||!!this.w.plate?.propagation())&&!!a.layers?.length||!!this.w.plate?.inline);
-    this.$('version-control').hidden=!(clean&&onFrame||showLayers&&!this.w.plate?.inline)||versions.length<2;
-    versionSelect.replaceChildren(...versions.map((version,index)=>{const option=el('option',`Result ${index+1}${version.method==='manual'?' · Imported':''}`);option.value=version.file;return option;}));versionSelect.value=a?.file||'';versionSelect.disabled=busy||!!this.candidate||!(clean&&onFrame||showLayers);versionSelect.title=this.candidate?'Use or discard the current result before choosing a saved version.':'Choose the clean image used to guide this frame.';
+    const onFrame=a?.frame===this.w.playhead,showLayers=!!a&&(clean&&onFrame||(this.stage==='render'||!!this.w.plate?.propagation())&&!!a.layers?.length||!!this.w.plate?.inline);
     this.$('reference').hidden=!clean||!onFrame||!a?.exportReference;
     this.$('compare').hidden=!clean||!onFrame||!(a?.file||this.candidate);this.$('compare').textContent=this.showOriginal?(this.w.plate?.propagation()?'Show edited frame':'Show clean frame'):'Show original';
     this.$('reject').hidden=!clean||!onFrame||!(a?.file||this.candidate||a?.layers?.length);this.$('reject').disabled=busy;this.$('reject').title='Remove every paint layer on this frame and restore its original image. The video mask is kept.';
@@ -656,6 +620,7 @@ export class PaintoutEditor{
       else if(this.candidate&&onFrame){title='Check the imported edit';help=this.candidate.review?'Review the highlighted changes below, then choose which edited areas to keep.':'This paint layer is used automatically. Paint again to add another layer, or delete a layer below.';}
       else if(onFrame&&a?.status==='accepted'){title='Review your clean frame';help='Try again for another result of the same repair. Choose a saved result, paint another area, or continue to render.';}
       else if(onFrame){title='Paint the object and its shadow';help='Cover the object and any shadow you want removed, then click Clean with FLUX 3. Paint only the area that may change. Each result is used automatically as a new layer.';}
+      if(w.state.mode==='targeted'&&w.plate?.action==='remove'&&!w.plate.h3Masked()&&!this.toolJob&&!this.submitting&&!this.candidate&&(!onFrame||a?.status==='accepted'))help+=' For a persistent object, try clean reference frames near both ends and review the middle.';
       if(w.state.mode==='inpaint'&&!this.toolJob&&!this.submitting){title=onFrame?`Create your reference at frame ${w.playhead}`:'Choose a frame for your object';help=onFrame?'Add object reference images, describe how it fits, paint the area and create the reference frame. You can also import an edited full frame.':'Scrub to any frame and add a reference frame on the timeline.';}
     }else{
       title=w.result?'Review your finished shot':'Ready to render';
@@ -695,7 +660,7 @@ export class PaintoutEditor{
     if(this.w.busy()||!this.w.state.source)return;if(isRipple(this))frame=this.w.state.startFrame;frame=number(frame,0,(this.w.sourceInfo?.frames||1)-1);if(frame<this.w.state.startFrame||frame>=this.w.state.startFrame+this.w.state.frameCount){this.status('This frame is outside your clip. Open Trim clip to change the exported range.');return;}
     const old=this.w.state.anchors.findIndex(a=>a.frame===frame);if(old>=0)return this.selectFrame(old);
     const rippleMask=isRipple(this)&&this.w.state.rippleSelection?.source===this.w.state.source&&this.w.state.rippleSelection.frame===frame?this.w.state.rippleSelection:null;
-    this.w.state.anchors.push({...(rippleMask?{editMask:rippleMask.mask,editGrow:rippleMask.grow}:{}),id:crypto.randomUUID(),frame,file:'',strength:.75,enabled:true,status:'draft',colour_space:this.w.state.sourceColour,versions:[]});
+    this.w.state.anchors.push({...(rippleMask?{editMask:rippleMask.mask,editGrow:rippleMask.grow}:{}),id:crypto.randomUUID(),frame,file:'',strength:.75,enabled:true,status:'draft',colour_space:this.w.state.sourceColour});
     const loading=this.selectFrame(this.w.state.anchors.length-1);this.w.save();return loading;
   }
   selectFrame(index,{preview=false}={}){
@@ -749,6 +714,7 @@ export class PaintoutEditor{
     catch(e){this.status(e.message);}
   }
   async reviewImportedFrame(result,anchor,selection=this.viewer.getSelection()){
+    if(this.w.plate?.checkEditFrame?.(anchor?.frame)===false)return;
     const w=this.w,source=w.state.source,frame=w.playhead,start=w.state.startFrame,count=w.state.frameCount,action=w.plate?.action;
     const current=()=>anchor===this.selected()&&anchor.frame===w.playhead&&w.playhead===frame&&w.state.source===source&&w.state.startFrame===start&&w.state.frameCount===count&&w.plate?.action===action;
     if(anchor!==this.selected()||anchor.frame!==w.playhead)throw Error('Select the matching clean-frame card and import again.');
@@ -769,10 +735,11 @@ export class PaintoutEditor{
       if(!current())throw Error('The source, frame or mode changed before acceptance completed. Your previous guide is retained.');
       const retained=this.ensureLayers(anchor),stack=retained.length?await w.fetch(endpoint+'/compose-layers',{project:this.project,source:w.state.source,frame:anchor.frame,colour_space:w.state.sourceColour,expected_revision:this.revision,layers:[...retained.map(paintLayerRequest),{file:result.file,colour_space:result.colour_space,mask:result.mask,blend_pixels:0,brightness_ev:0}]}):result;
       if(!current())throw Error('The source, frame or mode changed before composition completed. Your previous guide is retained.');
-      this.addPaintLayer(anchor,{...result,method:'manual',layer_mask:result.mask,prompt:'Imported edited frame'},null,false);Object.assign(anchor,{file:stack.file,preview_file:stack.png_file||stack.preview_file||'',preview_colour_space:stack.preview_colour_space||'srgb_display',colour_space:stack.colour_space,editMask:result.mask,editGrow:0});this.saveFrameVersion(anchor);delete anchor.candidate;this.candidate=null;this.frameKey=null;w.syncAnchorControls?.(w.selected);w.save();this.status(w.plate?.propagation?.()?'Edited keyframe saved. You can now generate video.':scope==='include'?'Imported edits included in this guide. The video mask is unchanged.':'Imported frame accepted. Pixels outside the repair remain identical to the source.');
+      this.addPaintLayer(anchor,{...result,method:'manual',layer_mask:result.mask,prompt:'Imported edited frame'});Object.assign(anchor,{file:stack.file,preview_file:stack.png_file||stack.preview_file||'',preview_colour_space:stack.preview_colour_space||'srgb_display',colour_space:stack.colour_space,editMask:result.mask,editGrow:0});delete anchor.candidate;this.candidate=null;this.frameKey=null;w.syncAnchorControls?.(w.selected);w.save();this.status(w.plate?.propagation?.()?'Edited keyframe saved. You can now generate video.':scope==='include'?'Imported edits included in this guide. The video mask is unchanged.':'Imported frame accepted. Pixels outside the repair remain identical to the source.');
     }catch(error){this.status(error.message);}finally{this.importing=false;w.save();w.render();if(this.active)await this.frameChanged(true);}
   }
   async importFrame({atPlayhead=false}={}){
+    if(this.w.plate?.checkEditFrame?.(this.w.playhead)===false)return;
     if(atPlayhead)return this.importAtPlayhead();
     if(this.w.busy()||this.candidate)return;const index=this.w.selected,anchor=this.selected();if(index<0||anchor?.frame!==this.w.playhead)return;
     const selection=this.viewer.getSelection();try{const result=await this.w.pickAnchors(index);if(result?.file)await this.reviewImportedFrame(result,anchor,selection);}catch(error){this.status(error.message);}
@@ -782,6 +749,7 @@ export class PaintoutEditor{
     if(w.busy()||this.candidate||!source)return;
     if(!w.state.clipTrimConfirmed){this.status('Confirm the clip range before importing an edited frame.');return;}
     if(!Number.isInteger(frame)||frame<w.state.startFrame||frame>=w.state.startFrame+w.state.frameCount){this.status('Move the playhead inside the confirmed clip range.');return;}
+    if(w.plate?.checkEditFrame?.(frame)===false)return;
     const current=()=>w.state.source===source&&w.playhead===frame&&w.plate?.action===action&&w.state.clipTrimConfirmed&&w.state.startFrame===start&&w.state.frameCount===count;
     this.importing=true;w.render();
     try{
@@ -802,6 +770,7 @@ export class PaintoutEditor{
     }catch(error){this.status(error.message);}finally{this.importing=false;w.render();}
   }
   async importDropped(file){
+    if(this.w.plate?.checkEditFrame?.(this.w.playhead)===false)return;
     if(this.w.busy()||this.candidate)return;
     const anchor=this.selected(),source=this.w.state.source;
     if(!anchor||anchor.frame!==this.w.playhead){this.status('Select the matching clean-frame card before dropping an edited image.');return;}
@@ -1008,8 +977,8 @@ export class PaintoutEditor{
     if(!Array.isArray(anchor.layers))anchor.layers=anchor.file?[{id:crypto.randomUUID(),file:anchor.file,png_file:anchor.preview_file,preview_colour_space:anchor.preview_colour_space,colour_space:anchor.colour_space,layer_mask:this.fullFrameMask(),method:'saved',prompt:'Previously saved clean frame'}]:[];
     return anchor.layers;
   }
-  addPaintLayer(anchor,result,attempt=null,saveResult=true){
-    this.saveFrameVersion(anchor);
+  addPaintLayer(anchor,result,attempt=null){
+
     anchor.retrySchema=1;
     if(attempt){anchor.layers=copyLayers(attempt.layers);anchor.cleanAttempt=structuredClone(attempt);anchor.editMask=attempt.mask;anchor.editGrow=attempt.grow;}
     else delete anchor.cleanAttempt;
@@ -1019,7 +988,6 @@ export class PaintoutEditor{
     // Keep the selection available for another attempt, including drafts reopened later.
     anchor.editMask=anchor.editMask||result.layer_mask||result.effective_mask||result.mask;
     delete anchor.candidate;anchor.editSeed=((anchor.editSeed??Number(this.w.state.seed))+1)%2147483647;
-    if(saveResult)this.saveFrameVersion(anchor);
     this.w.save();
   }
   renderLayers(anchor,visible,busy){
@@ -1039,7 +1007,8 @@ export class PaintoutEditor{
       const opacity=el('label'),opacitySlider=el('input'),opacityValue=el('output',Math.round((layer.opacity??1)*100)+'%');opacity.className='zp-editor-layer-opacity';opacitySlider.type='range';opacitySlider.min=0;opacitySlider.max=100;opacitySlider.value=Math.round((layer.opacity??1)*100);opacitySlider.disabled=busy||!!this.candidate;opacitySlider.setAttribute('aria-label',`Opacity of layer ${index+1}`);opacitySlider.oninput=()=>{opacityValue.textContent=opacitySlider.value+'%';};opacitySlider.onchange=()=>this.adjustPaintLayer(layer.id,{opacity:Number(opacitySlider.value)/100});opacity.append(el('span','Opacity'),opacitySlider,opacityValue);adjustments.prepend(opacity);
       const up=el('button','Move up'),down=el('button','Move down');up.type=down.type='button';up.disabled=busy||!!this.candidate||index===layers.length-1;down.disabled=busy||!!this.candidate||index===0;up.onclick=()=>this.movePaintLayer(layer.id,1);down.onclick=()=>this.movePaintLayer(layer.id,-1);const edit=this.w.plate?.propagation?.()&&!this.draftFrame&&layer.method==='image'?el('button','Edit layer'):null;if(edit){edit.type='button';edit.dataset.editPlateLayer='';edit.disabled=busy||!!this.candidate;edit.onclick=()=>this.w.plate.editSavedLayer(layer);}const menu=actionMenu('⋯',[up,down,edit,remove]);menu.classList.add('zp-layer-menu');menu.querySelector('summary').setAttribute('aria-label',`Actions for layer ${index+1}`);
       row.classList.toggle('is-muted',layer.enabled===false);row.append(toggle,image,label,menu);list.append(row);
-    });this.layersPanel.append(list);
+    });for(const thumb of list.querySelectorAll('li>img')){thumb.tabIndex=0;thumb.setAttribute('role','button');thumb.setAttribute('aria-label','Preview '+(thumb.closest('li').querySelector('strong')?.textContent||'layer'));}
+    this.layersPanel.append(list);
   }
   expandPaintLayer(id,width){return this.adjustPaintLayer(id,{expand_pixels:width});}
   blendPaintLayer(id,width){return this.adjustPaintLayer(id,{blend_pixels:width});}
@@ -1064,7 +1033,7 @@ export class PaintoutEditor{
       if(!Array.isArray(result.blend_widths)||result.blend_widths.length!==requested.length||result.blend_widths.some((value,index)=>value!==requested[index].blend_pixels)||!Array.isArray(result.brightness_values)||result.brightness_values.length!==requested.length||result.brightness_values.some((value,index)=>value!==requested[index].brightness_ev))throw Error('Restart ComfyUI after updating to enable paint-layer brightness and blending, then refresh this page.');
       if(('expand_pixels' in change||requested.some(layer=>layer.expand_pixels>0))&&(!Array.isArray(result.expansion_widths)||result.expansion_widths.length!==requested.length||result.expansion_widths.some((value,index)=>value!==requested[index].expand_pixels)))throw Error('Restart ComfyUI after updating to enable layer mask expansion, then refresh this page.');
       if(('enabled' in change||'opacity' in change)&&(!Array.isArray(result.enabled_values)||!Array.isArray(result.opacity_values)))throw Error('Restart ComfyUI after updating to use layer visibility and opacity.');
-      this.saveFrameVersion(anchor);Object.assign(layer,change);Object.assign(anchor,{file:result.file,preview_file:result.png_file||result.preview_file||'',preview_colour_space:result.preview_colour_space||'srgb_display',colour_space:result.colour_space,status:'accepted'});delete anchor.cleanAttempt;this.saveFrameVersion(anchor);
+      Object.assign(layer,change);Object.assign(anchor,{file:result.file,preview_file:result.png_file||result.preview_file||'',preview_colour_space:result.preview_colour_space||'srgb_display',colour_space:result.colour_space,status:'accepted'});delete anchor.cleanAttempt;
       this.showOriginal=false;this.frameKey=null;this.w.syncAnchorControls?.(this.w.selected);this.status('enabled' in change?(change.enabled?'Layer shown.':'Layer hidden.'):'opacity' in change?`Layer opacity ${Math.round(change.opacity*100)}%.`:'expand_pixels' in change?`Mask expanded by ${change.expand_pixels} source pixels.`:'brightness_ev' in change?`Brightness updated to ${brightnessLabel(change.brightness_ev)} stops.`:`Blend edge updated to ${change.blend_pixels} px.`);
     }catch(error){this.status('Could not update this layer: '+error.message);}finally{this.importing=false;this.layerPanelKey=null;this.w.save();this.w.render();await this.frameChanged(true);await this.w.plate?.refreshInlineSource?.(anchor);}
   }
@@ -1080,7 +1049,7 @@ export class PaintoutEditor{
       while(this.saving)await new Promise(resolve=>setTimeout(resolve,20));
       const result=await this.w.fetch(endpoint+'/compose-layers',{project,source,frame:anchor.frame,colour_space:this.w.state.sourceColour,expected_revision:this.revision,layers:reordered.map(paintLayerRequest)});
       if(this.project!==project||this.w.state.source!==source||this.selected()!==anchor||anchor.layers!==layers)throw Error('The selected frame changed. Reorder its layers again.');
-      this.saveFrameVersion(anchor);anchor.layers=reordered;Object.assign(anchor,{file:result.file,preview_file:result.png_file||'',preview_colour_space:result.preview_colour_space||'srgb_display',colour_space:result.colour_space,status:'accepted'});delete anchor.cleanAttempt;this.saveFrameVersion(anchor);this.showOriginal=false;this.frameKey=null;this.status('Layer order updated.');
+      anchor.layers=reordered;Object.assign(anchor,{file:result.file,preview_file:result.png_file||'',preview_colour_space:result.preview_colour_space||'srgb_display',colour_space:result.colour_space,status:'accepted'});delete anchor.cleanAttempt;this.showOriginal=false;this.frameKey=null;this.status('Layer order updated.');
     }catch(error){this.status('Could not reorder layers: '+error.message);}finally{this.importing=false;this.layerPanelKey=null;this.w.save();this.w.render();await this.frameChanged(true);await this.w.plate?.refreshInlineSource?.(anchor);}
   }
   async removePaintLayer(id){
@@ -1092,7 +1061,7 @@ export class PaintoutEditor{
     this.importing=true;this.updateControls();this.status('Updating paint layers…');
     try{
       while(this.saving)await new Promise(resolve=>setTimeout(resolve,20));
-      this.saveFrameVersion(anchor);
+
       if(remaining.length){
         const result=await this.w.fetch(endpoint+'/compose-layers',{project:this.project,source:this.w.state.source,frame:anchor.frame,colour_space:this.w.state.sourceColour,expected_revision:this.revision,layers:remaining.map(paintLayerRequest)});
         Object.assign(anchor,{file:result.file,preview_file:result.png_file||result.preview_file||'',preview_colour_space:result.preview_colour_space||'srgb_display',colour_space:result.colour_space,status:'accepted'});
@@ -1100,7 +1069,7 @@ export class PaintoutEditor{
         for(const key of ['file','preview_file','preview_colour_space','colour_space','candidate'])delete anchor[key];
         anchor.status='draft';
       }
-      anchor.layers=remaining;if(anchor.plateEditLayerId===id){anchor.plateEditLayerId=null;anchor.edit_area=null;}anchor.editMask=removed.layer_mask;anchor.editGrow=0;delete anchor.cleanAttempt;this.saveFrameVersion(anchor);
+      anchor.layers=remaining;if(anchor.plateEditLayerId===id){anchor.plateEditLayerId=null;anchor.edit_area=null;}anchor.editMask=removed.layer_mask;anchor.editGrow=0;delete anchor.cleanAttempt;
       if(removed.method==='flux3'){anchor.editPrompt=this.w.cleanupPrompt??removed.prompt??DEFAULT_FRAME_EDIT_PROMPT;this.$('instruction').value=anchor.editPrompt;}
       this.showOriginal=false;this.frameKey=null;this.w.syncAnchorControls?.(this.w.selected);this.w.save();this.status('Layer deleted. Mask restored for retry.');
     }catch(error){this.status('Could not delete this layer: '+error.message);}finally{this.importing=false;this.layerPanelKey=null;this.w.save();this.w.render();await this.frameChanged(true);await this.w.plate?.refreshInlineSource?.(anchor);}

@@ -19,7 +19,8 @@ assert.ok(prevented && zoom.scale>1);assert.match(frame.style.transform,/scale/)
 zoom.down({target:frame,button:0,pointerId:1,clientX:100,clientY:100,preventDefault(){}});
 zoom.move({pointerId:1,clientX:160,clientY:130});zoom.up({pointerId:1});
 assert.equal(zoom.x,60);assert.equal(zoom.y,30);
-zoom.update('different image');assert.equal(zoom.scale,1);assert.equal(frame.style.transform,'');
+const position=zoom.view();zoom.update('different image');assert.deepEqual(zoom.view(),position);
+const rebuilt=new PreviewZoom(root,()=>frame,position);assert.deepEqual(rebuilt.view(),position);rebuilt.dispose();
 current=video;let draws=0;
 zoom.overlay.getContext=()=>({setTransform(){},fillRect(){},drawImage(){draws++;}});
 zoom.update('video');zoom.setScale(2);

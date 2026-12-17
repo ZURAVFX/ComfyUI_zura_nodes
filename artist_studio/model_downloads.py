@@ -520,6 +520,98 @@ CATALOG["switchx_face_refine"] = dict(name="SwitchX · face refinement", gated=F
                      "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310", "face_detection_yunet_2023mar.onnx",
                      232_589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4")])
 
+
+# Existing installations can use either exact published Flux VAE layout.
+# Keep the selected pack's download URL, size and digest unchanged.
+from functools import lru_cache
+
+_FLUX_VAE_LAYOUTS = {
+    (f["size_bytes"], f["sha256"])
+    for name in ("flux2_klein_9b", "flux2_dev")
+    for f in CATALOG[name]["files"]
+    if f["folder"] == "vae" and f["filename"] == "flux2-vae.safetensors"
+}
+
+
+def _file_identity(stat):
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@lru_cache(maxsize=32)
+def _hash_flux_vae(path, identity):
+    # A first scan runs in a worker. Polls of an unchanged file only stat it.
+    with path.open("rb") as stream:
+        # On Windows fstat and path.stat can report different ctimes.
+        if _file_identity(os.fstat(stream.fileno()))[:4] != identity[:4]:
+            raise ValueError("The VAE changed before verification; check again.")
+        sha = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(chunk)
+        # On Windows fstat and path.stat can report different ctimes.
+        if _file_identity(os.fstat(stream.fileno()))[:4] != identity[:4]:
+            raise ValueError("The VAE changed during verification; check again.")
+    return sha.hexdigest()
+
+
+def _flux_vae_verified(path):
+    try:
+        snapshot = path.stat()
+        if snapshot.st_size not in {size for size, _ in _FLUX_VAE_LAYOUTS}:
+            return False
+        identity = _file_identity(snapshot)
+        digest = _hash_flux_vae(path, identity)
+        return _file_identity(path.stat()) == identity and (snapshot.st_size, digest) in _FLUX_VAE_LAYOUTS
+    except OSError as exc:
+        raise ValueError("Cannot verify existing Flux VAE. Check access; no file was replaced.") from exc
+
+
+# Existing files only. The download recipe remains pinned to Comfy-Org.
+_H3_VAE_NAME = "minimax_h3_video_vae_int8_convrot.safetensors"
+_H3_DIRECTOR_PINS = {
+    (2811065184, "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e"):
+        ("Comfy-Org/MiniMax-H3", "912b6e38b2092ec4d2e86d24183e0d59ea059d48", "Comfy-Org INT8"),
+    (3171670912, "9bb2d96f218c76babd85e0611b85ca8fb330a90546c01a0005e8a58a59593410"):
+        ("Kijai/MiniMax-H3-experimental", "43680538b2fc75274b1852b41b1e9cc7956b5dfb", "Kijai INT8 (experimental)"),
+}
+
+
+def _director_receipt(roots, filenames):
+    # Match installedVideoModel: exact enum first, otherwise one nested enum.
+    # Physical aliases of one file are safe; never bless a shadowed second file.
+    names = {str(n).replace(chr(92), "/") for n in (filenames or {}).get("vae", ())
+             if str(n).replace(chr(92), "/").split("/")[-1] == _H3_VAE_NAME}
+    if any((Path(root) / _H3_VAE_NAME).is_file() for root in roots):
+        names = {_H3_VAE_NAME}
+    if len(names) != 1:
+        return None
+    name = next(iter(names))
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        return None
+    try:
+        files = [Path(root) / name for root in roots if (Path(root) / name).is_file()]
+        if not files or any(not path.samefile(files[0]) for path in files[1:]):
+            return None
+        path = files[0]
+        identity = _file_identity(path.stat())
+        if not any(identity[2] == size for size, _ in _H3_DIRECTOR_PINS):
+            return None
+        # Shared stat-keyed digest cache, never a filename or size-only approval.
+        digest = _hash_flux_vae(path, identity)
+        pin = _H3_DIRECTOR_PINS.get((identity[2], digest))
+        if not pin or _file_identity(path.stat()) != identity:
+            return None
+        return dict(loader_name=name, size_bytes=identity[2], sha256=digest,
+                    repo=pin[0], revision=pin[1], label=pin[2])
+    except (OSError, ValueError):
+        return None
+
+
+def _download_metadata(item, recipe):
+    from urllib.parse import quote
+    browser_url = ('https://huggingface.co/' + item['repo'] + '/resolve/' + item['revision'] + '/' + quote(item['remote_path'], safe='/') + '?download=true') if all(item.get(key) for key in ('repo', 'revision', 'remote_path')) else None
+    return {**item, 'gated': item.get('gated', recipe['gated']), 'model_card': 'https://huggingface.co/' + item['repo'] if item.get('repo') else None, 'browser_url': browser_url}
+
+
 def inspect(model_id, locations, filenames=None):
     """Return required files and exact remaining bytes, including shared files."""
     if model_id not in CATALOG:
@@ -543,9 +635,16 @@ def inspect(model_id, locations, filenames=None):
         existing = next((path for path in candidates if path.stat().st_size == item['size_bytes']),
                         candidates[0] if candidates else None)
         incomplete = bool(existing and existing.stat().st_size != item['size_bytes'])
-        from urllib.parse import quote
-        browser_url = ('https://huggingface.co/' + item['repo'] + '/resolve/' + item['revision'] + '/' + quote(item['remote_path'], safe='/') + '?download=true') if all(item.get(key) for key in ('repo', 'revision', 'remote_path')) else None
-        files.append({**item, 'gated': item.get('gated', recipe['gated']), 'model_card': 'https://huggingface.co/' + item['repo'] if item.get('repo') else None, 'browser_url': browser_url,
+        if (existing and item['folder'] == 'vae' and item['filename'] == 'flux2-vae.safetensors'
+                and (item['size_bytes'], item['sha256']) in _FLUX_VAE_LAYOUTS):
+            # Even a second good copy cannot overrule an ambiguous first search root.
+            incomplete = not all(_flux_vae_verified(candidate) for candidate in candidates)
+        details = {}
+        if model_id == "h3_first_last" and item["folder"] == "vae" and item["filename"] == _H3_VAE_NAME:
+            receipt = _director_receipt(roots, filenames) if existing else None
+            details["director_vae"] = receipt
+            incomplete = bool(existing and not receipt)
+        files.append({**_download_metadata(item, recipe), **details,
                       'installed': bool(existing) and not incomplete, 'incomplete': incomplete,
                       'destination': str(existing or (Path(roots[0]) / relative))})
     return dict(id=model_id, name=recipe['name'], gated=recipe['gated'], note=recipe.get('note', ''),
@@ -794,18 +893,32 @@ def register(routes, response):
     for base in ('/zura/studio/model-downloads', '/genj/studio/model-downloads'):
         register_import(routes, base, manager, import_item, _check_publish_supported, _publish_verified, response)
 
+    @routes.get('/zura/studio/setup-plan/{model_id}')
+    @routes.get('/genj/studio/setup-plan/{model_id}')
+    @response
+    async def setup_plan(request):
+        require_same_origin(request)
+        from .setup_plan import plan
+        result = await asyncio.to_thread(plan, request.match_info["model_id"], folder_paths)
+        if not result["id"].startswith("paintout_"):
+            result.setdefault("active", manager.active())
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
+
     @routes.get('/zura/studio/model-downloads')
     @routes.get('/genj/studio/model-downloads')
     @response
     async def catalogue(request):
         require_same_origin(request)
-        await asyncio.to_thread(refresh_locations)
-        models = []
-        for name, recipe in CATALOG.items():
-            try:
-                models.append(inspect(name, manager.locations, manager.filenames))
-            except ValueError as exc:
-                models.append({'id': name, 'name': recipe['name'], 'error': str(exc), 'files': []})
+        def collect():
+            refresh_locations()
+            results = []
+            for name, recipe in CATALOG.items():
+                try:
+                    results.append(inspect(name, manager.locations, manager.filenames))
+                except ValueError as exc:
+                    results.append({'id': name, 'name': recipe['name'], 'error': str(exc), 'files': []})
+            return results
+        models = await asyncio.to_thread(collect)
         return web.json_response({'models': models, 'active': manager.active()})
 
     @routes.post('/zura/studio/model-downloads')

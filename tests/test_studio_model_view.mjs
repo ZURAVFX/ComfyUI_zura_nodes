@@ -63,7 +63,7 @@ function fixture(){
   assert.equal(calls.filter(call=>call.path==='/zura/studio/model-view').length,2,'Source and HDR guide use the same guarded view conversion');
 }
 for(const kind of ['plate','ripple']){
-  const f=fixture(),config={...initial,width:512,height:512,outputMode:'SDR video',anchors:[initial.anchors[0]]};f.config=config;
+  const f=fixture(),config={...initial,width:512,height:512,outputMode:'SDR video',anchors:[{...initial.anchors[0],frame:initial.startFrame}]};f.config=config;
   f.workspace.state={};f.workspace.owner=f.delivery.owner;f.workspace.message=value=>f.workspace.lastMessage=value;f.workspace.render=()=>{};
   f.primary.state={source:source.path,anchors:config.anchors};f.primary.message=value=>f.primary.lastMessage=value;f.primary.render=()=>{};f.primary.preview=()=>{};
   let accepted;f.workspace.onGenerate=async value=>{accepted=value;f.workspace.job={id:'queued'};};

@@ -110,7 +110,7 @@ export class StudioOutputSettings {
     const result=await this.request('image-export',{asset:fileRef(selected.master),format});
     const expected=IMAGE_FORMATS.get(format);
     if(!current())throw Error('The image or output choice changed during export. Select it and try again.');
-    if(!expected||result.schemaVersion!==1||!imageFile(result.file)||result.format!==format||result.dynamicRange!=='SDR'||result.colour?.encoding!=='srgb_display'||result.colour?.sceneLinear!==false||result.hasAlpha!==false||result.sampleType!==expected[1]||result.bitDepth!==expected[2]||!/^[a-f0-9]{64}$/.test(result.sha256||''))throw Error('The saved SDR image format could not be verified. The original master is retained.');
+    if(!expected||result.schemaVersion!==1||!imageFile(result.file)||result.format!==format||result.dynamicRange!=='SDR'||result.colour?.encoding!=='srgb_display'||result.colour?.sceneLinear!==false||typeof result.hasAlpha!=='boolean'||result.sampleType!==expected[1]||result.bitDepth!==expected[2]||!/^[a-f0-9]{64}$/.test(result.sha256||''))throw Error('The saved SDR image format could not be verified. The original master is retained.');
     return fileRef(result.file);
   }
   async saveImageItem(item,button){

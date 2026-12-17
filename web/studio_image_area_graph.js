@@ -85,6 +85,31 @@ export function applyImageEditArea(graph,{edit_area,smart_crop_schema,recipe,sha
   graph.zura_area_target=node('ZuraImageEditResolution','Keep the crop within model size limits',{image:['zura_area_crop',0],megapixels:shape==='auto'?0:Math.max(.01,megapixels),resolution_steps:step});
   graph.zura_area_working=node('ImageScaleToTotalPixels','Set edit processing size',{image:guideCrop,upscale_method:'lanczos',megapixels:['zura_area_target',0],resolution_steps:step});
   graph.zura_area_size=node('GetImageSize','Edit processing dimensions',{image:['zura_area_working',0]});
+  if(recipe.apiModel){
+    // Register the original brush and alpha to exactly the same crop as Image 1.
+    const cropMask=(key,mask)=>{
+      graph[key+'_image']=node('MaskToImage','Read source mask',{mask});
+      graph[key+'_size']=node('ImageScale','Match source raster',{image:[key+'_image',0],width:['zura_area_original_size',0],height:['zura_area_original_size',1],crop:'disabled',upscale_method:'nearest-exact'});
+      graph[key+'_crop']=node('SmartImageCrop','Match edit-area framing',{...crop,image:[key+'_size',0]});
+      graph[key+'_fit']=node('ImageScale','Match API reference raster',{image:[key+'_crop',0],width:dimensions,height:heightDimensions,crop:'disabled',upscale_method:'nearest-exact'});
+      graph[key]=node('ImageToMask','Read aligned mask',{image:[key+'_fit',0],channel:'red'});
+      return [key,0];
+    };
+    graph.zura_area_original_size=node('GetImageSize','Original image raster',{image:['reference_1',0]});
+    const alpha=cropMask('zura_api_reference_alpha',['reference_1',1]);
+    graph.zura_api_reference=node('JoinImageWithAlpha','Main reference with alpha',{image:['zura_area_working',0],alpha});
+    graph.browser_image.inputs.reference=['zura_api_reference',0];
+    if(schema.contextPadding){
+      graph.zura_api_selection_image=node('MaskToImage','Read cropped brush',{mask:['zura_area_crop',1]});
+      graph.zura_api_selection_fit=node('ImageScale','Match API mask to Image 1',{image:['zura_api_selection_image',0],width:dimensions,height:heightDimensions,crop:'disabled',upscale_method:'nearest-exact'});
+      graph.zura_api_selection=node('ImageToMask','Editable API pixels',{image:['zura_api_selection_fit',0],channel:'red'});
+    }else{
+      // Older crop nodes grow their mask to provide context; keep this grown border out of the API selection.
+      cropMask('zura_api_selection',['zura_area_mask',0]);
+    }
+    graph.browser_image.inputs.edit_mask=['zura_api_selection',0];
+    graph.browser_image.inputs.guidance='Edit mask';
+  }
   // Each local editor owns its sampler latent. PH3, Qwen and reference editors
   // use different latent structures; the painted area is enforced by the
   // source-space stitch/composite, not by replacing that model input.
@@ -94,11 +119,16 @@ export function applyImageEditArea(graph,{edit_area,smart_crop_schema,recipe,sha
   // Retain the generated context crop here so expanding that mask can reveal
   // real generated pixels. Standalone edits still protect all unpainted pixels.
   if(retain_layer_context===true){stitch.blend_mode='Hard Paste';delete stitch.mask;}
+  if(recipe.apiModel){
+    graph.zura_area_original_rgba=node('JoinImageWithAlpha','Original source with alpha',{image:['reference_1',0],alpha:['reference_1',1]});
+    graph.zura_area_patch_rgba=node('JoinImageWithAlpha','Validated GPT crop with alpha',{image:['zura_area_result',0],alpha:['browser_image',1]});
+    stitch.original_image=['zura_area_original_rgba',0];stitch.processed_image=['zura_area_patch_rgba',0];
+  }
   if(schema.featherMode)stitch.feather_mode='Pixels';
   graph.zura_area_stitch=node('SmartImageStitcher','Stitch edited crop',stitch);
   if(retain_layer_context===true)graph.save.inputs.images=['zura_area_stitch',0];
   else{
-    graph.zura_area_composite=node('ImageCompositeMasked','Preserve unpainted image',{destination:['reference_1',0],source:['zura_area_stitch',0],mask:['zura_area_mask',1],x:0,y:0,resize_source:false});
+    graph.zura_area_composite=node('ImageCompositeMasked','Preserve unpainted image',{destination:stitch.original_image,source:['zura_area_stitch',0],mask:['zura_area_mask',1],x:0,y:0,resize_source:false});
     graph.save.inputs.images=['zura_area_composite',0];
   }
   return graph;

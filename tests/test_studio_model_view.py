@@ -33,7 +33,12 @@ class ModelViewTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name)
         self.roots={kind:self.base/kind for kind in ('input','output','temp')}
-        for root in self.roots.values():root.mkdir()
+        import folder_paths
+        for kind, root in self.roots.items():
+            root.mkdir()
+            getter = patch.object(folder_paths, f'get_{kind}_directory', return_value=str(root), create=True)
+            getter.start()
+            self.addCleanup(getter.stop)
         self.store=types.SimpleNamespace(load=lambda _id:(_ for _ in ()).throw(ValueError('No fixture asset')))
         self.check=lambda asset:Path(asset['file'])
 
@@ -69,7 +74,7 @@ class ModelViewTests(unittest.TestCase):
         self.assertEqual(again['path'],result['path'],'The same input and view reuse one verified proxy')
 
     def test_native_sequence_selected_range_preserves_ntsc_and_source_hashes(self):
-        folder=self.base/'native_sequence';folder.mkdir();before={}
+        folder=self.roots['input']/'native_sequence';folder.mkdir();before={}
         for index in range(9):
             path=folder/f'frame_{index:04}.exr'
             values=np.full((48,64,3),.02+index*.02,dtype=np.float32)

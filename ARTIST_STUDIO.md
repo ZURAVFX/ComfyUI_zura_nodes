@@ -6,39 +6,51 @@ Start ComfyUI and click **Zura Studio**, or use `Open_Zura_Studio.url` on a
 default local installation. The direct studio link is
 `http://127.0.0.1:8188/?zura=1`.
 
-Open **Zura Studio** in ComfyUI, choose a workflow, then drop a source video.
-Its thumbnail confirms the upload.
+In **Video**, open the mode picker in the header. Search for the task or choose
+from **Create a shot**, **Edit footage** and **Finish footage**. Each mode shows
+its own inputs and settings. Choose a model in the composer and check the note
+beside Generate if any input or model is missing.
 
-The prompt composer contains **Add video**, **References** and the workflow
-selector. The workflow selector stays directly beside the model below the
-writing area, including in First & last frame mode. Resolution, clip length
-and audio sit alongside them.
-The settings button opens advanced controls. **Controls** opens selection and
-look tools; the current image or video keeps the full central canvas.
+### First & last frame
 
-For **First & last frame**, choose that workflow in the composer. Upload a
-first frame, describe the movement, then generate. The last frame is optional:
-add it to guide the ending. Each uploaded frame is a thumbnail with an **X**
-in its corner. Remove either frame directly; removing the last frame returns
-to first-frame-only generation and keeps the prompt and settings. Use the
-same workflow selector to switch out again, retaining your
-media and prompt. Home/Image/Video navigation remains available too.
-No additional
-reference images are used. Switch **Audio reference** on to supply a track,
-or off for H3-generated audio. Switching off keeps the uploaded file locally
-but does not send it into the graph. The approved recipe uses the H3 FL2VA
-INT8 model, Turbo at strength 1.0, eight steps, Comfy Kitchen attention and
-res_multistep/simple. Lengths show H3's actual 24 fps frame grid, preserving
-the final anchor when supplied. Both frame inputs scale proportionally to fill
-the selected size, then crop centrally. Neither input is stretched.
-The resolution menu offers standard landscape, portrait, square, 4:3 and 3:4
-shapes with a 0.25–1 MP picker, plus **Custom dimensions**. Custom width and
-height snap visibly to the nearest 32 pixels. The exact pixel size and actual
-megapixel count are shown; both dimensions and the megapixel setting are saved.
-This mode supports up to 1.03 MP, with 256–1536 pixels per side.
-The Generate button's note explains any missing input or incomplete setup.
-Both first-only and first/last audio variants pass installed-node validation; this integration still
-needs a visual GPU render check.
+Upload a first frame and describe the movement. Add a last frame to guide the
+ending. Click a thumbnail to inspect it, use its **X** to remove it, or use
+the swap button to reverse both frames. Removing the last frame keeps the first
+frame, prompt and settings.
+
+MiniMax H3, Wan 2.2 and LTX 2.5 each have a 24 fps clip-length menu. Switching
+models keeps your chosen length where possible and picks the nearest supported
+frame count otherwise. H3 and LTX can use a reference soundtrack or generate
+audio. Wan produces silent video. Switching through Wan retains an uploaded
+track and restores the audio reference setting on return to H3 or LTX.
+
+**Source size** starts with the first frame's dimensions. **Match source ratio**
+keeps its framing at the megapixel target you choose. Alternatively, choose
+landscape, portrait, square, 4:3, 3:4 or **Custom dimensions**. Shape presets
+offer 0.25 to 8.35 MP for SDR. Custom SDR dimensions run from 256 to 4096
+pixels per side within an 8,388,608-pixel canvas. H3 and LTX use a 32-pixel
+grid and Wan uses a 16-pixel grid. Native LTX HDR from EXR inputs has its own
+64-pixel grid, 512 to 2048 pixels per side, and a combined size and length limit.
+The resolution panel shows the actual processing and delivery sizes. These
+are selectable settings. Visual quality and GPU memory use depend on the shot.
+
+### Reference to video
+
+Add images, videos or audio to guide a MiniMax H3 shot. Select a picture under
+**First frame** to use its composition as the opening. Video references use the
+first three seconds by default, or the available footage when shorter. Use
+**Advanced generation settings** to change a reference's start and duration.
+The source length appears beside each imported video.
+
+The resolution picker can also match a visual reference. A selected first-frame
+guide takes priority, followed by the first reference image or video. Audio-only
+shots can use a shape preset or custom dimensions.
+
+**FastH3 · draft** uses image references and offers 2.33 to 5.17 seconds on
+the H3 frame grid. Use the normal profile for video and audio references or an
+explicit first frame.
+
+### Footage editing
 
 - **Motion transfer** rebuilds the full frame around the source movement.
   With H3, **Keep original people** edits the surroundings while protecting
@@ -343,7 +355,19 @@ by repeated clicks or automatically retried after an ambiguous paid submission.
 
 ## Size and timing
 
-There is one output resolution selector. LTX and Wan offer small 512 px tests,
+Open the dimensions in the composer to choose a size. **Source size** starts
+from the input dimensions. **Match source ratio** follows the input's shape
+at a chosen megapixel target. Models accept different pixel grids and canvas
+limits, so the actual dimensions shown can differ from the requested target.
+Where a recipe restores a delivery size after decoding, the working canvas
+and final output are shown separately.
+
+Add, Remove & Replace keeps these controls in its editing sidebar. Watermark
+and Subtitles use a crop scale, because those models repair a selected region
+and deliver the original frame. Interpolation keeps the source dimensions.
+Panorama/HDRI images use a fixed 2:1 canvas.
+
+For main video recipes with quality presets, LTX and Wan offer small 512 px tests,
 768 px, 720p HD and 1080p Full HD. H3 offers **720p**, **1080p Enhanced H3** and
 **1080p Native H3**. Enhanced H3 generates at 720p, releases its generation
 models, then automatically enhances each frame to 1080p. Only the completed
@@ -358,9 +382,9 @@ separate 34 MB Nomos model. Rendering does not download models. In Graph view,
 **H3 base render** opens the generation stage; after it completes,
 **H3 1080p enhancement** opens the editable native enhancement stage.
 
-720p uses a 1280 px long edge and 1080p uses 1920 px. Landscape and portrait
-source proportions are preserved. Native models require dimensions in multiples
-of 16/32/64; the final export restores the source aspect ratio at the chosen size.
+720p uses a 1280 px long edge and 1080p uses 1920 px. Both landscape and
+portrait sources are supported. The model grid and delivery options depend
+on the selected recipe.
 Generation and mask review have separate internal sizes: the 512 px review stays
 light, while rendering rereads the original footage at the selected resolution.
 

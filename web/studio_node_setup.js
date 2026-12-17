@@ -67,3 +67,7 @@ NODE_PACKS.find(pack=>pack.name==='ComfyUI').nodes.push('ImageToMask','JoinImage
 NODE_PACKS.find(pack=>pack.name==='Zura Nodes').nodes.push('H3ReferenceVideo','H3ReferenceAudio');
 
 NODE_PACKS.push({name:'ComfyUI Nvidia VFX Nodes',url:'https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes',nodes:['RTXVideoSuperResolution'],note:'Install the extension and its NVIDIA VFX runtime, then restart ComfyUI.'});
+NODE_PACKS.find(pack=>pack.name==='ComfyUI-KJNodes').nodes.push('GetImagesFromBatchIndexed');
+NODE_PACKS.find(pack=>pack.name==='ComfyUI-VideoHelperSuite').nodes.push('VHS_LoadVideoFFmpeg');
+NODE_PACKS.find(pack=>pack.name==='ComfyUI').nodes.push('TrimAudioDuration','SaveImage','BatchImagesNode','TextGenerate','ModelSamplingFlux','ImageCompositeMasked');
+NODE_PACKS.find(pack=>pack.name==='Zura Nodes').nodes.push('ZuraOpenAIImage','ZuraGeminiImage');

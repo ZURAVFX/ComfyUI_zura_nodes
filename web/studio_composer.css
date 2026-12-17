@@ -299,7 +299,7 @@
 #genj-studio .zc-tool-panel .zf-dimensions input{width:100%;min-width:0;font-variant-numeric:tabular-nums}
 #genj-studio .zc-tool-panel label{line-height:1.5}
 #genj-studio .zc-tool-panel [aria-invalid=true]{outline:1px solid var(--gs-error,#e77e70)}
-#genj-studio .zc-resolution-header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:18px}
+#genj-studio .zc-resolution-header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-bottom:12px}
 #genj-studio .zc-resolution-header strong{font-size:14px;line-height:20px}
 #genj-studio .zc-resolution-header .zc-resolution-dimensions{margin:0;color:var(--zc-text);font-size:14px;line-height:20px;white-space:nowrap}
 #genj-studio .zc-resolution-field{display:block;margin:0 0 16px;font-size:12px;color:var(--gs-muted)}
@@ -307,8 +307,14 @@
 #genj-studio .zc-resolution-field select{display:block;min-height:40px}
 #genj-studio .zc-resolution-field-heading{display:flex!important;justify-content:space-between;gap:12px;align-items:baseline}
 #genj-studio .zc-resolution-field-heading output{color:var(--zc-text)}
+#genj-studio[data-workspace] .zc-tool-panel label.zc-mp-field:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 12px}
+#genj-studio .zc-mp-field>input[type=range]{grid-column:1/-1;grid-row:2;margin:0}
+#genj-studio .zc-mp-field>.zc-resolution-readout{grid-column:2;grid-row:1;margin:0;color:var(--zc-text);white-space:nowrap}
 #genj-studio .zc-resolution-mp input[type=range]{margin:0}
 #genj-studio .zc-resolution-hint{margin:0;color:var(--gs-muted);font-size:12px;line-height:1.5}
+#genj-studio .zc-tool-panel:has(>.zc-resolution-header),#genj-studio .zc-tool-panel.zc-resolution-panel{width:min(336px,calc(100vw - 24px));max-width:100vw;box-sizing:border-box}
+#genj-studio .zc-tool-panel .zc-resolution-delivery{margin:12px 0 0;padding-top:8px;border-top:1px solid var(--gs-line);font-size:12px;line-height:1.5;color:var(--zc-text);font-variant-numeric:tabular-nums}
+#genj-studio .zc-tool-panel :is(.zc-resolution-hint,.zc-resolution-delivery):empty{display:none}
 #genj-studio .zc-tool-panel .zf-dimensions{margin:0 0 16px}
 #genj-studio .zc-resolution-field[hidden],#genj-studio .zc-tool-panel .zf-dimensions[hidden]{display:none}
 
@@ -419,26 +425,120 @@
 #genj-studio .zc-task-control[open]>summary:not(:focus-visible){outline:none!important;box-shadow:none!important}
 #genj-studio .zc-task-control:has(.zc-mode-menu :focus-visible){outline:none!important;box-shadow:none!important}
 
+#genj-studio dialog.zc-image-popup{
+  position:fixed;inset:0;margin:auto;padding:0;width:min(540px,90vw);height:min(460px,72dvh);
+  max-width:92vw;max-height:80dvh;border:1px solid var(--gs-line);border-radius:12px;overflow:hidden;
+}
+#genj-studio dialog.zc-image-popup::backdrop{background:rgb(0 0 0 / 48%)}
+#genj-studio dialog.zc-image-popup .zc-media-preview-content{padding:10px;overflow:hidden}
+#genj-studio .zp-editor-paint-layers li>img{cursor:zoom-in}
 /* Shared H3 destination switch, beside the action in both composers. */
 #genj-studio[data-workspace=video] .gs-composer #gs-action-note.zh3-error{color:var(--gs-error,#ff9687);font-size:13px;font-weight:600}
-#genj-studio .zh3-target{display:inline-flex;align-items:center;flex:none;border:1px solid var(--gs-line,#7776);border-radius:10px;padding:2px;margin-right:7px;gap:2px;background:rgba(128,128,128,.08)}
-#genj-studio .zh3-target[hidden]{display:none}
-#genj-studio .zh3-target button{padding:0 10px;height:28px;min-width:0;border:0;border-radius:7px;font:inherit;font-size:12px;font-weight:550;line-height:1;background:transparent;color:inherit;opacity:.75;cursor:pointer}
-#genj-studio .zh3-target button:hover{opacity:1}
-#genj-studio .zh3-target button[aria-pressed=true]{background:var(--gs-accent,#bafb80);opacity:1;color:#111}
-#genj-studio .zh3-target button:disabled{cursor:default}
-#genj-studio .zc-prompt-submit:has(.zh3-target:not([hidden])){flex-wrap:wrap;row-gap:5px;justify-content:flex-end;max-width:100%}
-dialog.zh3-confirm{color:#f5f5f5;background:#202123;border:1px solid #ffffff25;box-shadow:0 16px 60px #0007;border-radius:18px;padding:24px;width:min(360px,78vw);font:14px/1.45 system-ui,sans-serif;color-scheme:dark}
-dialog.zh3-confirm::backdrop{background:#0009}
-.zh3-confirm h2{font-size:23px;margin:14px 0 4px}
-.zh3-confirm p{margin:6px 0;color:#dedee1}
-.zh3-confirm small{display:block;margin-top:14px;color:#bdbfc3}
-.zh3-confirm div{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
-.zh3-confirm button{color:#fff;background:#393a3e;font:inherit;font-weight:600;cursor:pointer;padding:9px 14px;border:0;border-radius:9px}
-.zh3-confirm button:last-child{background:#bafb80;color:#121413}
-#genj-studio[data-workspace] .zdir-composer-row:has(.zh3-target:not([hidden])) .zdir-generate{width:auto;order:2;flex:none;margin:0}
-#genj-studio .zdir-composer-row .zh3-target{order:1;margin:0 0 0 6px}
-#genj-studio .zdir-composer-row:has(.zh3-target:not([hidden])) .zdir-small input[type=number]{width:76px;min-width:0}
-#genj-studio .zdir-composer-row:has(.zh3-target:not([hidden])) #zdir-seed{width:112px}
-#genj-studio[data-workspace=video]:has(.gs-composer .zh3-target button:last-child[aria-pressed=true]) :is(#gs-exit,#gs-model-downloads),
-#genj-studio[data-workspace=director]:has(.zdir-page .zh3-target button:last-child[aria-pressed=true]) #gs-exit{display:none!important}
+#genj-studio .zh3-target{display:inline-flex;align-items:center;flex:none;gap:2px;padding:2px;border:1px solid var(--gs-line);border-radius:8px;background:var(--gs-bg)}
+#genj-studio .zh3-target[hidden],#genj-studio[data-workspace] .gs-top-actions [hidden]{display:none!important}
+#genj-studio[data-workspace] .zh3-target button{display:inline-flex;align-items:center;justify-content:center;padding:0 12px;height:32px;min-height:32px;min-width:0;border:0;border-radius:6px;font:inherit;font-size:12px;font-weight:500;line-height:1;background:transparent;color:var(--gs-muted);cursor:pointer;white-space:nowrap}
+#genj-studio[data-workspace] .zh3-target button:is(:hover,:focus-visible):not(:disabled){color:var(--zc-text);background:var(--zc-hover)}
+#genj-studio[data-workspace] .zh3-target button[aria-pressed=true]{background:var(--gs-selected);color:var(--gs-accent-soft);font-weight:600}
+#genj-studio .zh3-target button:disabled{cursor:default;opacity:.6}
+#genj-studio .zh3-target button:focus-visible,dialog.zh3-confirm button:focus-visible{outline:2px solid var(--gs-focus);outline-offset:2px}
+#genj-studio .zc-prompt-submit:has(.zh3-target:not([hidden])){flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:100%}
+#genj-studio dialog.zh3-confirm{
+  box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);
+  margin:auto;padding:24px;overflow:auto;border:1px solid var(--zc-control-line);border-radius:12px;
+  background:var(--gs-panel);color:var(--zc-text);box-shadow:0 16px 48px #0005;
+  font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+}
+#genj-studio dialog.zh3-confirm::backdrop{background:#000a}
+#genj-studio dialog.zh3-confirm strong{display:block;font-size:13px;line-height:20px;color:var(--gs-muted)}
+#genj-studio dialog.zh3-confirm h2{font-size:22px;line-height:1.25;font-weight:600;margin:8px 0 12px}
+#genj-studio dialog.zh3-confirm p{margin:0 0 12px;font-size:15px;line-height:1.5;color:var(--zc-text)}
+#genj-studio dialog.zh3-confirm small{display:block;margin-top:12px;color:var(--gs-muted);font-size:14px;line-height:1.5}
+#genj-studio dialog.zh3-confirm div{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:20px}
+#genj-studio dialog.zh3-confirm div button{
+  display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:40px;
+  padding:8px 16px;border:1px solid var(--zc-control-line);border-radius:8px;
+  background:var(--gs-input);color:var(--zc-text);font-size:14px;font-weight:600;cursor:pointer;
+}
+#genj-studio dialog.zh3-confirm div button:hover{background:var(--zc-hover)}
+#genj-studio dialog.zh3-confirm:not(.zh3-local-required) div button:last-child,
+#genj-studio dialog.zh3-confirm.zh3-local-required div button:first-child{
+  background:var(--gs-accent,#caff00);border-color:transparent;color:#111;
+}
+#genj-studio #zdir-readiness[data-local-required=true]{
+  margin-top:4px;padding:8px 12px;border-left:3px solid var(--gs-accent-soft);
+  color:var(--zc-text);background:var(--gs-bg);font-size:14px;line-height:1.5;
+}
+@media(max-width:500px),(max-height:420px){
+  #genj-studio dialog.zh3-confirm{padding:16px}
+  #genj-studio dialog.zh3-confirm div{gap:8px;margin-top:16px}
+}
+@media(max-width:340px){
+  #genj-studio dialog.zh3-confirm div button{flex:1 0 100%}
+}
+#genj-studio[data-workspace] .zdir-composer-row .zdir-generate{width:auto;order:4;flex:none;margin:0;min-height:40px;padding-inline:16px;justify-content:center}
+#genj-studio .zdir-composer-row .zh3-target{order:2}
+#genj-studio .zdir-composer-row #zdir-cloud-size{order:3;width:88px;min-width:0;flex:none;height:38px}
+#genj-studio .zdir-heading-actions .zdir-tool{padding-inline:12px;min-height:36px;font-size:13px}
+#genj-studio .zdir-page .zdir-composer-row input#zdir-frames{width:76px;min-width:76px}
+#genj-studio .zdir-ruler{background:none;pointer-events:none}
+#genj-studio .zdir-ruler span{position:absolute;top:2px;border-left:1px solid var(--gs-line);padding-left:6px;color:var(--gs-muted);font-size:11px;line-height:16px;font-variant-numeric:tabular-nums}
+#genj-studio .zdir-ruler span:last-child{transform:translateX(-100%);padding:0 6px 0 0;border-left:0;border-right:1px solid var(--gs-line)}
+#genj-studio dialog.zs-setup footer .gs-primary{width:auto;display:inline-flex;align-items:center;justify-content:center;padding-inline:16px}
+@media(max-width:620px){#genj-studio .zdir-ruler span:nth-child(even):not(:last-child){display:none}}
+#genj-studio .zdir-composer-row .zdir-small input[type=number]{width:72px;min-width:0}
+#genj-studio .zdir-composer-row #zdir-seed{width:112px}
+#genj-studio .zdir-composer-row .zdir-small{font-size:12px}
+#genj-studio .zdir-composer-row .zdir-tool{padding-inline:8px;font-size:12px}
+#genj-studio .zdir-composer-row #zdir-graph{display:none}
+#genj-studio .zdir-note{font-size:12px;line-height:1.4}
+#genj-studio .zdir-composer-row .zdir-spacer{order:1}
+#genj-studio .zdir-composer-row .zc-output-choice{margin-left:auto}
+#genj-studio .zdir-composer-row:has(#zdir-cloud-switch[aria-pressed=true]) .zc-output-choice{display:none!important}
+#genj-studio .zdir-page .zdir-composer{min-width:0;gap:8px;padding:12px}
+#genj-studio[data-workspace=director] .zdir-page{grid-template-rows:max-content minmax(min(30vw,96px),1fr) max-content max-content;gap:8px}
+#genj-studio .zdir-stage .zdir-empty{max-width:420px}
+#genj-studio .zdir-composer-row #zdir-fit,#genj-studio .zdir-composer-row #zdir-recheck{color:var(--gs-accent-soft)}
+@media(max-height:780px){
+ #genj-studio[data-workspace=director] .zdir-page{padding-block:8px;gap:8px}
+ #genj-studio .zdir-page .zdir-composer{padding:8px 12px;gap:4px}
+ #genj-studio .zdir-page .zdir-composer #zdir-prompt{height:40px;min-height:40px}
+ #genj-studio .zdir-heading p{display:none}
+ #genj-studio .zdir-timeline-foot{padding-block:4px}
+ #genj-studio .zdir-page .zdir-timeline-body{height:94px}
+ #genj-studio .zdir-page .zdir-timeline-foot #zdir-playhead-frame{height:28px}
+ #genj-studio .zdir-page .zdir-timeline-foot .zdir-timeline-note:not(.is-warning){display:none}
+}
+@media(max-width:1199px){
+ #genj-studio .zdir-composer-row{gap:6px}
+ #genj-studio .zdir-composer-row #zdir-seed{width:88px}
+
+}
+@media(max-width:1140px){
+ #genj-studio .zdir-composer-row .zdir-spacer{flex-basis:100%;height:0}
+ #genj-studio .zdir-composer-row .zh3-target{margin-right:auto}
+ #genj-studio .zdir-composer-row :is(#zdir-recheck,#zdir-fit){order:2}
+}
+#genj-studio .zdir-composer-row #zdir-cloud-method{order:3;flex:none;width:146px;min-width:0;height:38px}
+#genj-studio .zdir-composer-row #zdir-cloud-size[data-engine=ltx]{width:178px}
+#genj-studio .zdir-composer-row:has(#zdir-cloud-switch[aria-pressed=true]) .zdir-generate{margin-left:auto}
+#genj-studio .zdir-deployment-review ol{list-style:none;padding:8px 12px;margin:12px 0 16px;background:var(--gs-bg);border-radius:8px;max-height:176px;overflow:auto}
+#genj-studio .zdir-deployment-review li{padding:4px 0;font-size:14px;font-variant-numeric:tabular-nums}
+#genj-studio .zdir-deployment-review a{display:inline-block;margin-top:12px;color:var(--gs-accent-soft);text-decoration:underline}
+#genj-studio .zs-setup .zs-cloud-route{margin-top:16px;border-top:1px solid var(--gs-line);padding-top:12px}
+#genj-studio .zs-setup .zs-cloud-route summary{font-size:14px;cursor:pointer;font-weight:500}
+#genj-studio .zs-setup .zs-cloud-route p{margin:8px 0;color:var(--gs-muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#genj-studio .zs-setup .zs-cloud-route button{padding:8px 12px;border-radius:8px;background:var(--gs-input);color:var(--zc-text);border:1px solid var(--gs-line)}
+#genj-studio .zs-setup .zs-cloud-route button:hover{background:var(--zc-hover)}
+/* The hosted duration and size are separate from the local sampler settings. */
+#genj-studio[data-workspace=frames] :is(#zf-cloud-size,#zf-cloud-length) {
+  appearance:auto;min-width:0;max-width:100%;height:32px;line-height:1.4;
+  color:var(--zc-text);background:transparent;border:0;font-variant-numeric:tabular-nums;
+}
+#genj-studio[data-workspace=frames] :is(#zf-cloud-size,#zf-cloud-length) option{background:var(--gs-panel);color:var(--zc-text)}
+#genj-studio[data-workspace=frames] #zf-cloud-size-control,#genj-studio[data-workspace=frames] #zf-cloud-length-control{flex:none}
+#genj-studio[data-workspace=frames] #zf-note{line-height:1.45;font-size:13px}
+#genj-studio[data-workspace=frames] #zf-receipt{background:var(--gs-input);color:var(--zc-text);border:1px solid var(--gs-line);border-radius:8px;padding:6px 12px}
+@media(max-width:1100px){
+  #genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-bottom{flex-wrap:wrap;row-gap:8px}
+  #genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-submit{margin-left:auto}
+}

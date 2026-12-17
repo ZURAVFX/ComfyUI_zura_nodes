@@ -9,7 +9,7 @@ Object.defineProperty(window.HTMLInputElement.prototype,'checked',{configurable:
 window.HTMLElement.prototype.pause=()=>{};
 const stored={},events=new Map(),calls=[];
 Object.assign(globalThis,{document,window,localStorage:{getItem:k=>stored[k],setItem:(k,v)=>stored[k]=v}});
-const owner={root:document.querySelector('#root'),studio:{close(){}},app:{},api:{apiURL:p=>p,clientId:'test',addEventListener:(n,h)=>{const previous=events.get(n);events.set(n,e=>{previous?.(e);h(e);});},fetchApi:async(path,options)=>{calls.push({path,options});const file=options.body.get('image')||options.body.get('file');return {ok:true,json:async()=>path==='/upload/image'?{name:file.name,subfolder:'zura_references'}:{file:'zura_references/'+file.name,has_audio:true}};}},fetch:async(path,body)=>{calls.push({path,body});if(path==='/zura/studio/loras/apply')return {graph:{...body.graph,custom_test:{class_type:'LoraLoaderModelOnly',inputs:{}}}};if(path==='/prompt')return {prompt_id:'ref-job'};if(path==='/queue')return {queue_running:[[0,'ref-job']],queue_pending:[]};return {};}};
+const owner={root:document.querySelector('#root'),studio:{close(){}},app:{},api:{apiURL:p=>p,clientId:'test',addEventListener:(n,h)=>{const previous=events.get(n);events.set(n,e=>{previous?.(e);h(e);});},fetchApi:async(path,options)=>{calls.push({path,options});const file=options.body.get('image')||options.body.get('file');return {ok:true,json:async()=>path==='/upload/image'?{name:file.name,subfolder:'zura_references'}:{id:'video-id',file:'zura_references/'+file.name,duration:file.name==='short.mp4'?2.375:64.5,has_audio:true}};}},fetch:async(path,body)=>{calls.push({path,body});if(path==='/zura/studio/loras/apply')return {graph:{...body.graph,custom_test:{class_type:'LoraLoaderModelOnly',inputs:{}}}};if(path==='/prompt')return {prompt_id:'ref-job'};if(path==='/queue')return {queue_running:[[0,'ref-job']],queue_pending:[]};return {};}};
 const ui=new ReferenceVideoWorkspace(owner);ui.startPolling=()=>{};
 assert.ok(VIDEO_WORKFLOWS.some(([id])=>id==='references'));
 assert.equal(ui.$('generate').disabled,true);
@@ -20,6 +20,9 @@ assert.equal(ui.page.querySelector('#zf-prompt'),null,'References have independe
 const file=(name,type='image/png')=>new File(['test'],name,{type});
 await ui.uploadFiles([file('face.png'),file('coat.png'),file('motion.mp4','video/mp4'),file('voice.wav','audio/wav')]);
 assert.equal(ui.assets.images.length,2);assert.equal(ui.assets.videos.length,1);assert.equal(ui.assets.audios.length,1);
+assert.equal(ui.assets.videos[0].sourceDuration,64.5);
+assert.equal(ui.config().videos[0].duration,3,'Use the reference window even when the uploaded footage runs over a minute');
+assert.match(ui.$('ref-timing').textContent,/64\.50s source/);
 assert.equal(calls.filter(c=>c.path==='/upload/image').length,3);assert.equal(calls.filter(c=>c.path==='/zura/studio/upload?kind=video').length,1);
 assert.equal(ui.$('audio-direction-control').hidden,false);
 assert.equal(ui.$('audio-direction').value,'','Audio remains reference-only until explicitly selected');
@@ -32,6 +35,22 @@ assert.equal(ui.config().firstFrame,'zura_references/coat.png');
 assert.match(ui.$('image-slot').querySelector('img').src,/coat.png/,'Preview the chosen first frame');
 assert.match(ui.$('assets').querySelector('[data-preview-kind=images][data-preview-index="1"]').textContent,/Picture 2.*First frame/);
 assert.equal(calls.filter(c=>c.path==='/prompt').length,0,'Selecting an anchor does not submit a job');
+{
+  const image=ui.assets.images[1],first=ui.assets.images[0];
+  ui.rememberVisualSize(image,721,1281);ui.rememberVisualSize(first,2048,512);
+  ui.$('size-preset').value='source_size';ui.$('size-preset').onchange();
+  let c=ui.config();assert.deepEqual([c.outputWidth,c.outputHeight],[722,1282]);
+  let g=ui.build({...c,prompt:'Animate the portrait'});
+  assert.equal(g.fit_first.inputs.crop,'disabled');
+  assert.deepEqual([g.restore_size.inputs.width,g.restore_size.inputs.height],[722,1282]);
+  assert.equal(g.video.inputs.images[0],'restore_size');
+  assert.equal(ui.$('size-label').textContent,'722 × 1282');
+  ui.$('size-preset').value='source';ui.$('size-preset').onchange();ui.$('megapixels').value='0.55';ui.$('megapixels').onchange();
+  c=ui.config();assert.ok(c.outputWidth<c.outputHeight);assert.ok(Math.abs(c.outputWidth*c.outputHeight/1e6-.55)<.01);
+  ui.$('first-frame').value='';ui.$('first-frame').onchange();assert.ok(ui.config().outputWidth>ui.config().outputHeight);
+  ui.$('size-preset').value='landscape';ui.$('size-preset').onchange();assert.equal(ui.config().outputWidth,undefined);
+  ui.$('first-frame').value=image.file;ui.$('first-frame').onchange();
+}
 ui.$('audio-direction').value='audio:zura_references/voice.wav';ui.$('audio-direction').dispatchEvent(new window.Event('change'));
 assert.equal(ui.config().audioDriver,'audio:zura_references/voice.wav');
 ui.render();assert.equal(ui.$('audio-direction').value,ui.config().audioDriver);
@@ -46,6 +65,11 @@ ui.$('prompt').value='';ui.render();
 assert.match(ui.$('assets').textContent,/<Picture 1>/);assert.match(ui.$('assets').textContent,/<Picture 2>/);assert.match(ui.$('assets').textContent,/<Video 1>/);assert.match(ui.$('assets').textContent,/<Audio 1>/);
 assert.match(ui.$('ref-timing').textContent,/first 3 seconds/);
 const duration=ui.$('ref-timing').querySelector('[data-ref-field="duration"][data-kind="videos"]');duration.value=4;duration.dispatchEvent(new window.Event('change',{bubbles:true}));assert.equal(ui.config().videos[0].duration,4);
+assert.equal(ui.$('ref-timing').querySelector('[data-ref-field="duration"][data-kind="videos"]'),duration,'Timing edits preserve the active control');
+const start=ui.$('ref-timing').querySelector('[data-ref-field="start"]');
+start.value='64.4';start.dispatchEvent(new window.Event('change',{bubbles:true}));
+assert.match(ui.$('note').textContent,/five frames after the start time/);
+start.value='2';start.dispatchEvent(new window.Event('change',{bubbles:true}));
 const before=calls.length;
 await ui.uploadFiles(Array.from({length:8},(_,i)=>file(`too-many-${i}.png`)));
 assert.equal(calls.length,before,'Reject the entire over-limit batch before any upload');assert.match(ui.$('message').textContent,/up to 9 images/);
@@ -81,6 +105,16 @@ ui.job=null;ui.$('model').value='viggle';ui.$('model').dispatchEvent(new window.
 ui.save();const restored=new ReferenceVideoWorkspace({...owner,root:document.createElement('section')});assert.equal(restored.config().model,'viggle');assert.equal(restored.assets.images.length,2);assert.equal(restored.assets.videos[0].duration,4);assert.equal(restored.config().prompt,ui.config().prompt);
 assert.equal(restored.config().audioDriver,'audio:zura_references/voice.wav');
 assert.equal(restored.config().firstFrame,'zura_references/coat.png');
+const legacyDraft=JSON.parse(stored['zura-reference-video-v1']);
+delete legacyDraft.assets.videos[0].sourceDuration;
+legacyDraft.assets.videos[0].duration=64.5;
+stored['zura-reference-video-v1']=JSON.stringify(legacyDraft);
+const repaired=new ReferenceVideoWorkspace({...owner,root:document.createElement('section')});
+assert.equal(repaired.config().videos[0].duration,3);
+assert.equal(repaired.config().videos[0].sourceDuration,64.5);
+await repaired.uploadFiles([file('short.mp4','video/mp4')],'videos');
+assert.equal(repaired.config().videos.at(-1).duration,2.375,'Use the exact source duration for a clip between two and three seconds');
+repaired.close();
 await ui.uploadFiles([file('second.wav','audio/wav')]);
 ui.$('audio-direction').value='audio:zura_references/second.wav';ui.$('audio-direction').dispatchEvent(new window.Event('change'));
 ui.$('assets').querySelector('[data-remove-kind="audios"][data-remove-index="0"]').click();
@@ -99,7 +133,8 @@ const fastUi=new ReferenceVideoWorkspace({...owner,root:document.createElement('
 fastUi.assets.images=[{file:'refs/person.png',filename:'person.png'}];fastUi.$('prompt').value='A man waves.';fastUi.availability={ready:true};
 assert.equal(fastUi.$('speedup').value,'turbo','New users keep the established preset');
 assert.equal(fastUi.$('speedup').closest('.zc-tool-group').getAttribute('aria-label'),'Model and workflow','Preset stays next to the model, outside advanced settings');
-fastUi.$('speedup').value='progressive';fastUi.$('speedup').dispatchEvent(new window.Event('change'));
+fastUi.$('length').value='226';fastUi.$('speedup').value='progressive';fastUi.$('speedup').dispatchEvent(new window.Event('change'));
+assert.equal(fastUi.config().frames,124,'A long clip switches to the closest supported draft length');
 assert.equal(fastUi.loras.family(),'h3','FastH3 uses explicitly validated H3 model-only adapters');
 assert.deepEqual(fastUi.loras.value(),[],'FastH3 never adds a LoRA by default');
 assert.equal(fastUi.$('profile-note').hidden,false);assert.match(fastUi.$('profile-note').textContent,/softer.*detail.*framing/i);
@@ -109,6 +144,11 @@ assert.equal(fastUi.$('ref-size').value,'match');assert.equal(fastUi.$('ref-size
 assert.equal(fastUi.$('length').querySelector('[value="141"]').disabled,true);
 assert.equal(fastUi.page.querySelector('[data-add="videos"]').disabled,true);
 assert.equal(fastUi.page.querySelector('[data-add="images"]').disabled,false);
+assert.equal(fastUi.$('first-frame').disabled,true);
+const uploadsBefore=calls.filter(call=>call.path.includes('upload')).length;
+await fastUi.uploadFiles([file('accidental.wav','audio/wav'),file('motion.mp4','video/mp4')]);
+assert.equal(calls.filter(call=>call.path.includes('upload')).length,uploadsBefore,'Dropping unsupported FastH3 inputs does not upload them');
+assert.match(fastUi.$('message').textContent,/FastH3 draft accepts images/);
 fastUi.$('length').value='141';fastUi.render();assert.equal(fastUi.$('generate').disabled,true);assert.match(fastUi.$('note').textContent,/2.33–5.17/);
 fastUi.$('length').value='56';fastUi.loras.setValue([{name:'custom-h3.safetensors',strength:.2,confirm_unknown:true}]);fastUi.render();assert.match(fastUi.$('profile-note').textContent,/experimental/);fastUi.save();const fastProgress=events.get('progress');
 const savedFast=new ReferenceVideoWorkspace({...owner,root:document.createElement('section')});assert.equal(savedFast.config().speedup,'progressive');assert.equal(savedFast.$('profile-note').hidden,false);savedFast.close();
@@ -120,3 +160,15 @@ fastUi.job=null;fastUi.$('speedup').value='turbo';fastUi.$('speedup').dispatchEv
 assert.equal(fastUi.$('profile-note').hidden,true);assert.equal(fastUi.$('length').querySelector('[value="141"]').disabled,false);assert.equal(fastUi.page.querySelector('[data-add="videos"]').disabled,false);assert.ok(fastUi.build().turbo);
 fastUi.close();
 console.log('Reference video UI: independent state, native ingredients, batch limits, image paste, removal, reference timing, submission, owned progress/cancel and draft recovery pass.');
+
+{
+  const old={filename:'older.mp4',file:'zura_references/older.mp4',name:'older.mp4',subfolder:'zura_references'};
+  const legacy=new ReferenceVideoWorkspace(owner);legacy.assets={videos:[old],images:[],audios:[]};
+  let reads=0;
+  legacy.fetch=async()=>{reads++;return {width:1080,height:1920};};
+  legacy.render();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(old.width,1080);assert.equal(old.height,1920);assert.equal(reads,1);
+  legacy.$('size-preset').value='source_size';legacy.$('size-preset').onchange();
+  assert.deepEqual([legacy.config().outputWidth,legacy.config().outputHeight],[1080,1920]);
+  legacy.close();
+}

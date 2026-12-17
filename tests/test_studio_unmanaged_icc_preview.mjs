@@ -98,7 +98,7 @@ const previewStore=createDisplayTransformStore({getItem:()=>null,setItem(){}}),q
 const originalBridge={closed:false,source:{...source,frameCount:1},studio:{container:root},session:{id:'a'.repeat(32),capability:'b'.repeat(64)},
   api:{fetchApi:async path=>path.includes('/display-config')?{ok:true,json:async()=>config}:{ok:true,blob:async()=>new Blob(['raw'])}}};
 const originalView=new AEFloatDisplay(originalBridge,{store:previewStore,frameCount:1});await originalView.openInline(root);
-previewStore.choose(UNMANAGED_ICC_DISPLAY);await flush();
+previewStore.registerCatalogue([UNMANAGED_ICC_DISPLAY]);assert.equal(previewStore.choose(UNMANAGED_ICC_DISPLAY),true);await flush();
 assert.equal(originalView.selectView.value,'Raw','An original AE FLOAT preview uses the real Raw view for unmanaged display.');
 originalView.close();
 const oldBitmap=globalThis.createImageBitmap;let closedBitmaps=0;
@@ -107,10 +107,11 @@ const localStore=createDisplayTransformStore({getItem:()=>null,setItem(){}}),loc
 const resultView=new AEFloatDisplay(local,{store:localStore,frameCount:1,unmanagedICC:true,defaultAEModelView:true,
   configRequest:async()=>({ok:true,json:async()=>config}),
   frameRequest:async query=>{queries.push(query.toString());return {ok:true,blob:async()=>new Blob(['sdr-preview'])};}});
-await resultView.openInline(root);assert.equal(closedBitmaps,1,'None includes only the verified AE unmanaged baseline for this result');
-localStore.choose(UNMANAGED_ICC_DISPLAY);await flush();
+await resultView.openInline(root);assert.equal(closedBitmaps,0,'Expanded Preserve RGB preview does not apply a client-side gamma adjustment');
+const requestedFrames=queries.length;
+localStore.registerCatalogue([UNMANAGED_ICC_DISPLAY]);assert.equal(localStore.choose(UNMANAGED_ICC_DISPLAY),true);await flush();
 assert.match(queries.at(-1),/view=Raw/,'Expanded SDR preview requests a real backend view.');
-assert.equal(closedBitmaps,2,'The explicit AE viewer choice uses the same display-only inverse.');
-assert.deepEqual(lastPixels.slice(0,4),[32,34,36,77]);resultView.close();globalThis.createImageBitmap=oldBitmap;
+assert.equal(queries.length,requestedFrames,'An old transform preference cannot replace the raw preview');
+assert.equal(closedBitmaps,0,'The raw preview retains the server pixels');resultView.close();globalThis.createImageBitmap=oldBitmap;
 URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;
 console.log('Verified ICC unmanaged display: exact EOTF, shared option, still/video overlays, Paint Area bitmap below mask, unchanged sources passed');

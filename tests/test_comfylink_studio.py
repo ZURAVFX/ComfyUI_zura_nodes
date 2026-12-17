@@ -588,6 +588,39 @@ class StudioHTTPTest(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get(self.route(session, '/result-files/0'), headers={DOWNLOAD_HEADER: descriptor['downloadCapability']})
         self.assertEqual(response.status, 403)
 
+    async def test_playhead_clicks_are_scoped_and_retries_reuse_the_layer(self):
+        self.grant_override['capabilities'] = {'source':True, 'transfer':True, 'playheadImport':True}
+        session,headers=await self.create()
+        url=self.route(session,'/playhead')
+        (self.outputs/'take.png').write_bytes(b'fixture for mocked importer')
+        body={'requestId':'a'*32,'master':{'type':'output','subfolder':'','filename':'take.png'}}
+        project=str(self.root/'shot.aep')
+        with patch.object(self.service,'broker_json',return_value={'project':project}), patch('comfylink.playhead_import.import_master',side_effect=[101,102]) as imported:
+            for key,wanted in [('a',101),('a',101),('b',102)]:
+                response=await self.client.post(url,headers=headers,json={**body,'requestId':key*32})
+                self.assertEqual(response.status,200)
+                self.assertEqual((await response.json())['layerId'],wanted)
+            self.assertEqual(imported.call_count,2)
+            invalid={**body,'master':{**body['master'],'filename':'../take.png'}}
+            self.assertEqual((await self.client.post(url,headers=headers,json=invalid)).status,422)
+            self.assertEqual((await self.client.post(url,json=body)).status,403)
+
+    async def test_movie_import_uses_linked_comp_and_original_work_area(self):
+        self.grant_override['capabilities']={'source':True,'transfer':True,'playheadImport':True}
+        session,headers=await self.create()
+        self.service.sessions[session['id']].source={'sourceTransfer':{'sourceStart':{'numerator':15,'denominator':30}}}
+        file=self.outputs/'finished.mov'
+        file.write_bytes(b'fixture for mocked importer')
+        project=str(self.root/'source.aep')
+        body={'requestId':'c'*32,'master':{'type':'output','subfolder':'','filename':file.name}}
+        with patch.object(self.service,'broker_json',return_value={'project':project,'compId':17}), patch('comfylink.playhead_import.import_master',return_value=41) as imported:
+            url=self.route(session,'/import-to-comp')
+            response=await self.client.post(url,headers=headers,json=body)
+            self.assertEqual(response.status,200)
+            imported.assert_called_once_with(file,project,{'name':'AE layer','start':.5,'compId':17})
+            self.assertEqual((await self.client.post(url,headers=headers,json=body)).status,200)
+            self.assertEqual(imported.call_count,1)
+
     async def test_foreign_or_unsupported_result_retains_pending(self):
         session, headers = await self.create()
         (self.outputs / 'unsupported.bin').write_bytes(b'not media')

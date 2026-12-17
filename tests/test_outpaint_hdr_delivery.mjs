@@ -65,7 +65,11 @@ ui.close();ui.open();await tick();assert.equal(calls.filter(c=>c.path==='/zura/s
 hdrState='complete';await ui.hdrDelivery.client.poll();
 assert.equal(ui.$('download').hidden,false);assert.equal(ui.$('download-exr').hidden,false);assert.equal(ui.$('download-sdr').hidden,false);
 assert.match(ui.result.src,/view.mp4/);assert.match(ui.$('status').textContent,/preview is SDR/);
-ui.$('width').value='1280';ui.$('width').oninput();
+const setDimension=(axis,value)=>{
+  const field=ui.sizePicker.$(axis);
+  field.dispatchEvent(new window.Event('focus'));field.value=value;field.commitDimension();
+};
+setDimension('width','1280');
 assert.equal(ui.hdrRecord,null,'Changing canvas geometry releases the previous result');
 assert.equal(storage.has('zura-outpaint-hdr-record'),false);assert.equal(ui.$('download-sdr').hidden,true);
 ui.close();ui.open();await tick();assert.equal(ui.result.hidden,true,'Reopening cannot restore a result from prior geometry');

@@ -139,8 +139,11 @@ class HDRPerformanceTests(unittest.TestCase):
                 self.assertEqual('zura_hdr_archive' in graph, output != 'hlg_video')
                 self.assertEqual('zura_hdr_save_video' in graph, output != 'acescg_exr')
                 if output != 'acescg_exr':
-                    self.assertEqual(graph['zura_hdr_video']['inputs']['bit_depth'], 10)
-                    self.assertEqual(graph['zura_hdr_hlg']['inputs']['image'], ['delivery_size', 0])
+                    save = graph['zura_hdr_save_video']
+                    self.assertEqual(save['class_type'],'ZuraHDRSaveProRes4444')
+                    self.assertEqual(save['inputs']['source_space'],'acescct')
+                    self.assertEqual(save['inputs']['images'], ['delivery_size', 0])
+                    self.assertNotIn('zura_hdr_hlg', graph)
                 if output != 'hlg_video':
                     self.assertEqual(graph['zura_hdr_archive']['inputs']['images'], ['delivery_size', 0])
                 self.assertNotEqual(graph['preview_video']['inputs']['images'], ['delivery_size', 0])

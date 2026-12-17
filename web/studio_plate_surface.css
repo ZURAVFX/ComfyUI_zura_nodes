@@ -4,16 +4,36 @@
 #genj-studio .zplate-surface{box-sizing:border-box;height:100%;min-height:0;display:grid;grid-template-columns:104px minmax(0,1fr) 280px;grid-template-rows:46px minmax(0,1fr);grid-template-areas:"header header header" "rail stage side";gap:0;background:var(--gs-bg);font-size:13px}
 #genj-studio .zpx-header{grid-area:header;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--gs-line);background:var(--gs-panel)}
 #genj-studio .zpx-header>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gs-muted)}
+#genj-studio .zpx-header>[data-plate-spec][hidden]{display:none}
+#genj-studio .zpx-header>[data-plate-spec][hidden]~[data-plate-side-toggle]{margin-inline-start:auto}
 #genj-studio .zpx-rail{box-sizing:border-box;grid-area:rail;min-width:0;padding:10px 8px;border-right:1px solid var(--gs-line);background:var(--gs-panel);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 #genj-studio .zpx-rail :is(button,input,label,[data-plate-brushes]){box-sizing:border-box;min-width:0;max-width:100%}
 #genj-studio .zpx-rail .zplate-actions{display:flex;flex-direction:column;padding:0;margin:0;border:0;background:transparent;gap:8px;width:100%}
 #genj-studio .zpx-stage{grid-area:stage;display:flex;flex-direction:column;min-width:0;min-height:0}
+#genj-studio .zpx-clean-scope{flex:none;min-width:0;margin:8px 12px;padding:0;border:0}
+#genj-studio .zpx-clean-scope[hidden]{display:none}
+#genj-studio .zpx-clean-scope legend{padding:0;margin:0 0 6px;font-weight:600}
+#genj-studio .zpx-clean-scope>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#genj-studio .zpx-clean-scope button{display:grid;gap:2px;min-width:0;padding:6px 10px;text-align:left;background:var(--gs-panel);border:1px solid var(--gs-line)}
+#genj-studio .zpx-clean-scope button[aria-pressed=true]{background:var(--gs-selected);border-color:var(--gs-accent)}
+#genj-studio .zpx-clean-scope button small{font-size:11px;color:var(--gs-muted)}
+#genj-studio .zpx-legacy-scope{flex:none;margin:4px 12px 8px;color:var(--gs-muted);font-size:12px}
 #genj-studio .zpx-prompt{display:flex;align-items:center;gap:8px;padding:10px 12px;flex:none;border-bottom:1px solid var(--gs-line)}
 #genj-studio .zpx-prompt textarea{flex:1;min-width:0;height:48px;min-height:48px!important;max-height:100px;resize:vertical;padding:8px;border:1px solid var(--gs-line);border-radius:6px;background:var(--gs-input);color:var(--zc-text);font:inherit}
 #genj-studio .zplate-surface button,#genj-studio .zplate-surface select{font:inherit;min-height:32px;border-radius:6px}
 #genj-studio .zpx-prompt button{flex:none;padding:8px 12px}
 #genj-studio .zpx-view{position:relative;flex:1;min-height:220px;overflow:hidden;background:var(--zc-canvas,#111)}
 #genj-studio .zpx-view>.zf-viewer{position:absolute!important;inset:0;width:100%!important;max-width:none!important;height:100%!important;min-height:0!important;margin:0!important;border:0;border-radius:0}
+#genj-studio .zplate-selection-tools :is([data-tool=brush],[data-tool=protect],[data-tool=pan]){
+  gap:6px;min-height:32px;padding:4px 8px;border:1px solid transparent;border-radius:6px;
+}
+#genj-studio .zplate-surface [data-plate-area-tool][aria-pressed=true]{
+  background:var(--gs-selected);color:var(--gs-focus);border-color:var(--gs-focus);
+}
+#genj-studio .zplate-surface [data-plate-area-tool]>svg{width:16px;height:16px}
+#genj-studio .zplate-selection-tools :is([data-tool=brush],[data-tool=protect],[data-tool=pan])>span{
+  position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none;
+}
 #genj-studio .zpx-stage>[data-plate-timeline]{flex:none;max-height:190px;overflow:hidden}
 #genj-studio .zpx-stage .zp-editor-timeline-host{width:100%;max-width:none;margin:0;display:block!important}
 #genj-studio .zpx-side{grid-area:side;min-width:0;min-height:0;overflow:auto;padding:12px;border-left:1px solid var(--gs-line);background:var(--gs-panel)}
@@ -96,7 +116,6 @@
 #genj-studio .zplate-surface:not(.has-source) #zps-empty h3{margin:0;font-size:20px}
 @media(max-width:700px){#genj-studio .zplate-surface .zpx-prompt{grid-template-columns:minmax(0,1fr) auto}#genj-studio .zplate-surface .zpx-prompt textarea{grid-column:1/-1}}
 
-#genj-studio .zpx-model-name{color:var(--zc-text);padding:6px 0;font-size:13px}
 #genj-studio .zpx-properties label{font-size:12px;line-height:1.5}
 #genj-studio .zpx-side .zps-models-status:empty,#genj-studio .zpx-status:empty{display:none}
 #genj-studio .zpx-header button{white-space:nowrap}
@@ -155,6 +174,13 @@
 #genj-studio .zpx-side .zp-editor-paint-layers li>div>strong,#genj-studio .zpx-side .zp-editor-paint-layers li>div>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:15px}
 #genj-studio .zpx-side .zp-editor-paint-layers .zp-layer-visibility{grid-column:2!important;grid-row:1!important}
 #genj-studio .zpx-side .zp-editor-paint-layers .zpx-layer-delete{grid-column:5!important;grid-row:1!important}
+#genj-studio .zpx-side .zp-editor-paint-layers li:has(>.zpx-layer-solo){grid-template-columns:16px 28px 32px minmax(0,1fr) 36px 28px!important}
+#genj-studio .zpx-side .zp-editor-paint-layers li:has(>.zpx-layer-solo)>.zpx-layer-delete{grid-column:6!important}
+#genj-studio .zpx-side .zp-editor-paint-layers .zpx-layer-solo{grid-column:5!important;grid-row:1!important;min-width:0!important;min-height:28px;padding:2px 4px;font-size:11px}
+#genj-studio dialog.zc-image-popup img.zpx-transparency-preview{
+ width:auto;height:auto;max-width:100%;max-height:calc(86dvh - 100px);
+ background:#fff repeating-conic-gradient(#d3d3d3 0% 25%,#fff 0% 50%) 0 0/24px 24px;
+}
 #genj-studio .zpx-side .zp-editor-paint-layers :is(.zp-layer-visibility,.zpx-layer-delete,.zpx-layer-drag){min-width:0!important;width:28px!important;height:28px;min-height:28px;padding:4px;border:0;background:transparent}
 #genj-studio .zpx-side .zp-editor-paint-layers .zpx-layer-drag{grid-column:1!important;grid-row:1!important;width:16px!important;padding:0;cursor:grab;color:var(--gs-muted)}
 #genj-studio .zpx-side .zp-editor-paint-layers button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
@@ -232,6 +258,7 @@
 #genj-studio .zpx-processing input[type=range]{width:100%;min-width:0;height:24px;margin:0;accent-color:var(--gs-accent)}
 #genj-studio .zpx-processing [data-plate-processing-native]{min-height:28px;padding:3px 8px;font-size:11px;white-space:nowrap}
 #genj-studio .zpx-processing [data-plate-processing-native][aria-pressed=true]{color:var(--gs-accent);background:var(--gs-selected)}
+#genj-studio [data-plate-image-resolution] summary{display:flex;align-items:center;justify-content:space-between;min-height:36px;gap:8px;color:var(--zc-text);font-variant-numeric:tabular-nums}
 
 #genj-studio .zpx-stage>.zp-editor-import-review{flex:none;margin:0;padding:10px 12px;font-size:13px}
 #genj-studio .zpx-stage>.zpx-status{flex:none;margin:0}

@@ -1,10 +1,10 @@
-import {applyComposerPatterns,disposeComposerPatterns} from './studio_composer_patterns.js';
+import {applyComposerPatterns,decorateComposerSubtree,disposeComposerPatterns} from './studio_composer_patterns.js';
 /** Shared stage indicator. Reads existing workflow state; never starts jobs. */
 import {nativeHDRRoute} from './studio_hdr_capabilities.js';
 const running=w=>!!(w?.job||w?.pendingSubmission||w?.submitting||w?.busy===true||w?.project?.phase==='working');
 const flow=(id,title,labels,active,raw)=>({id,title,labels,active,raw});
 const reference=w=>w?.ltxReference?.()||w?.selected?.();
-const hasResult=w=>!!(w?.selectedResult||w?.selectedTake||w?.result);
+const visibleTake=w=>w?.attachmentPreview?.panel||w?.$?.('result')?.hidden?null:w?.selectedResult;
 
 export function characterSwapStage(s){
   if(!s?.source)return 0;
@@ -26,7 +26,8 @@ export function workflowProgress(owner){
   }
   if(mode==='image'&&owner.outpaintGuide?.request)mode='outpaint';
   if(mode==='paintout'){
-    w=owner.paintout;const action=plate?.action||'remove',remove=action==='remove',labels=remove?['Source','Trim clip','Mask','Clean frames','Video','Result']:['Source','Trim clip','Paint frame','Video','Result'];
+    w=owner.paintout;const action=plate?.action||'remove',remove=action==='remove',full=remove&&w?.state?.mode==='full'&&!plate?.usesVideoRunner?.();
+    const labels=full?['Source','Trim clip','Video','Result']:remove?['Source','Trim clip','Mask','Clean frames','Video','Result']:['Source','Trim clip','Paint frame','Video','Result'];
     const result=!!w?.result,busy=running(w)||running(plate?.runner),anchors=w?.state?.anchors||[];
     const accepted=anchors.some(a=>a.file&&a.enabled!==false),stage=w?.editor?.stage;
     let active=!w?.state?.source?0:busy?labels.length-2:result?labels.length-1:1;
@@ -34,10 +35,11 @@ export function workflowProgress(owner){
       if(!w.state.clipTrimConfirmed||stage==='trim')active=1;
       else if(owner.mode==='image')active=2;
       else if(result&&(stage==='render'||!stage))active=labels.length-1;
+      else if(full)active=2;
       else if(remove)active=stage==='render'?4:stage==='clean'?3:2;
       else active=accepted?3:2;
     }
-    view=flow('plate-'+action,remove?'Remove':action==='paint'?'Add':'Replace',labels,active,w?.result);
+    view=flow('plate-'+action,full?'Full clean plate':remove?'Remove':action==='paint'?'Add':'Replace',labels,active,w?.result);
   }else if(mode==='switch_x'){
     w=owner.switchX;const environment=w?.environment;
     if(environment&&w.config.subjectDetail){
@@ -63,6 +65,8 @@ export function workflowProgress(owner){
     w=owner.upscale;view=flow(mode,'Upscale video',['Source','Upscale','Result'],running(w)?1:w?.result?2:0,w?.result);
   }else if(mode==='interpolation'){
     w=owner.interpolation;view=flow(mode,'Frame interpolation',['Source','Settings','Interpolate','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
+  }else if(mode==='face_fix'){
+    w=owner.face_fix;view=flow(mode,'Face Fix',['Source','Portrait','Repair','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='alpha'||mode==='passes'){
     w=owner[mode];view=flow(mode,mode==='passes'?'Extract passes':'Extract alpha',['Source','Settings','Extract','Result'],!w?.source?0:running(w)?2:w?.result?3:1,w?.result);
   }else if(mode==='hdr'){
@@ -71,11 +75,11 @@ export function workflowProgress(owner){
     w=owner.paint_vfx;const keys=w?.state?.keys||[],painted=[0,(w?.state?.frames||1)-1].every(frame=>keys.some(key=>key.frame===frame&&key.painted&&key.image));
     view=flow(mode,'Paint VFX',['Paint frames','Video','Result'],running(w)?1:w?.result?2:painted?1:0,w?.result);
   }else if(mode==='frames'){
-    w=owner.frames;const assets=w?.assets||{},ready=!!assets.first;
-    view=flow(mode,'First and last frame',['Frames','Settings','Video','Result'],running(w)?2:hasResult(w)?3:ready?1:0,w?.selectedTake||w?.selectedResult||w?.result);
+    w=owner.frames;const assets=w?.assets||{},ready=!!assets.first,take=visibleTake(w);
+    view=flow(mode,'First and last frame',['Frames','Settings','Video','Result'],running(w)?2:take?3:ready?1:0,take);
   }else if(mode==='references'){
-    w=owner.referencesVideo;const assets=w?.assets||{},ready=!!(assets.images?.length||assets.videos?.length||assets.audios?.length);
-    view=flow(mode,'Reference to video',['References','Settings','Video','Result'],running(w)?2:hasResult(w)?3:ready?1:0,w?.selectedTake||w?.selectedResult||w?.result);
+    w=owner.referencesVideo;const assets=w?.assets||{},ready=!!(assets.images?.length||assets.videos?.length||assets.audios?.length),take=visibleTake(w);
+    view=flow(mode,'Reference to video',['References','Settings','Video','Result'],running(w)?2:take?3:ready?1:0,take);
   }else if(mode==='director'){
     w=owner.director;view=flow(mode,'Director',['Plan shots','Generate','Result'],running(w)?1:w?.resultView&&w?.selectedResult?2:0,w?.resultView?w?.selectedResult:null);
   }else if(mode==='image'){
@@ -127,12 +131,27 @@ export class StudioWorkflowProgress{
     this.nav=doc.createElement('nav');this.nav.className='zc-workflow-progress';this.nav.setAttribute('aria-label','Workflow progress');this.nav.hidden=true;
     const anchor=owner.outputSettings?.delivery?.element||this.root.querySelector('.gs-top');if(anchor)anchor.after(this.nav);else this.root.prepend(this.nav);
     const Observer=doc.defaultView?.MutationObserver||globalThis.MutationObserver;
-    if(Observer){this.observer=new Observer(records=>{if(records.every(record=>this.nav===record.target||this.nav.contains(record.target)))return;this.schedule();});this.observer.observe(this.root,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','data-workspace','data-stage']});}
+    applyComposerPatterns(this.root);
+    if(Observer){this.observer=new Observer(records=>{
+      let refresh=false;
+      const added=new Set();
+      for(const record of records){
+        if(this.nav.contains(record.target))continue;
+        refresh=true;
+        for(const node of record.addedNodes||[])if(node.nodeType===1&&this.root.contains(node)&&!this.nav.contains(node))added.add(node);
+      }
+      for(const node of added){
+        let parent=node.parentElement;
+        while(parent&&parent!==this.root&&!added.has(parent))parent=parent.parentElement;
+        if(!added.has(parent))decorateComposerSubtree(node);
+      }
+      if(refresh)this.schedule();
+    });this.observer.observe(this.root,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','data-workspace','data-stage']});}
     this.sync();
   }
   schedule(){if(this.closed||this.queued)return;this.queued=true;queueMicrotask(()=>{this.queued=false;this.sync();});}
   sync(){
-    if(this.closed)return;applyComposerPatterns(this.root);const view=workflowProgress(this.owner);this.nav.hidden=!view;if(!view)return;
+    if(this.closed)return;const view=workflowProgress(this.owner);if(this.nav.hidden!==!view)this.nav.hidden=!view;if(!view)return;
     view.navigation=workflowNavigation(this.owner,view);renderWorkflowSteps(this.nav,view);
   }
 

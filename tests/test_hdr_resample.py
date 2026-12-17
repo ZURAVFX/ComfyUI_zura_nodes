@@ -84,7 +84,7 @@ class HDRResampleTests(unittest.TestCase):
         # Frame-coded lossless RGB allows checking source frame identity across
         # the entire trim, independently of either colour conversion or H.264.
         for rate, expected_first in [('25',8), ('30000/1001',9), ('60',19)]:
-            with self.subTest(rate=rate), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(rate=rate), tempfile.TemporaryDirectory() as tmp, patch.object(folder_paths,'get_input_directory',return_value=tmp):
                 path=Path(tmp)/'coded.mkv'
                 raw=np.stack([np.full((16,16,3),i*512,dtype='<u2') for i in range(120)])
                 subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgb48le',

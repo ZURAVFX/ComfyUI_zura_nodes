@@ -54,6 +54,16 @@ length.open=true;menu.open=true;menu.dispatchEvent(new window.Event('toggle',{bu
 key(menu.querySelector('summary'),'ArrowDown');assert.equal(menuFocus,'A');
 key(menu.querySelector('button'),'ArrowDown');assert.equal(menuFocus,'B','Keyboard navigation skips unavailable or hidden choices');
 key(menu.querySelector('button'),'End');assert.equal(menuFocus,'B');key(menu.querySelector('button'),'Home');assert.equal(menuFocus,'A');
+const filter=document.createElement('label');
+filter.className='zc-mode-search';filter.innerHTML='<input type="search"/>';
+menu.querySelector('.zc-workflow-menu').prepend(filter);
+const search=filter.firstChild;
+let scrolled=false,selected=0;
+menu.querySelector('button').scrollIntoView=()=>{scrolled=true;};
+menu.querySelector('button').onclick=()=>selected++;
+key(search,'ArrowDown');assert.equal(scrolled,true,'Keyboard selection scrolls into view');
+search.value='lighting';key(search,'Enter');assert.equal(selected,1,'Enter selects the first available search match');
+search.value='';key(search,'Enter');assert.equal(selected,1,'An empty search does not switch workflow on Enter');
 cleanup();console.log('Workflow menu keyboard navigation and exclusive opening passed.');
 
 {
@@ -66,6 +76,11 @@ const panel=menu.querySelector('div');panel.getBoundingClientRect=()=>({width:32
 positionStudioPopover(menu,root);
 assert.equal(panel.style.left,'468px');assert.equal(panel.style.top,'142px');assert.equal(panel.style.position,'fixed');assert.equal(panel.parentNode,menu);
 menu.querySelector('summary').getBoundingClientRect=()=>({left:20,right:110,top:20,bottom:56});positionStudioPopover(menu,root);assert.equal(panel.style.top,'64px');
+panel.getBoundingClientRect=()=>({width:parseFloat(panel.style.width)||320});
+root.getBoundingClientRect=()=>({left:0,right:300,top:0,bottom:600});positionStudioPopover(menu,root);
+assert.equal(panel.style.width,'276px');
+root.getBoundingClientRect=()=>({left:0,right:800,top:0,bottom:600});positionStudioPopover(menu,root);
+assert.equal(panel.style.width,'320px','A resized panel regains its stylesheet width');
 console.log('Menu placement stays inside the window above or below its trigger.');
 
 }

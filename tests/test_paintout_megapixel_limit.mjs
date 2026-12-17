@@ -27,7 +27,7 @@ for(const limit of [.5,1,2,4]){
  assert.deepEqual(JSON.parse(graph.anchors.inputs.anchors),anchors,'Clean frame files stay original size and source-frame numbered');assert.deepEqual(config,before);
  for(const engine of ['ltx','h3']){
   const processing=sourceMegapixelLimit(2160,3840,limit,{step:engine==='h3'?32:64});
-  const propagated=buildRippleStudioGraph({...config,...processing,engine,sourceColour:'srgb_display'});
+  const propagated=buildRippleStudioGraph({...config,...processing,engine,sourceColour:'srgb_display',anchors:engine==='ltx'?[{...anchors[0],frame:config.startFrame}]:anchors});
   assert.equal(propagated.source.inputs.framing_mode,'Full frame (stretch to working size)');assert.equal(propagated.source.inputs.render_width,processing.width);assert.equal(propagated.source.inputs.render_height,processing.height);assert.equal(propagated.source.inputs.frame_count,160);
  }
 }

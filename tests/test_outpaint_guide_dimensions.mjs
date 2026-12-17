@@ -13,12 +13,18 @@ for(const ae of [false,true]){
  const guide=Object.assign(Object.create(OutpaintFirstFrame.prototype),{workspace,owner,transferRevision:0,syncImageUI(){}});
  await guide.generate();assert.equal(owner.operation,'edit');assert.equal(fields.shape.value,'auto');assert.equal(guide.request.width,1920);assert.equal(guide.request.height,1080);assert.equal(workspace.submitting,false);
  assert.equal(owner.references[0].height,1080);
+ assert.equal(owner.imageProcessingResolution,'auto');assert.equal(owner.imageDeliveryResolution,'original');
  for(const model of IMAGE_MODELS.filter(m=>m.edit)){
-  const config={model:model.id,operation:'edit',prompt:fields.prompt.value,shape:fields.shape.value,width:Number(fields.width.value),height:Number(fields.height.value),references:owner.references,seed:42};
-  const graph=buildImageGraph(config);assert.ok(graph.save,model.id);assert.equal(graph.reference_1.inputs.image,'guides/black-1920x1080.png');assert.deepEqual(imageDimensions(config),[1920,1088]);
-  if(model.provider)assert.equal(graph.browser_image.inputs.size,'Auto');
+  const config={model:model.id,operation:'edit',prompt:fields.prompt.value,shape:fields.shape.value,width:Number(fields.width.value),height:Number(fields.height.value),references:owner.references,processingResolution:owner.imageProcessingResolution,deliveryResolution:owner.imageDeliveryResolution,seed:42};
+  const graph=buildImageGraph(config);assert.ok(graph.save,model.id);assert.equal(graph.reference_1.inputs.image,'guides/black-1920x1080.png');assert.deepEqual(imageDimensions(config),[1920,model.apiModel?1072:1088]);
+  if(model.provider){
+   assert.equal(graph.browser_image.inputs.size,model.apiModel?'Custom':'Auto');
+   if(model.apiModel){assert.equal(graph.browser_image.inputs.output_width,1920);assert.equal(graph.browser_image.inputs.output_height,1072);}
+   assert.deepEqual(graph.save.inputs.images,['delivery_size',0]);
+   assert.deepEqual([graph.delivery_size.inputs.width,graph.delivery_size.inputs.height],[1920,1080]);
+  }
   else{assert.equal(graph.source_size.class_type,'ImageScale');assert.equal(graph.source_size.inputs.width,1920);assert.equal(graph.source_size.inputs.height,1088);assert.equal(graph.output_size.inputs.height,1080);}
  }
  if(ae){assert.equal(owner.aeFrameBase,base);assert.equal(base.frameCount,9);const descriptor=aeIntermediateImage(owner);assert.equal(descriptor.width,1920);assert.equal(descriptor.height,1080);assert.equal(descriptor.sourceFrame,0);assert.equal(descriptor.parentFrameCount,9);}
 }
-console.log('1920x1080 black outpaint guides build every local/browser image-edit recipe with Auto alignment and retain exact guide raster and AE parentN9');
+console.log('1920x1080 black outpaint guides build local, browser and API image-edit recipes with model-specific alignment and retain exact guide raster and AE parentN9');

@@ -19,7 +19,7 @@ assert.equal(nativeHDRRoute({studio},'swap',studio,{}),'ltx-hdr-performance');
 assert.equal(nativeHDRRoute(owner,'outpaint',{isHDRSource:true,mode:'expand',capabilities:{hdr_expand_experiment:true}},{}),'ltx-hdr-frame-extension');
 
 let converted=0;const delivery={owner,output:'hdr',hdrFormat:'acescg_exr',settings:{exrStorage:()=> 'float32'},input:()=>({input:'hdr',space:'linear_rec709'}),nativeDelivery:()=>false,alreadyHDR:()=>false,convert(){converted++;}};
-delivery.usesNativeHDR=(...args)=>StudioDeliveryControls.prototype.usesNativeHDR.call(delivery,...args);
+Object.setPrototypeOf(delivery,StudioDeliveryControls.prototype);
 const configured=StudioDeliveryControls.prototype.configure.call(delivery,repair,{sourceColour:'linear_rec709'},'paintout');
 assert.equal(configured.colourPipeline,'hdr_hdr');assert.equal(configured.outputMode,'EXR sequence');assert.equal(configured.exr_storage,'float32');
 const nativeGraph=buildPaintoutGraph({...configured,mode:'full',source:'C:/native/frames',frameCount:17,width:512,height:320,sequenceFps:30,savePrefix:'native-hdr'});

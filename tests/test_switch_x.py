@@ -15,6 +15,22 @@ routes = importlib.import_module(package.__name__ + ".switch_x_routes")
 
 
 class OneGeneration(unittest.TestCase):
+    def test_native_segment_delivery_restores_only_the_selected_scale(self):
+        config = {"source": "shot.mov", "method": "native", "segmented": True, "refs": [],
+                  "prompt": "Change the sky", "fasterSegments": False, "scale": 1}
+        with (patch.object(routes, "input_path", side_effect=Path),
+              patch.object(routes, "source_info", return_value=(686, 294, 48, Fraction(24)))):
+            full = routes.build(config)
+            reduced = routes.build({**config, "scale": .5, "selectedAudio": "speech.wav"})
+        for graph, model, output in ((full, (704, 320), (686, 294)),
+                                     (reduced, (352, 160), (344, 148))):
+            self.assertEqual(tuple(graph["scene"]["inputs"][s] for s in ("width", "height")), model)
+            self.assertEqual(tuple(graph["restore_size"]["inputs"][s] for s in ("width", "height")), output)
+            self.assertEqual(graph["restore_size"]["inputs"]["crop"], "disabled")
+            self.assertEqual(graph["finish"]["inputs"]["images"], ["restore_size", 0])
+            self.assertTrue(graph["finish"]["inputs"]["generated_canvas"])
+        self.assertEqual(reduced["finish"]["inputs"]["audio_file"], "speech.wav")
+
     def graph(self, count=359, **options):
         cfg = dict(
             source="shot.mov", matte="keep.mov", refs=["car.png"], prompt="Match <Picture 1>."
@@ -44,8 +60,12 @@ class OneGeneration(unittest.TestCase):
             self.assertEqual(wide, routes.build({**config, "subjectDetail": True, "detailMegapixels": 2}))
             unstabilised = routes.build({**config, "stabiliseFraming": False})
             larger = routes.build({**config, "mainMegapixels": 2.1})
+            source_ratio = routes.build({**config, "mainRatio": "source"})
+            reference_ratio = routes.build({**config, "mainRatio": "reference"})
         source_face.assert_not_called()
         self.assertEqual((wide["scene"]["inputs"]["width"], wide["scene"]["inputs"]["height"]), (576, 1024))
+        self.assertEqual((source_ratio["scene"]["inputs"]["width"], source_ratio["scene"]["inputs"]["height"]), (1024, 576))
+        self.assertEqual(reference_ratio["scene"]["inputs"], wide["scene"]["inputs"])
         self.assertEqual((larger["scene"]["inputs"]["width"], larger["scene"]["inputs"]["height"]), (1088, 1920))
         finish = wide["finish"]["inputs"]
         self.assertEqual(finish["images"], ["decode", 0])

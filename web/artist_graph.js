@@ -512,5 +512,5 @@ export async function tidyArtistGraph(app,apiGraph,stage,ElkClass) {
   // Exercise the native serializer now; no hand-authored subgraph definitions.
   graph.serialize();graph.extra??={};graph.extra.zuraStudio={stage,nativeSubgraphs:true,wireCrossings:crossings,rootWireCrossings:rootCrossings};
   installArtistLinkRendering(app);
-  app.canvas?.setDirty(true,true);app.canvas?.fitView?.();return {crossings};
+  app.canvas?.setDirty(true,true);return {crossings};
 }

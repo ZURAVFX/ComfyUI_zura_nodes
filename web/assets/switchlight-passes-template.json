@@ -1,0 +1,1485 @@
+{
+  "last_node_id": 64,
+  "last_link_id": 85,
+  "nodes": [
+    {
+      "id": 16,
+      "type": "KayGetNode",
+      "pos": [
+        1212.1150238037822,
+        -821.658288453372
+      ],
+      "size": [
+        210,
+        60.80665435791013
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            19
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_fps",
+      "properties": {},
+      "widgets_values": [
+        "fps"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 13,
+      "type": "VHS_VideoInfo",
+      "pos": [
+        104.93683377362805,
+        10.02387897942667
+      ],
+      "size": [
+        235,
+        206
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video_info",
+          "type": "VHS_VIDEOINFO",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "source_fps🟨",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "name": "source_frame_count🟨",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "source_duration🟨",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "name": "source_width🟨",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "source_height🟨",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "loaded_fps🟦",
+          "type": "FLOAT",
+          "links": [
+            17
+          ]
+        },
+        {
+          "name": "loaded_frame_count🟦",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "loaded_duration🟦",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "name": "loaded_width🟦",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "name": "loaded_height🟦",
+          "type": "INT",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_VideoInfo"
+      },
+      "widgets_values": {},
+      "color": "#222",
+      "bgcolor": "#000"
+    },
+    {
+      "id": 14,
+      "type": "KaySetNode",
+      "pos": [
+        107.45014248944821,
+        68.10384205315586
+      ],
+      "size": [
+        210,
+        60
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "link": 17
+        }
+      ],
+      "outputs": [],
+      "title": "𝙆 🛜Set_fps",
+      "properties": {
+        "previousName": "fps"
+      },
+      "widgets_values": [
+        "fps"
+      ],
+      "color": "#222",
+      "bgcolor": "#000"
+    },
+    {
+      "id": 42,
+      "type": "KayGetNode",
+      "pos": [
+        1258.5693725509282,
+        58.775605378252834
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 1,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            46
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_fps",
+      "properties": {},
+      "widgets_values": [
+        "fps"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 43,
+      "type": "KayGetNode",
+      "pos": [
+        1246.6738127416138,
+        16.120798575975726
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 2,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            45
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_audio",
+      "properties": {},
+      "widgets_values": [
+        "audio"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 41,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1444.5695202560055,
+        -105.56433419694332
+      ],
+      "size": [
+        221.5749969482422,
+        706.3555501302083
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 47
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 45
+        },
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": 46
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "widgets_values": {
+        "frame_rate": 8,
+        "loop_count": 0,
+        "filename_prefix": "SwitchLight/Pass_41",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 40,
+      "type": "DepthAnythingV3_MultiView",
+      "pos": [
+        907.9737944310673,
+        -85.19769448747063
+      ],
+      "size": [
+        310.5000061035156,
+        290
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "da3_model",
+          "type": "DA3MODEL",
+          "link": 43
+        },
+        {
+          "name": "images",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 44
+        }
+      ],
+      "outputs": [
+        {
+          "name": "depth",
+          "type": "IMAGE",
+          "links": [
+            47
+          ]
+        },
+        {
+          "name": "confidence",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "ray_origin",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "ray_direction",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "extrinsics",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "intrinsics",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "sky_mask",
+          "type": "MASK",
+          "links": []
+        },
+        {
+          "name": "resized_rgb_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "gaussian_ply_path",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "ComfyUI-DepthAnythingV3",
+        "ver": "20053ca1a1ddf2351e75aacf29f7ac94291d715b",
+        "Node name for S&R": "DepthAnythingV3_MultiView"
+      },
+      "widgets_values": [
+        "Raw",
+        "resize",
+        false,
+        false
+      ]
+    },
+    {
+      "id": 39,
+      "type": "DownloadAndLoadDepthAnythingV3Model",
+      "pos": [
+        542.5172266820439,
+        36.931794831377175
+      ],
+      "size": [
+        307.65,
+        106
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "da3_model",
+          "type": "DA3MODEL",
+          "links": [
+            43
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "ComfyUI-DepthAnythingV3",
+        "ver": "20053ca1a1ddf2351e75aacf29f7ac94291d715b",
+        "Node name for S&R": "DownloadAndLoadDepthAnythingV3Model"
+      },
+      "widgets_values": [
+        "da3_small.safetensors",
+        "auto",
+        "sage"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1440.9567260905235,
+        -955.2753215623055
+      ],
+      "size": [
+        221.5749969482422,
+        706.3555501302083
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 38
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 20
+        },
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "widgets_values": {
+        "frame_rate": 8,
+        "loop_count": 0,
+        "filename_prefix": "SwitchLight/Pass_12",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 17,
+      "type": "KayGetNode",
+      "pos": [
+        1200.2194639944678,
+        -864.3130952556492
+      ],
+      "size": [
+        210,
+        50
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_audio",
+      "properties": {},
+      "widgets_values": [
+        "audio"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 33,
+      "type": "NormalCrafterNode",
+      "pos": [
+        676.0710667199327,
+        -930.9167884013488
+      ],
+      "size": [
+        333.3000030517578,
+        246
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 37
+        },
+        {
+          "name": "pipe_override",
+          "shape": 7,
+          "type": "NORMALCRAFTER_PIPE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            38
+          ]
+        }
+      ],
+      "properties": {
+        "aux_id": "AIWarper/ComfyUI-NormalCrafterWrapper",
+        "ver": "cf0d92bc5480e4a2785ebecf878d40bf2eb5f5aa",
+        "Node name for S&R": "NormalCrafterNode"
+      },
+      "widgets_values": [
+        633862628047413,
+        "randomize",
+        1024,
+        14,
+        10,
+        4,
+        true,
+        "auto"
+      ]
+    },
+    {
+      "id": 50,
+      "type": "KayGetNode",
+      "pos": [
+        1020.1914857469163,
+        1023.8571041916211
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 5,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            67
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_fps",
+      "properties": {},
+      "widgets_values": [
+        "fps"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 51,
+      "type": "KayGetNode",
+      "pos": [
+        1008.2959259376021,
+        981.2022973893442
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 6,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            66
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_audio",
+      "properties": {},
+      "widgets_values": [
+        "audio"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 15,
+      "type": "KaySetNode",
+      "pos": [
+        105.16465851022966,
+        -39.54385730626629
+      ],
+      "size": [
+        210,
+        60
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "link": 18
+        }
+      ],
+      "outputs": [],
+      "title": "𝙆 🛜Set_audio",
+      "properties": {
+        "previousName": "audio"
+      },
+      "widgets_values": [
+        "audio"
+      ],
+      "color": "#222",
+      "bgcolor": "#000"
+    },
+    {
+      "id": 11,
+      "type": "VHS_LoadVideoFFmpeg",
+      "pos": [
+        -392.90476840559074,
+        -119.1029779132587
+      ],
+      "size": [
+        440.76695983983154,
+        1049.7037194798088
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            37,
+            44,
+            65,
+            69
+          ]
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            18
+          ]
+        },
+        {
+          "name": "video_info",
+          "type": "VHS_VIDEOINFO",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_LoadVideoFFmpeg"
+      },
+      "widgets_values": {
+        "video": "",
+        "force_rate": 0,
+        "custom_width": 0,
+        "custom_height": 0,
+        "frame_load_cap": 200,
+        "start_time": 0,
+        "format": "AnimateDiff"
+      }
+    },
+    {
+      "id": 52,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1462.331666520841,
+        833.2077551742865
+      ],
+      "size": [
+        221.5749969482422,
+        706.3555501302083
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 71
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 66
+        },
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": 67
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "widgets_values": {
+        "frame_rate": 8,
+        "loop_count": 0,
+        "filename_prefix": "SwitchLight/Pass_52",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 49,
+      "type": "SAM3Segment",
+      "pos": [
+        545.8836836305475,
+        797.8759587151769
+      ],
+      "size": [
+        340,
+        394
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 65
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "MASK_IMAGE",
+          "type": "IMAGE",
+          "links": [
+            71
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-rmbg",
+        "ver": "d7402513f23f58db7d56754b02a4f51a148b4941",
+        "Node name for S&R": "SAM3Segment"
+      },
+      "widgets_values": [
+        "person\n",
+        "Separate",
+        0.5,
+        0,
+        0,
+        0,
+        0,
+        "Auto",
+        false,
+        false,
+        "Alpha",
+        "#222222"
+      ],
+      "color": "#222e40",
+      "bgcolor": "#364254"
+    },
+    {
+      "id": 56,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1564.2855170703197,
+        1707.1870188955513
+      ],
+      "size": [
+        221.5749969482422,
+        706.3555501302083
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 76
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 72
+        },
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": 73
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfyui-videohelpersuite",
+        "ver": "993082e4f2473bf4acaf06f51e33877a7eb38960",
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "widgets_values": {
+        "frame_rate": 8,
+        "loop_count": 0,
+        "filename_prefix": "SwitchLight/Pass_56",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 57,
+      "type": "MaskToImage",
+      "pos": [
+        1254.1966993377387,
+        1751.9034039146488
+      ],
+      "size": [
+        194.04999389648438,
+        26
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 23,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 75
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            76
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.15.1",
+        "Node name for S&R": "MaskToImage"
+      }
+    },
+    {
+      "id": 55,
+      "type": "KayGetNode",
+      "pos": [
+        1347.2867006920355,
+        1842.2462358643281
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 8,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            72
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_audio",
+      "properties": {},
+      "widgets_values": [
+        "audio"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 54,
+      "type": "KayGetNode",
+      "pos": [
+        1352.5156345247874,
+        1892.234355654886
+      ],
+      "size": [
+        210,
+        34
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 9,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            73
+          ]
+        }
+      ],
+      "title": "𝙆 🛜Get_fps",
+      "properties": {},
+      "widgets_values": [
+        "fps"
+      ],
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 58,
+      "type": "LoadImage",
+      "pos": [
+        460.86332531430077,
+        1819.9033581382816
+      ],
+      "size": [
+        383.4917449951172,
+        506.66668701171875
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            84
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.15.1",
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ]
+    },
+    {
+      "id": 64,
+      "type": "ImageToMask",
+      "pos": [
+        912.4010794912049,
+        1998.7508183037094
+      ],
+      "size": [
+        270,
+        58
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 84
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [
+            85
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.15.1",
+        "Node name for S&R": "ImageToMask"
+      },
+      "widgets_values": [
+        "red"
+      ]
+    },
+    {
+      "id": 53,
+      "type": "MatAnyoneVideoMatting",
+      "pos": [
+        903.8221683509464,
+        1739.172980868774
+      ],
+      "size": [
+        289.2999954223633,
+        198
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "video_frames",
+          "type": "IMAGE",
+          "link": 69
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 85
+        }
+      ],
+      "outputs": [
+        {
+          "name": "foreground_frames",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "alpha_frames",
+          "type": "MASK",
+          "links": [
+            75
+          ]
+        }
+      ],
+      "properties": {
+        "aux_id": "KytraScript/ComfyUI_MatAnyone_Kytra",
+        "ver": "ac2c6e45a6b8b093292a4ecc8740a0694305a2f1",
+        "Node name for S&R": "MatAnyoneVideoMatting"
+      },
+      "widgets_values": [
+        10,
+        10,
+        10,
+        120,
+        255,
+        155
+      ]
+    },
+    {
+      "id": 22,
+      "type": "Fast Groups Bypasser (rgthree)",
+      "pos": [
+        -384.78655708411515,
+        -347.7745729273812
+      ],
+      "size": [
+        430.7192070353518,
+        154
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "OPT_CONNECTION",
+          "type": "*",
+          "links": null
+        }
+      ],
+      "properties": {
+        "matchColors": "",
+        "matchTitle": "",
+        "showNav": true,
+        "showAllGraphs": true,
+        "sort": "position",
+        "customSortAlphabet": "",
+        "toggleRestriction": "default"
+      }
+    }
+  ],
+  "links": [
+    [
+      15,
+      11,
+      3,
+      13,
+      0,
+      "VHS_VIDEOINFO"
+    ],
+    [
+      17,
+      13,
+      5,
+      14,
+      0,
+      "FLOAT"
+    ],
+    [
+      18,
+      11,
+      2,
+      15,
+      0,
+      "AUDIO"
+    ],
+    [
+      19,
+      16,
+      0,
+      12,
+      4,
+      "FLOAT"
+    ],
+    [
+      20,
+      17,
+      0,
+      12,
+      1,
+      "AUDIO"
+    ],
+    [
+      37,
+      11,
+      0,
+      33,
+      0,
+      "IMAGE"
+    ],
+    [
+      38,
+      33,
+      0,
+      12,
+      0,
+      "IMAGE"
+    ],
+    [
+      43,
+      39,
+      0,
+      40,
+      0,
+      "DA3MODEL"
+    ],
+    [
+      44,
+      11,
+      0,
+      40,
+      1,
+      "IMAGE"
+    ],
+    [
+      45,
+      43,
+      0,
+      41,
+      1,
+      "AUDIO"
+    ],
+    [
+      46,
+      42,
+      0,
+      41,
+      4,
+      "FLOAT"
+    ],
+    [
+      47,
+      40,
+      0,
+      41,
+      0,
+      "IMAGE"
+    ],
+    [
+      65,
+      11,
+      0,
+      49,
+      0,
+      "IMAGE"
+    ],
+    [
+      66,
+      51,
+      0,
+      52,
+      1,
+      "AUDIO"
+    ],
+    [
+      67,
+      50,
+      0,
+      52,
+      4,
+      "FLOAT"
+    ],
+    [
+      69,
+      11,
+      0,
+      53,
+      0,
+      "IMAGE"
+    ],
+    [
+      71,
+      49,
+      2,
+      52,
+      0,
+      "IMAGE"
+    ],
+    [
+      72,
+      55,
+      0,
+      56,
+      1,
+      "AUDIO"
+    ],
+    [
+      73,
+      54,
+      0,
+      56,
+      4,
+      "FLOAT"
+    ],
+    [
+      75,
+      53,
+      1,
+      57,
+      0,
+      "MASK"
+    ],
+    [
+      76,
+      57,
+      0,
+      56,
+      0,
+      "IMAGE"
+    ],
+    [
+      84,
+      58,
+      0,
+      64,
+      0,
+      "IMAGE"
+    ],
+    [
+      85,
+      64,
+      0,
+      53,
+      1,
+      "MASK"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 2,
+      "title": "DEPTH",
+      "bounding": [
+        434.611374346008,
+        -199.9288135446929,
+        1410.9450690228805,
+        885.340637216134
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "NORMALS",
+      "bounding": [
+        434.896738161705,
+        -1024.4697102577934,
+        1398.0580286267264,
+        792.6527083844045
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "SAM 3 SEGMENTATION (rough matte)",
+      "bounding": [
+        443.21705765398497,
+        716.9426457268956,
+        1409.3145849901564,
+        878.6002662045686
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "MatAnyone ROTO using first frame mask (higher quality)",
+      "bounding": [
+        437.60329846034546,
+        1627.3767637117119,
+        1422.7078817240188,
+        832.320955270146
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.6209213230591555,
+      "offset": [
+        1400.081366260161,
+        708.8064867433368
+      ]
+    },
+    "frontendVersion": "1.39.19"
+  },
+  "version": 0.4
+}

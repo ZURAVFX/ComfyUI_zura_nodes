@@ -53,7 +53,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors', deps['missing_files'])
         self.assertNotIn('ltx-2.3-22b-ic-lora-outpaint.safetensors', deps['missing_files'])
         self.assertIn('ltx-2.5-22b-ic-lora-sdr-to-hdr-1.0.safetensors', deps['missing_files'])
-        for node in ('ZuraLTXOutpaintHDRCanvas','ImageCompositeMasked','CropMask','EmptyAudio','ZuraHDRLoadTimedAudio'):
+        for node in ('ZuraLTXOutpaintHDRCanvas','ImageCompositeMasked','ImageCrop','ZuraOutpaintReviewOverlay','EmptyAudio','ZuraHDRLoadTimedAudio'):
             self.assertIn(node, deps['missing_nodes'])
         self.assertIn('LTXVImgToVideoInplace',long['missing_nodes'])
         self.assertIn('ZuraHDRWriteChunk',long['missing_nodes'])

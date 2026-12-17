@@ -42,6 +42,29 @@ class ImageLayersTests(unittest.TestCase):
         self.body = dict(schemaVersion=1, source=self.source, source_colour='srgb_display', width=12, height=8,
                          layers=[dict(id='layer-1', file=self.file, mask=self.selection, colour_space='srgb_display', enabled=True)])
 
+    def test_gpt_alpha_selection_and_exports(self):
+        export = importlib.import_module('ComfyUI_zura_nodes.artist_studio.image_export')
+        rgba = np.full((8,12,4), [201,61,155,97], dtype=np.uint8)
+        self.body['allow_alpha'] = True
+        self.body['layers'][0]['file'] = self.png('transparent.png', rgba)
+        result = layers.compose(self.body,self.roots)
+        self.assertTrue(result['hasAlpha'])
+        expected = np.asarray(Image.open(self.path(self.source)).convert('RGBA')).copy()
+        expected[self.mask>0] = rgba[self.mask>0]
+        np.testing.assert_array_equal(np.asarray(Image.open(self.path(result['preview']))),expected)
+        master = {k:result['master'][k] for k in ('type','filename','subfolder')}
+        for fmt in export.FORMATS:
+            delivery = export.export_image({'asset':master,'format':fmt},self.roots['output'])
+            self.assertTrue(delivery['hasAlpha'],fmt)
+            decoded = export._read_source(delivery['file'],self.roots['output'])[0]
+            np.testing.assert_allclose(decoded,expected.astype(np.float32)/255,atol=1/255)
+        self.body['delivery'] = {'width':6,'height':4}
+        smaller=layers.compose(self.body,self.roots)
+        with Image.open(self.path(smaller['preview'])) as preview:
+            self.assertEqual(preview.mode,'RGBA')
+        self.body['layers'][0]['enabled'] = False
+        self.assertFalse(layers.compose(self.body,self.roots)['hasAlpha'])
+
     def tearDown(self): self.temp.cleanup()
 
     def png(self, name, pixels, kind='output'):

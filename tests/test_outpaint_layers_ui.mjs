@@ -53,10 +53,10 @@ const ui=new OutpaintWorkspace(owner);ui.source={id:'source',file:'input.mov',wi
 ui.result.src='/finished.mp4';ui.$('download').href='/finished-hlg.mp4';ui.$('download').hidden=false;
 ui.layers.setResult(result);ui.layers.close();response={state:'running',completed:4,total:25};await ui.layers.start();
 assert.equal(ui.job,null,'Layer export never creates an inference job');
-assert.equal(ui.$('width').disabled,true);assert.equal(ui.$('source').disabled,true);
+assert.equal(ui.sizePicker.$('width').disabled,true);assert.equal(ui.$('source').disabled,true);
 assert.equal(ui.result.src,'/finished.mp4');assert.equal(ui.$('download').href,'/finished-hlg.mp4');
 assert.equal(ui.invalidate(),false,'Geometry cannot invalidate an active export');
 response={state:'cancelled',completed:4,total:25};await ui.layers.cancel();
-assert.equal(ui.$('width').disabled,false);assert.equal(ui.invalidate(),true);
+assert.equal(ui.sizePicker.$('width').disabled,false);assert.equal(ui.invalidate(),true);
 assert.equal(ui.layers.root.hidden,true);ui.dispose();
 console.log('Native HDR border export eligibility, progress, cancellation, lifecycle and workspace guards pass.');

@@ -54,6 +54,11 @@ class ZuraInterpolationSource:
             return float("nan")
 
     def read(self, source_path, start_frame, frame_count, multiplier, multiply_fps):
+        return self.read_range(source_path, start_frame, frame_count,
+                               lambda rate: interpolation_timing(frame_count, rate, multiplier, multiply_fps),
+                               1 if multiply_fps else multiplier, "Frame interpolation")
+
+    def read_range(self, source_path, start_frame, frame_count, timing, slowdown, label):
         from comfy.model_management import throw_exception_if_processing_interrupted
 
         path = _source(source_path)
@@ -63,17 +68,17 @@ class ZuraInterpolationSource:
         except (ValueError, RuntimeError) as error:
             raise ValueError(str(error).replace("Alpha video processing", "Video inspection")
                              .replace("before generating alpha", "before interpolating")
-                             .replace("Generate alpha", "Frame interpolation")
+                             .replace("Generate alpha", label)
                              .replace("keep the matte aligned", "keep interpolation aligned")) from error
         rate = Fraction(source["fps_rational"])
-        native_count, count, output_rate = interpolation_timing(frame_count, rate, multiplier, multiply_fps)
+        native_count, count, output_rate = timing(rate)
         if type(start_frame) is not int or start_frame < 0 or start_frame + frame_count > source["source_frames"]:
             raise ValueError("Select a frame range within the source clip.")
         width, height = source["width"], source["height"]
         if min(width, height) < 64:
-            raise ValueError("FILM needs source frames at least 64 pixels wide and high.")
+            raise ValueError("Source frames must be at least 64 pixels wide and high.")
         if count * width * height > MAX_OUTPUT_PIXELS:
-            raise ValueError("This range and multiplier produce too many pixels. Shorten the range or lower the multiplier.")
+            raise ValueError("This selection produces too many pixels. Shorten the range or lower the multiplier where available.")
         frames = torch.empty((frame_count, height, width, 3), dtype=torch.float32)
         select = f"trim=start_frame={start_frame}:end_frame={start_frame + frame_count},setpts=PTS-STARTPTS"
         command = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-noautorotate", "-i", str(path),
@@ -98,7 +103,7 @@ class ZuraInterpolationSource:
                         process.wait()
         return (frames, {"source": source, "pin": pin, "start": start_frame, "source_count": frame_count,
                          "native_count": native_count, "count": count, "rate": output_rate,
-                         "slowdown": 1 if multiply_fps else multiplier})
+                         "slowdown": slowdown})
 
 
 def _audio_filters(duration, count, rate, slowdown):
@@ -125,6 +130,9 @@ class ZuraSaveInterpolation:
                              "filename_prefix": ("STRING", {"default": "ZURA STUDIO/interpolation/FILM"})}}
 
     def save(self, images, selection, filename_prefix):
+        return self.save_range(images, selection, filename_prefix, "Interpolation")
+
+    def save_range(self, images, selection, filename_prefix, label):
         import av
         import folder_paths
         from comfy.model_management import throw_exception_if_processing_interrupted
@@ -136,7 +144,7 @@ class ZuraSaveInterpolation:
         rate, count = selection["rate"], selection["count"]
         width, height = source["width"], source["height"]
         if tuple(images.shape) != (selection["native_count"], height, width, 3):
-            raise ValueError("FILM returned an unexpected raster or frame count.")
+            raise ValueError(f"{label} returned an unexpected raster or frame count.")
         if _pin(path) != selection["pin"]:
             raise ValueError("The source changed after reading the selected frames.")
         folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(
@@ -173,9 +181,9 @@ class ZuraSaveInterpolation:
                             progress.update_absolute(index + 1, count)
                         process.stdin.close()
                         if process.wait(timeout=120):
-                            raise ValueError("FFmpeg could not encode the interpolated clip.")
+                            raise ValueError("FFmpeg could not encode the output clip.")
                     except BrokenPipeError as error:
-                        raise ValueError("FFmpeg stopped encoding the interpolated clip.") from error
+                        raise ValueError("FFmpeg stopped encoding the output clip.") from error
                     finally:
                         if process.poll() is None:
                             process.kill()

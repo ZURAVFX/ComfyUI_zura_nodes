@@ -4,7 +4,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../web/studio.js',import.meta.url),'utf8');
 const start=source.indexOf('let registeredStudio;'),end=source.indexOf('\nasync function openDesktopAESession',start);
 assert.ok(start>=0&&end>start);
-const body=source.slice(start,end).replace('export async function','async function').replaceAll('import.meta.url',JSON.stringify(new URL('../web/studio.js',import.meta.url).href));
+const body=source.slice(start,end).replace(/^export (?=(?:async )?function )/gm,'').replaceAll('import.meta.url',JSON.stringify(new URL('../web/studio.js',import.meta.url).href));
 let release;const gate=new Promise(resolve=>release=resolve),navigation=[];let constructed=0;
 class ArtistStudio{constructor(options={}){constructed++;this.aeSession=options.aeSession;this.container={isConnected:false,querySelector:()=>({})};this.creative={owner:this};}async open(){await gate;this.container.isConnected=true;}}
 const context={ArtistStudio,URL,comfyHost:{},mountStudio:options=>new ArtistStudio({aeSession:options.session}),studioLaunchStorage:()=>({}),navigateStudioMode:async(creative,mode)=>navigation.push({owner:creative.owner,mode})};

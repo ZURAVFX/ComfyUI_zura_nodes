@@ -17,14 +17,18 @@ from scipy.ndimage import maximum_filter
 
 
 ROOT = Path(__file__).resolve().parents[2]
-package = types.ModuleType('zura_hdr_test')
-package.__path__ = [str(ROOT / 'paintout')]
-sys.modules[package.__name__] = package
-core = importlib.import_module('zura_hdr_test.paintout')
-editor = importlib.import_module('zura_hdr_test.frame_editor')
-hdr = importlib.import_module('zura_hdr_test.hdr')
+# Preserve sibling imports without booting ComfyUI or registering routes.
+for name, folder in [('zura_hdr_test', ROOT), ('zura_hdr_test.paintout', ROOT/'paintout'),
+                     ('zura_hdr_test.artist_studio', ROOT/'artist_studio')]:
+    package = types.ModuleType(name)
+    package.__path__ = [str(folder)]
+    sys.modules[name] = package
+core = importlib.import_module('zura_hdr_test.paintout.paintout')
+editor = importlib.import_module('zura_hdr_test.paintout.frame_editor')
+hdr = importlib.import_module('zura_hdr_test.paintout.hdr')
 with patch.dict(sys.modules, {'server': types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=None))}):
-    browser = importlib.import_module('zura_hdr_test.browser')
+    browser = importlib.import_module('zura_hdr_test.paintout.browser')
+sys.modules[browser.__name__] = browser
 
 
 def mask_png(mask):
@@ -47,6 +51,10 @@ class HDRAdaptersTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        folders = patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(
+            get_input_directory=lambda: str(self.root), get_output_directory=lambda: str(self.root))})
+        folders.start()
+        self.addCleanup(folders.stop)
 
     def test_shape_preserves_raster_by_stretch_and_exact_frame_tail(self):
         self.assertEqual(hdr.conversion_shape(370, 210, 14), (384, 256, 17))
@@ -165,7 +173,7 @@ class HDRAdaptersTests(unittest.TestCase):
         self.assertGreater(float(preview.mean()), .8)
 
     def test_hdr_save_restores_exact_raster_count_clock_and_linear_highlights(self):
-        media = importlib.import_module('zura_hdr_test.media')
+        media = importlib.import_module('zura_hdr_test.paintout.media')
         collected = []
         class Delivery:
             def __init__(self, target, plate, format, preview): self.plate = plate

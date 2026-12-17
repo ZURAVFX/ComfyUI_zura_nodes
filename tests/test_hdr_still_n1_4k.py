@@ -78,4 +78,4 @@ class StillN1CoordinatorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(archive.namelist(),['frame_00000.exr']);frame=root/'check.exr';frame.write_bytes(archive.read('frame_00000.exr'))
             inp=oiio.ImageInput.open(str(frame));self.assertEqual((inp.spec().width,inp.spec().height),(3840,2160));inp.close()
             with av.open(result['preview']) as media:
-                stream=media.streams.video[0];self.assertEqual((stream.width,stream.height),(3840,2160));self.assertEqual(str(stream.average_rate),'25');self.assertEqual(sum(1 for _ in media.decode(stream)),1)
+                stream=media.streams.video[0];self.assertEqual((stream.width,stream.height),(3840,2160));self.assertEqual((stream.average_rate.numerator,stream.average_rate.denominator),(25,1));self.assertEqual(sum(1 for _ in media.decode(stream)),1)

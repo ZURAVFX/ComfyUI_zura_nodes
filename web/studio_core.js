@@ -1,3 +1,4 @@
+import {viewportRequirements} from './studio_setup_h3.js';
 import {aeFrameConfig,assertAEFrameConfig} from './studio_ae_frame_contract.js';
 import {navigateStudioMode} from './studio_mode_adapters.js';
 import {normalStudioStorage} from './studio_storage.js';
@@ -6,6 +7,8 @@ import {CharacterSwapFlow} from './studio_character_flow.js';
 import { stageProgress } from "./studio_progress.js";
 import { ContentDetection } from "./studio_content.js";
 import {runCloud} from "./studio_h3_cloud.js";
+import {hasCreditSession} from "./studio_credit_session.js";
+import {viewportBlocker, pendingViewport, submitViewport, recoverViewport} from "./studio_viewport_credits.js";
 import { clipLength, recoverClipLength } from "./studio_length.js";
 import { ShotComparison } from "./studio_compare.js";
 import { ClipTrimmer } from "./studio_trim.js";
@@ -228,7 +231,7 @@ export class ArtistStudio {
       </aside>
       <main class="gs-main"><div class="gs-preview-scroll">
         <div class="gs-preview-heading"><div><h2 id="gs-preview-title">Your performance, a new character</h2><p id="gs-preview-description">Upload the shot you want to transform. We’ll follow its motion and keep the original soundtrack.</p></div><div id="gs-preview-tabs" class="gs-tabs" hidden><button data-view="look" hidden>Starting frame</button><button data-view="mask" class="active">Selection</button><button data-view="guide">Guidance</button><button data-view="source">Original</button></div></div>
-        <button id="gs-compare-toggle" class="gs-quiet gs-compare-launch" type="button" hidden>Compare before / after</button><section id="gs-comparison" class="gs-comparison" aria-label="Compare source and final render" hidden></section><div class="gs-canvas" id="gs-canvas"><div class="gs-empty" id="gs-empty">${icon("frames")}<h3>Your shot starts here</h3><p>Add a video and a starting look in the controls.</p></div><video id="gs-player" controls playsinline preload="metadata" hidden></video><img id="gs-opening" alt="Starting frame for this shot" hidden/><div id="gs-working" class="gs-working" hidden><div class="gs-progress-heading"><strong id="gs-working-title">Preparing your shot</strong><div class="gs-progress-actions"><span id="gs-working-percent"></span><button id="gs-live-cancel" type="button" class="gs-stop">Cancel run</button></div></div><div id="gs-working-progress" class="gs-loading-bar is-indeterminate" role="progressbar" aria-label="Current stage progress" aria-valuemin="0" aria-valuemax="100"><div id="gs-working-fill"></div></div><div class="gs-progress-caption"><span id="gs-working-detail" role="status" aria-live="polite">Estimating time for this stage…</span><span id="gs-working-meta"></span></div><figure id="gs-live-preview" class="gs-live-preview" hidden><img id="gs-live-preview-image" alt="Approximate live H3 sample"/><figcaption><span id="gs-live-preview-caption">Live H3 sample · approximate colours</span><span id="gs-live-preview-step"></span></figcaption></figure></div></div>
+        <button id="gs-compare-toggle" class="gs-quiet gs-compare-launch" type="button" hidden>Compare before / after</button><section id="gs-comparison" class="gs-comparison" aria-label="Compare source and final render" hidden></section><div class="gs-canvas" id="gs-canvas"><div class="gs-empty" id="gs-empty">${icon("frames")}<h3>Add your source</h3></div><video id="gs-player" controls playsinline preload="metadata" hidden></video><img id="gs-opening" alt="Starting frame for this shot" hidden/><div id="gs-working" class="gs-working" hidden><div class="gs-progress-heading"><strong id="gs-working-title">Preparing your shot</strong><div class="gs-progress-actions"><span id="gs-working-percent"></span><button id="gs-live-cancel" type="button" class="gs-stop">Cancel run</button></div></div><div id="gs-working-progress" class="gs-loading-bar is-indeterminate" role="progressbar" aria-label="Current stage progress" aria-valuemin="0" aria-valuemax="100"><div id="gs-working-fill"></div></div><div class="gs-progress-caption"><span id="gs-working-detail" role="status" aria-live="polite">Estimating time for this stage…</span><span id="gs-working-meta"></span></div><figure id="gs-live-preview" class="gs-live-preview" hidden><img id="gs-live-preview-image" alt="Approximate live H3 sample"/><figcaption><span id="gs-live-preview-caption">Live H3 sample · approximate colours</span><span id="gs-live-preview-step"></span></figcaption></figure></div></div>
         <div id="gs-message" class="gs-message" role="status" aria-live="polite" hidden></div>
         <section class="gs-results" id="gs-results" hidden><div class="gs-section-heading"><h2>Your takes</h2><span>Your selected soundtrack is restored automatically.</span></div><div id="gs-takes"></div></section>
         <section class="gs-library"><div class="gs-section-heading"><h2>Recent shots</h2><button id="gs-refresh" class="gs-quiet">Refresh</button></div><div id="gs-library-list"><p class="gs-note">Your shots are saved on this computer. You can return to them later.</p></div></section>
@@ -275,6 +278,7 @@ export class ArtistStudio {
     const p=this.project;
     if(!this.comparison){this.comparison=new ShotComparison(this.$("comparison"));this.comparison.onClose=()=>{this.compareActive=false;this.render();};}
     this.selectedTake=p.results?.find(result=>result.url===target.result||this.resultPlaybackURL(result)===target.result)||null;this.compareActive=true;this.compareProject=p.id;this.compareResult=target.result;this.compareKind=target.kind;this.$("player").pause();
+    this.comparison.setView(this.previewZoom?.comparisonView());
     this.comparison.show(target.source,target.result,target.offset,target);this.render();
   }
   $(id) { return this.container.querySelector("#gs-" + id); }
@@ -354,7 +358,46 @@ export class ArtistStudio {
     return this.viewportFootage?.has_audio?"footage":this.source?.has_audio?"viewport":"generate";
   }
   directViewport() {return this.pairedViewport() || this.viewportH3() && (!!this.viewportStillAsset() || this.lookMode!=="ready" && !!this.config.h3_viewport_direct);}
-  cloudViewport() {return this.directH3Viewport() && !!this.viewportCloud;}
+  cloudViewport() {return !!this.viewportCloud && this.directH3Viewport();}
+  viewportCreditStatus(c=this.config) {
+    const missing=reason=>({state:"missing",reason});
+    if(pendingViewport(this))return missing("Check the last request before sending another paid shot.");
+    if(this.host.kind!=="comfy"||this.aeSession)return missing("Open this shot in ComfyUI to use Comfy Credits.");
+    if(this.viewportSession==="checking")return {state:"unverified",reason:"Checking your Comfy sign-in…"};
+    if(this.viewportSession==="disconnected")return missing("ComfyUI connection lost. Check setup to reconnect.");
+    if(!this.modelStatus?.h3_router?.available)return missing(this.modelStatus?.h3_router?.reason||"Comfy Router is unavailable. Check Setup in the current ComfyUI session.");
+    if(this.viewportGuideApplies()&&["clay","depth"].includes(c.h3_viewport_guide))
+      return {...missing("Comfy Credits needs Flexible camera. Framing can change. Use Local to keep clay or depth guidance."),action:"flexible"};
+    if(this.viewportSession!=="active")return missing("Sign in to ComfyUI to review a price. Your shot stays here.");
+    const blocker=viewportBlocker(this,c);
+    if(blocker)return missing(blocker);
+    return {state:"ready",reason:"Comfy Router uses your signed-in account. You review the price before rendering."};
+  }
+  async checkViewportCredits(refresh=true) {
+    if(!this.cloudViewport())return;
+    const token=this.viewportCheck={};
+    this.viewportSession="checking";
+    this.render();
+    try{
+      const status=refresh?await this.request("/status"):this.modelStatus;
+      if(token!==this.viewportCheck||!this.cloudViewport())return;
+      const signedIn=status?.h3_router?.available && await hasCreditSession(this.api);
+      if(token!==this.viewportCheck||!this.cloudViewport())return;
+      this.modelStatus=status;
+      this.viewportSession=signedIn?"active":"signed-out";
+    }catch{
+      if(token===this.viewportCheck)this.viewportSession="disconnected";
+    }finally{
+      if(token===this.viewportCheck&&this.cloudViewport())this.render();
+    }
+  }
+  setViewportCloud(enabled){
+    if(!this.directH3Viewport()||this.busy||this.project?.phase==="working")return;
+    this.viewportCheck=null;this.viewportSession=null;
+    this.viewportCloud=enabled;this.message("");this.renderCustomLoras();
+    if(enabled)return this.checkViewportCredits();
+    this.render();
+  }
   directH3Viewport() {return this.viewportH3() && this.directViewport();}
   appearanceReferenceLimit() {
     return this.headSwap() || this.openjutsu() ? 1 : this.config.workflow_mode === "camera" ? 5 : this.directViewport() ? 9 :
@@ -503,7 +546,8 @@ export class ArtistStudio {
     if(!["local","h3"].includes(c.engine) || c.engine==="local" && c.edit_area==="mask")c.finished_frame_position="first";
     let resolution=this.$("resolution").value;
     const smallUnionSize=["clay","depth"].includes(c.h3_viewport_guide) && ["512","768"].includes(resolution);
-    if(c.engine==="h3" && !smallUnionSize && !["1280","1920","1920-enhanced"].includes(resolution)){
+    const viewportSize=c.workflow_mode==="viewport" && Number(resolution)>=256 && Number(resolution)<=1920 && Number(resolution)%64===0;
+    if(c.engine==="h3" && !viewportSize && !smallUnionSize && !["1280","1920","1920-enhanced"].includes(resolution)){
       resolution="1280";this.$("resolution").value=resolution;
     }else if(c.engine!=="h3" && resolution==="1920-enhanced"){
       resolution="1920";this.$("resolution").value=resolution;
@@ -631,6 +675,7 @@ export class ArtistStudio {
     this.$("refresh").onclick=()=>this.loadLibrary();
     this.$("cancel").onclick=()=>this.perform(async(epoch)=>{
       const id=this.project?.id;if(!id)return;
+      if(this.project.actions?.at(-1)?.cloud&&!globalThis.confirm("Cancel this cloud render? Comfy may still charge for work already started."))return;
       const stopped=await this.request(`/projects/${id}/cancel`,{});if(epoch!==this.resetEpoch)return;if(this.project?.id===id)this.project=stopped;this.render();
     });
     this.$("live-cancel").onclick=()=>this.$("cancel").click();
@@ -987,6 +1032,7 @@ export class ArtistStudio {
   async run(action) {
     const epoch=this.resetEpoch,id=this.project?.id;
     if(!id)return null;
+    this.creative?.videoComposer?.sizeControl?.validateAction(action);
     await this.creative?.videoComposer?.ltxOutput?.beforeAction(action);
     if(epoch!==this.resetEpoch||this.project?.id!==id)return null;
     const body={action,request_key:crypto.randomUUID(),client_id:this.api.clientId,
@@ -1039,6 +1085,7 @@ export class ArtistStudio {
     this.$('exit')?.focus();
   }
   async graphView() {
+    if(this.cloudViewport())throw Error("Comfy Router has no editable graph. Switch to Local for the local H3 workflow.");
     if(this.creative?.mode==='paint_vfx')return this.creative.paint_vfx.graph();
     if(this.creative?.mode==='panorama')return this.creative.panorama.graph();
     if(!this.project && (!(this.source||this.viewportStillAsset()) || !this.hasLook()))throw Error('Add the source and starting look to prepare this stage’s graph.');
@@ -1053,7 +1100,7 @@ export class ArtistStudio {
       const stage=this.$("graph-stage").value;
       const id=this.project.id,exported=await this.request(`/projects/${id}/graph?stage=${encodeURIComponent(stage)}`);if(epoch!==this.resetEpoch||this.project?.id!==id)return;
       if(!this.graph.available)throw new Error("Open Studio in ComfyUI to use editable Graph view.");
-      if(this.graphViewCheck&&!this.graphViewCheck())return;
+      if(this.graphViewCheck&&!this.graphViewCheck(exported))return;
       await this.graph.openApiGraph(exported);
       if(!this.graphViewCheck||this.graphViewCheck())this.showComfyGraph();
     });
@@ -1076,6 +1123,25 @@ export class ArtistStudio {
   async primaryRecipe() {
     if(this.busy || this.project?.phase==="working")return;
     const selectedConfig=this.readConfig();
+    const credits=this.cloudViewport();
+    if(credits){
+      const id=this.project?.id;
+      if(pendingViewport(this))return this.perform(epoch=>recoverViewport(this,()=>epoch===this.resetEpoch&&this.project?.id===id,true));
+      if(this.viewportCreditStatus(selectedConfig).action==="flexible"){
+        // This click only changes the guide. Upload and spend still require
+        // separate confirmation, even when a previous project already exists.
+        this.$("viewport-depth").checked=false;
+        const guide=this.$("h3_viewport_guide");
+        guide.value="reference";
+        guide.dispatchEvent(new Event("change",{bubbles:true}));
+        return;
+      }
+      if(this.viewportSession==="signed-out"&&this.modelStatus?.h3_router?.available&&this.creative?.sharedSetup?.signInToComfy)
+        return this.creative.sharedSetup.signInToComfy();
+      if(this.viewportSession!=="active"||!this.modelStatus?.h3_router?.available){this.message("");return this.checkViewportCredits();}
+      const status=this.viewportCreditStatus(selectedConfig);
+      if(status.state!=="ready"){this.message(status.reason,true);return;}
+    }
     if(this.headSwap()){
       const seconds=selectedConfig.length_mode==="original"?Number(this.source?.duration):Math.min(Number(selectedConfig.duration),Number(this.source?.duration)-selectedConfig.start);
       if(this.source?.has_audio===false){this.message("Head & face needs a source video with its original audio track.",true);return;}
@@ -1092,8 +1158,8 @@ export class ArtistStudio {
     await this.perform(async(epoch)=>{
       if(this.$("audio-mode").value==="reference" && !this.audio)throw new Error("Choose or create a reference audio track first.");
       this.config=this.readConfig();
-      if(this.project?.phase==="done"){
-        this.config.seed=Math.floor(Math.random()*(this.cloudViewport()?2**32:2**48));this.syncForm();
+      if(this.project?.phase==="done"&&!credits){
+        this.config.seed=Math.floor(Math.random()*2**48);this.syncForm();
       }
       if(!this.project){
         const created=await this.request("/projects",this.projectBody());if(epoch!==this.resetEpoch)return;this.project=created;
@@ -1102,10 +1168,15 @@ export class ArtistStudio {
         const id=this.project.id,updated=await this.request(`/projects/${id}/config`,this.configBody(this.config));if(epoch!==this.resetEpoch||this.project?.id!==id)return;this.project=updated;
       }
       const p=this.project;
-      if(this.cloudViewport()){
-        const current=()=>epoch===this.resetEpoch&&this.project?.id===p.id&&this.cloudViewport();
-        const result=await runCloud(this.api,{mode:"viewport",project:p.id},current);
-        if(current()&&result)this.project=result;
+      if(credits!==this.cloudViewport())throw Error("Render location changed. Review the shot before starting it.");
+      if(credits){
+        const current=()=>epoch===this.resetEpoch&&this.project?.id===p.id&&this.cloudViewport()&&this.container.isConnected;
+        if(!current())return;
+        try{await submitViewport(this,runCloud,current);}
+        catch(error){
+          if(error.status===401&&current())this.viewportSession="signed-out";
+          throw error;
+        }
         return;
       }
       if(this.directH3Viewport())return this.run("h3");
@@ -1317,7 +1388,7 @@ export class ArtistStudio {
     if(this.$("preserve_people"))this.$("preserve_people").checked=!!this.config.preserve_people;
     const resolution=this.config.engine==="h3" && this.config.delivery_mode==="enhanced1080"
       ?"1920-enhanced":String(this.config.resolution ?? defaults.resolution);
-    for(const option of this.$("resolution").querySelectorAll("option[data-saved]"))option.remove();
+    for(const option of this.$("resolution").querySelectorAll("option[data-saved],option[data-slider]"))option.remove();
     if(!Array.from(this.$("resolution").options).some(option=>option.value===resolution)){
       const option=document.createElement("option");option.value=resolution;
       option.textContent=resolution+" px · saved setting";option.dataset.saved="true";
@@ -1401,7 +1472,7 @@ export class ArtistStudio {
       }
     }
     if(epoch!==this.resetEpoch)return false;
-    this.viewportCloud=false;
+    this.viewportCloud=false;this.viewportCheck=null;this.viewportSession=null;
     this.project=null;this.source=null;this.character=null;this.audio=null;this.viewportFootage=null;this.pendingReference=false;
     this.voiceJob=null;this.voiceSample=null;this.config={...defaults};this.viewportKeyframeAssets?.clear();this.viewportPoseAsset=null;this.preview="mask";
     this.references=[];this.readyAsset=null;this.lookMode="build";this.hdrSourceLook=false;this.referenceFingerprint=null;this.resultFingerprint=null;this.reviewPreviewKey=null;this.pointFrameStart=0;
@@ -1428,7 +1499,8 @@ export class ArtistStudio {
       this.viewportPoseAsset=this.project.viewport_pose_asset||null;
       this.source=this.project.source;this.character=this.project.character;this.audio=this.project.audio || this.project.reference_audio || null;this.pendingReference=false;this.config={...defaults,h3_character_method:"control",openjutsu_direct:false,...this.project.config};
       this.viewportFootage=this.project.viewport_footage||null;
-      this.viewportCloud=!!this.project.actions?.at(-1)?.cloud;
+      this.viewportCheck=null;this.viewportSession=null;
+      this.viewportCloud=!!this.project.actions?.at(-1)?.cloud||this.viewportH3()&&!!pendingViewport(this);
       this.references=this.project.references || (this.character?[this.character]:[]);this.readyAsset=this.project.starting_asset || null;this.hdrSourceLook=this.project.look_mode==="source_hdr";this.lookMode=this.hdrSourceLook?"build":this.project.look_mode || "build";
       if(!this.project.config.workflow_mode){
         this.config.workflow_mode=this.project.config.edit_area==="scene"||(!this.project.config.edit_area&&this.project.config.background==="restyle")?"motion":"swap";
@@ -1437,12 +1509,16 @@ export class ArtistStudio {
       if(this.config.workflow_mode==="relight")this.config.engine="h3";
       if(this.project.config.resolution==null)this.config.resolution=this.project.config.render_size || this.project.config.size || 512;
       if(this.config.engine==="h3"){
-        if(this.config.resolution!==1920)this.config.resolution=1280;
+        if(this.config.workflow_mode!=="viewport" && this.config.resolution!==1920)this.config.resolution=1280;
         this.config.delivery_mode=this.config.resolution===1920&&this.config.delivery_mode==="enhanced1080"?"enhanced1080":"native";
       }else this.config.delivery_mode="native";
       if(this.project.config.quality==null)this.config.quality=this.project.config.h3_preset?.endsWith("_quality")?"detailed":"fast";
       this.storage.setItem("genj-studio-project",id);
       this.syncForm();this.lastVideo=null;this.render();
+      if(this.cloudViewport()){
+        void this.checkViewportCredits(false);
+        if(pendingViewport(this))await recoverViewport(this,()=>epoch===this.resetEpoch&&this.project?.id===id);
+      }
     });
   }
   async loadLibrary() {
@@ -1452,7 +1528,7 @@ export class ArtistStudio {
     }catch(e){this.message(e.message,true);}
   }
   render() {
-    try { return this.renderStudio(); } finally { this.applyVerifiedSurface();this.renderComposer(); }
+    try { return this.renderStudio(); } finally { this.applyVerifiedSurface();this.renderComposer();this.creative?.sharedSetup?.sync(); }
   }
   guidedFrame(){
     return this.config.engine!=="seedance" && !this.headSwap() && !this.directViewport();
@@ -1520,28 +1596,35 @@ export class ArtistStudio {
       }
     }
     this.$("action-note").classList.remove("zh3-error");
-    if(!this.directH3Viewport())this.viewportCloud=false;
+    if(!this.directH3Viewport()&&this.viewportCloud){this.viewportCloud=false;this.renderCustomLoras();}
+    this.$("seed").max=this.cloudViewport()?"4294967295":"9007199254740991";
     if(this.cloudViewport()){
       for(const id of ["sampling-setting","h3-steps-setting","h3-attention-setting"])this.$(id).hidden=true;
       this.$("duration").max="15";
-      this.$("hardware-note").textContent="Cloud · MiniMax H3 via Comfy Router";
+      this.$("lora-add").disabled=this.$("lora-picker").disabled=true;
+      this.$("lora-note").textContent="LoRAs require Local. Remove any selected LoRAs to use Comfy Credits.";
+      this.$("output-note").textContent="Comfy Router generates at "+(this.config.resolution>1280?"2K":"768P")+". Studio scales to the selected size and saves at 24 fps.";
+      this.$("hardware-note").textContent="MiniMax H3 via Comfy Router";
       this.$("limit-note").textContent="Up to 15 seconds. Short shots are billed from 4 seconds and trimmed to length.";
       this.$("speed-note").textContent="Generation runs in the cloud. FFmpeg prepares your files on this computer.";
       this.$("memory-note").textContent="No local H3 weights or dedicated GPU needed.";
-      const guide=this.usesViewportUnion(),action=this.$("primary");
       if(!working){
-        action.textContent=this.busy?"Checking cloud price…":"Check cloud price";
-        if(guide){
-          action.disabled=true;
-          this.$("action-note").textContent="Select Flexible camera under Guide for Cloud. Clay and depth controls need Local.";
-        }else if(this.busy){
-          this.$("action-note").textContent="Preparing references and checking Comfy Router. No render has been submitted.";
-        }else if(!this.$("message").hidden&&this.$("message").classList.contains("is-error")){
-          this.$("action-note").classList.add("zh3-error");
-          this.$("action-note").textContent=this.$("message").textContent;
-        }else if(!action.disabled){
-          this.$("action-note").textContent="Comfy Router · Checking the price sends your prompt and references. You confirm before spending credits.";
-        }
+        const status=this.viewportCreditStatus(),action=this.$("primary"),note=this.$("action-note");
+        const pending=pendingViewport(this);
+        const unavailable=this.viewportSession==="disconnected"||!this.modelStatus?.h3_router?.available;
+        const checking=this.viewportSession==="checking";
+        const recheck=unavailable||this.viewportSession!=="active";
+        const flexible=status.action==="flexible";
+        action.disabled=!!this.busy||(!pending&&(checking||(!flexible&&!recheck&&status.state!=="ready")));
+        action.textContent=pending?(this.busy?"Checking request…":"Check last request"):
+          checking?"Checking…":flexible?"Use Flexible camera":recheck?(unavailable?"Check setup":this.creative?.sharedSetup?.signInToComfy?"Sign in to Comfy":"Check sign-in"):
+          this.busy?"Checking price…":"Check price";
+        if(pending)note.textContent=this.busy?"Waiting for the receipt from Comfy Router…":status.reason;
+        else if(this.busy)note.textContent="You can cancel before sending references or approving the price.";
+        else if(!this.$("message").hidden&&this.$("message").classList.contains("is-error")){
+          note.classList.add("zh3-error");
+          note.textContent=this.$("message").textContent;
+        }else note.textContent=status.state==="ready"?"Checking the price sends your prompt and references. You approve the cost separately.":status.reason;
       }
     }
     this.$("action-note").title=this.$("action-note").textContent;
@@ -1644,7 +1727,7 @@ export class ArtistStudio {
     if(this.usesViewportUnion())this.$("output-note").textContent="Start with 768 px for a short motion preview. Larger renders need more GPU memory.";
     for(const option of this.$("resolution").options){
       const h3=this.config.engine==="h3" && !relight;
-      option.hidden=h3&&!this.usesViewportUnion()&&["512","768"].includes(option.value);
+      option.hidden=h3&&!viewport&&!this.usesViewportUnion()&&["512","768"].includes(option.value);
       if(option.value==="768")option.textContent=this.usesViewportUnion()?"768 px · Union preview":"768 px";
       option.disabled=this.config.engine==="seedance" && option.value==="768";
       if(option.value==="512")option.textContent=this.config.engine==="seedance"?"480p · small test":"512 px · small test";
@@ -1861,7 +1944,7 @@ export class ArtistStudio {
     if(this.hdrSourceLook && !p?.opening_input && !working){label=p?.phase==="review"?"Use HDR source frame":"Review HDR source";note=p?.phase==="review"?"Check the source movement, then use its HDR frame.":"Prepare and review the source before choosing its HDR appearance.";}
     if(recoverLength){label="Choose clip length";this.$("action-note").classList.add("is-warning");}
     else this.$("action-note").classList.remove("is-warning");
-    const unionUnavailable=this.usesViewportUnion() && !!this.modelStatus && !this.modelStatus.engine_ready?.h3_viewport_union;
+    const unionUnavailable=this.usesViewportUnion() && !!this.modelStatus && !viewportRequirements(this.modelStatus,this.config,true).ready;
     if(unionUnavailable&&!working&&!this.busy){label="Union 2.0 setup needed";note=depthGuide?"Check Model guide & setup, or turn off Blender depth and choose Flexible camera.":"Check Model guide & setup, or choose Flexible camera under Camera guidance.";}
     const keyframeError=viewport && this.config.engine==="local"&&!this.pairedViewport()?this.viewportKeyframeError():"";
     const poseUnavailable=viewport&&this.config.engine==="local"&&!this.pairedViewport()&&this.config.viewport_character_pose&&poseReady===false;
@@ -1886,14 +1969,14 @@ export class ArtistStudio {
     if(viewport){stageLabels.prepare="Preparing viewport guidance";stageLabels.design="Creating the finished scene image";stageLabels.h3="Rendering the viewport with H3";stageLabels.restyle="Rendering the viewport with LTX";}
     if(workflow==="camera"){stageLabels.prepare="Preparing the source performance";stageLabels.design="Creating your camera still";stageLabels.h3="Generating the new camera view";}
     stageLabels.wan_cleanup=latestAction?.next_stage==="h3_enhance"?"Releasing H3 models before enhancement":latestAction?.next_stage==="wan21_relight"?"Preparing memory for Wan 2.1":"Preparing Wan";
-    const progress=stageProgress(p?.progress,{state:latestAction?.state,label:stageLabels[stage],actionId:latestAction?.id,stage,elapsedSeconds:latestAction?.created?(Date.now()/1000-latestAction.created):null});
+    const progress=stageProgress(latestAction?.cloud?null:p?.progress,{state:latestAction?.state,label:stageLabels[stage],actionId:latestAction?.id,stage,elapsedSeconds:latestAction?.created?(Date.now()/1000-latestAction.created):null});
     this.$("working-title").textContent=latestAction?.cloud?(latestAction.cancel_pending?"Cloud cancellation requested":"Rendering in cloud · MiniMax H3"):progress.title;
     this.$("working-detail").textContent=latestAction?.cloud?"Comfy Router · Keep ComfyUI open":progress.detail;
     this.$("working-meta").textContent=progress.meta;
     this.$("working-percent").textContent=progress.percent===null?"":`${Math.floor(progress.percent)}%`;
     const progressBar=this.$("working-progress");
     progressBar.classList.toggle("is-indeterminate",progress.percent===null);
-    progressBar.setAttribute("aria-label",`${progress.title} · current stage`);
+    progressBar.setAttribute("aria-label",`${this.$("working-title").textContent} · current stage`);
     if(progress.percent===null)progressBar.removeAttribute("aria-valuenow");
     else progressBar.setAttribute("aria-valuenow",String(progress.percent));
     this.$("working-fill").style.width=progress.percent===null?"":`${progress.percent}%`;
@@ -1905,7 +1988,7 @@ export class ArtistStudio {
     for(const view of ["mask","guide"])this.$("preview-tabs").querySelector(`[data-view="${view}"]`).hidden=workflow==="camera";
     this.$("preview-tabs").querySelector('[data-view="look"]').hidden=!p?.opening_input;
     this.$("preview-tabs").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.view===this.preview));
-    let video=this.sourcePlayback(),opening=null,title=this.source?"Your source video":"Create a new look",description=this.source?"Video loaded. Choose what changes and add your starting look.":"Start with footage or a viewport render.";
+    let video=this.sourcePlayback(),opening=null,title=this.source?"Your source video":"Create a new look",description=this.source?"Video loaded. Choose what changes and add your starting look.":"";
     if(still){opening=still.url||still.thumbnail_url;title="Viewport image";description="Use the image as the layout and describe the camera move.";}
     if(this.source?.preview_file && !video){opening=this.source.thumbnail_url || null;description=this.source.preview_status==="error"?"Playback preview could not be prepared. The original video is still available for generation.":"Preparing a playback preview. Your original video is ready to use.";}
     if(p?.review&&!directH3){opening=null;video=({mask:p.mask_url,guide:p.guide_url||p.selected_url,source:p.selected_url})[this.preview] || p.selected_url || this.sourcePlayback();title="Check the selection";description=wholeScene?"The whole frame is selected. Review the source movement and framing before creating the look.":this.config.remove_text?"Watch the full clip. The orange mask should cover the selected area and all titles and subtitles you want removed.":"Watch the full clip. Make sure the orange mask covers the selected area throughout the shot.";}
@@ -1938,7 +2021,7 @@ export class ArtistStudio {
       title=relight?"Review your lighting frame":workflow==="camera"?"Review your camera still":"Review your starting frame";
       description=this.navigationStep===1?"Review this image, or regenerate it from the original source.":"Adjust the video settings before generating another take.";
     }
-    this.$("preview-title").textContent=title;this.$("preview-description").textContent=description;
+    this.$("preview-title").textContent=title;this.$("preview-description").textContent=description;this.$("preview-description").hidden=!description;
     const player=this.$("player"),image=this.$("opening");player.hidden=!video;image.hidden=!opening;
     image.alt=workflow==="camera"?"Changed camera view":"Starting frame for this shot";
     const expand=this.$("preview-fullscreen");if(expand)expand.hidden=!video&&!opening;
@@ -2021,7 +2104,7 @@ export class ArtistStudio {
   updateModelStatus() {
     this.hdrTool?.sourceChanged();
     if(this.cloudViewport()){
-      this.$("models").textContent="H3 · Cloud credits";
+      this.$("models").textContent="H3 · Comfy Credits";
       this.$("models").classList.remove("needs-attention");
       this.$("model-checklist").textContent="Cloud generation uses your Comfy account. No local H3 models required.";
       if(!this.creative||this.creative.mode==="video")this.modelDownloads?.setContext(null);
@@ -2042,7 +2125,8 @@ export class ArtistStudio {
     const openingStatus=this.openingModelStatus();
     const needsImage=!this.directViewport() && this.lookMode!=="ready" && !this.project?.opening_input;
     const openingReady=!needsImage || (openingStatus?.ready ?? this.modelStatus.engine_ready?.design);
-    const baseReady=wan21Relight?openingReady:engine==="wan2" && this.config.edit_area==="mask"?this.modelStatus.wan2?.masked_ready:((camera?cameraStatus?.ready:undefined) ?? this.modelStatus.engine_ready?.[route] ?? (route==="local" && this.modelStatus.ready));
+    const viewportStatus=viewport&&engine==='h3'?viewportRequirements(this.modelStatus,this.config,this.usesViewportUnion()):null;
+    const baseReady=wan21Relight?openingReady:engine==="wan2" && this.config.edit_area==="mask"?this.modelStatus.wan2?.masked_ready:(viewportStatus?.ready ?? (camera?cameraStatus?.ready:undefined) ?? this.modelStatus.engine_ready?.[route] ?? (route==="local" && this.modelStatus.ready));
     const enhancementReady=!enhancementRequested || this.modelStatus.h3_enhancement?.ready===true;
     const ready=(engine==="seedance" || baseReady) && (camera || this.headSwap() || openingReady!==false) && (!wan21Relight || this.modelStatus.engine_ready?.wan21_relight===true) && enhancementReady && (!speech || this.modelStatus.wan_speech?.ready) && cleanupReady;
     const enhancementStatus=this.modelStatus.h3_enhancement || {};
@@ -2055,12 +2139,13 @@ export class ArtistStudio {
     if(this.openjutsu())this.$("models").textContent=baseReady?"OpenJutsu · Character ready":"OpenJutsu setup needed";
     this.$("models").classList.toggle("needs-attention",!ready);
     const includeOpening=needsImage&&!camera&&!this.headSwap()&&engine!=="seedance";
-    const videoFiles=wan21Relight?(wan21Status.model_files||[]):((camera?cameraStatus?.model_files:null)||(this.headSwap()?this.modelStatus.h3_head_swap?.model_files:null)||this.modelStatus.model_files?.[route]||[]);
+    const videoFiles=wan21Relight?(wan21Status.model_files||[]):(viewportStatus?.model_files||(camera?cameraStatus?.model_files:null)||(this.headSwap()?this.modelStatus.h3_head_swap?.model_files:null)||this.modelStatus.model_files?.[route]||[]);
     const files=[...(includeOpening?(openingStatus?.model_files||this.modelStatus.model_files?.design||[]):[]),...videoFiles];
     const missingNodeField={openjutsu:"missing_openjutsu_nodes",wan2:"missing_wan2_nodes",h3_head_swap:"missing_h3_head_swap_nodes",local:"missing_ltx_nodes",local_scene:"missing_ltx_scene_nodes",local_viewport:"missing_ltx_viewport_nodes",h3:"missing_h3_nodes",h3_viewport:"missing_h3_viewport_nodes",h3_viewport_union:"missing_h3_viewport_union_nodes",wan:"missing_wan_nodes"}[route];
-    const videoNodes=wan21Relight?(wan21Status.missing_nodes||[]):((camera?cameraStatus?.missing_nodes:null)||(this.headSwap()?this.modelStatus.h3_head_swap?.missing_nodes:null)||this.modelStatus[missingNodeField]||[]);
+    const videoNodes=wan21Relight?(wan21Status.missing_nodes||[]):(viewportStatus?.missing_nodes||(camera?cameraStatus?.missing_nodes:null)||(this.headSwap()?this.modelStatus.h3_head_swap?.missing_nodes:null)||this.modelStatus[missingNodeField]||[]);
     const missingNodes=[...new Set([...(includeOpening?(openingStatus?.missing_nodes||this.modelStatus.missing_design_nodes||[]):[]),...videoNodes,...(engine==="wan2" && this.config.edit_area==="mask"?this.modelStatus.wan2?.missing_mask_nodes||[]:[])])];
-    if(!this.creative || this.creative.mode==='video')this.modelDownloads?.setContext({route:wan21Relight?"wan21_relight":route,files,missingNodes});
+    if(!this.creative || this.creative.mode==='video')this.modelDownloads?.setContext({route:wan21Relight?"wan21_relight":route,files,missingNodes,ready:!!ready});
+    if(this.creative?.mode==="video")this.creative.sharedSetup?.sync();
     this.$("model-checklist").innerHTML=engine==="seedance"?'<p class="gs-note">Uses the paid provider. Check credits and cost before rendering.</p>':files.map(item=>`<p class="gs-note">${item.ready?"Ready":"Missing"}: <code>${escape(item.path||`models/${item.folder}/${item.filename}`)}</code>${!item.ready&&item.url?` · <a href="${escape(item.url)}" target="_blank" rel="noopener noreferrer">Download</a>`:""}</p>`).join("")+(missingNodes.length?`<p class="gs-note">Missing nodes: ${missingNodes.map(escape).join(", ")}. Install the matching packs listed in the setup guide, then restart ComfyUI.</p>`:"<p class=\"gs-note\">Required native node checks passed. Optional speech or enhancement has its own setup.</p>");
   }
   async poll() {

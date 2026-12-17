@@ -22,7 +22,8 @@ for(const recipe of IMAGE_MODELS.filter(m=>m.edit)){
   assert.deepEqual(graph.zura_drawing_source.inputs.height,['zura_area_source_size',1]);
   assert.deepEqual(graph.zura_drawing_crop.inputs.mask,graph.zura_area_crop.inputs.mask);
   assert.equal(graph.zura_drawing_crop.inputs.context_padding,graph.zura_area_crop.inputs.context_padding);
-  assert.deepEqual(graph.zura_area_stitch.inputs.original_image,['reference_1',0]);
+  assert.deepEqual(graph.zura_area_stitch.inputs.original_image,[recipe.apiModel?'zura_area_original_rgba':'reference_1',0]);
+  if(recipe.apiModel)assert.deepEqual(graph.zura_area_original_rgba.inputs,{image:['reference_1',0],alpha:['reference_1',1]});
   if(!recipe.provider){
     const native=buildImageGraph({model:recipe.id,operation:'edit',prompt:'add a fire hydrant',shape:'auto',references:[source]});
     assert.deepEqual(graph.sample.inputs.latent_image,native.sample.inputs.latent_image,recipe.id+' retains its model-owned latent interface');

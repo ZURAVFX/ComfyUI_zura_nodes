@@ -32,6 +32,11 @@
   grid-template-rows:minmax(0,1fr) auto auto;
 }
 #genj-studio .zplate-inline-image[hidden]{display:none}
+#genj-studio .zpx-view>.zf-viewer[hidden],
+#genj-studio .zplate-tool-dock[hidden],
+#genj-studio .zplate-colour-dock[hidden],
+#genj-studio .zplate-surface[data-inline=image] .zp-editor-viewer-toolbar,
+#genj-studio .zplate-surface[data-inline=image] .zplate-frame-toolbar{display:none!important}
 #genj-studio .zplate-tool-dock,#genj-studio .zplate-colour-dock{
   z-index:1;
   grid-row:1;

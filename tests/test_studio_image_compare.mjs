@@ -9,6 +9,7 @@ assert.match(polishCss,/:is\(\.zc-image-scroll,\.zc-image-heading,\.zc-image-com
 assert.match(polishCss,/#zc-progress\{width:100%;max-width:none\}/,'Generation progress cannot exceed its shared status container');
 class Comparison {
   constructor(host){this.host=host;}
+  setView(view){this.view=view;}
   show(...args){this.args=args;this.host.hidden=false;}
   hide(){this.host.hidden=true;}
 }

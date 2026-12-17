@@ -14,8 +14,11 @@ existing controls. **Send to AE** uses the selected finished master, rather
 than the displayed preview. A retained result or pending import is not a
 successful AE return.
 
+For a finished image or movie, **Send to AE** imports the selected master as a new footage layer in the originating comp at the captured interval start. **Add at playhead** uses the active comp and its current time. ComfyLink uses its packaged Preserve RGB footage preset for visual files and restores the movie's native frame rate after replacing the placeholder. Audio-only files have no colour interpretation.
+
+
 **Leave** exits immediately, including while source loading is pending, and
-returns to normal Studio. AE drafts use separate per-tab session storage;
+opens the normal Studio home screen. If the connection expires unexpectedly, the linked shot stays visible with a reconnect message. AE drafts use separate per-tab session storage;
 they do not replace ordinary Studio drafts or another tab's work. Session
 authority is cleared on departure or expiry. Leaving does not cancel a
 running ComfyUI generation or delete its saved output.

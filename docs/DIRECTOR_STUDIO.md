@@ -1,6 +1,10 @@
 # Director
 
+Use **Local** for LTX 2.5 or MiniMax H3 with a timed shot. **Cloud** keeps your engine selected and offers either the full timeline or a compatible hosted model. [Check the supported inputs and review a paid shot](H3_CLOUD.md).
+
 Choose **Video > Director**. Add image anchors, direction cues and audio to one timeline, then choose LTX 2.5 or MiniMax H3 in the composer. Switching engines retains the timeline. Clips outside the new duration remain saved and must be moved inside the render range before generating.
+Use **Undo** and **Redo** for cue changes, timing and shot length. Ctrl+Z and Ctrl+Shift+Z work outside text fields. Timeline history stays in this session and clears when you start over.
+
 
 Drag a clip to move it. Drag either visible edge to change its length, including image clips. Edits snap to whole frames, nearby cue edges and the playhead; hold Alt to bypass nearby-edge snapping. Images, videos and direction cues share the shot track. New cues use the first available space at or after the playhead. Moving or trimming a cue stops at its neighbour. Sound sits on a separate track and can play across cuts. When opening an older draft, Studio moves overlapping shot cues later in sequence, preserving their lengths and sound timing. Press Escape during a drag to cancel it. Exact start and end fields remain in the selected clip inspector.
 

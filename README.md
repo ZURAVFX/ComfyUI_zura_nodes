@@ -4,6 +4,8 @@ Local video, image and audio tools, with a guided **Zura Studio** interface and 
 
 [Zura Nodes product page](https://zuravfx.com/products/zura-nodes/)
 
+**New here?** [Install or update Studio](INSTALL_STUDIO.md), open **Zura Studio**, choose your workflow and use **Setup**. Only download the files for the workflow you want to use.
+
 For first-frame object edits, choose **Video > Object replacement · Ripple**. See the [Ripple guide](docs/RIPPLE_OBJECT_REPLACEMENT.md) for masking, image review and model setup.
 
 - **Video:** character replacement, camera changes, reference-to-video, relighting and speech replacement.
@@ -22,6 +24,8 @@ See [browser image setup](docs/STUDIO_BROWSER_IMAGES.md).
 For native ComfyUI graphs, **Zura · ChatGPT Image (API Key)** provides direct API-key
 access to Sunburst, Flare and other GPT Image models with exact output sizes.
 See [OpenAI Image API setup](docs/OPENAI_IMAGE_API.md).
+
+**Studio mode:** [Face Fix](docs/FACE_FIX.md) restores small faces in finished clips using a reference portrait and keeps the source soundtrack.
 
 ## Zura SwitchX
 
@@ -54,7 +58,7 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-**1.3.93** adds [local two-stem separation](docs/AUDIO_STEMS.md) under Audio in Zura Studio. The optional Gabox FV4 model is supplied separately by the user. See the [release notes](CHANGELOG.md) for details.
+**1.4.0** brings shared Setup, better timeline editing, clearer image sizes and optional cloud rendering. Local remains the default. See [what can run in the cloud](docs/STUDIO_CLOUD_ROUTES.md) and the [release notes](CHANGELOG.md).
 
 Zura Studio remains free to open and use normally, without a ComfyLink licence. The separate native ComfyLink After Effects plug-in is optional and is not bundled here. Existing [Relight](docs/RELIGHT_MODELS.md), [Director](docs/DIRECTOR_STUDIO.md), [Paintout](PAINTOUT.md), [alpha extraction](docs/LTX_ALPHA.md), [Ripple editing](docs/RIPPLE_STUDIO.md) and [painted image edits](docs/IMAGE_EDIT_AREA.md) remain available.
 

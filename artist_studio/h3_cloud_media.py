@@ -65,8 +65,11 @@ def viewport_plan(project):
     c = project["config"]
     if not h3_viewport_direct(project) or c.get("workflow_mode") != "viewport" or c["engine"] != "h3":
         raise ValueError("Choose H3 and direct viewport generation for Cloud.")
-    if c.get("h3_viewport_guide") != "reference" or c.get("custom_loras") or c.get("delivery_mode") == "enhanced1080":
+    if ((project.get("source", {}).get("asset_kind") != "image" and c.get("h3_viewport_guide") != "reference")
+            or c.get("custom_loras") or c.get("delivery_mode") == "enhanced1080"):
         raise ValueError("Cloud needs Flexible camera without local LoRAs or enhancement. Use local generation for these controls.")
+    if c.get("ae_frame_contract") or c.get("viewport_keyframes") or c.get("viewport_character_pose") or c.get("viewport_pose_video"):
+        raise ValueError("Use Local for frame contracts, keyframes or pose controls.")
     snapshot = _viewport_project(project)
     graph = build_h3_viewport_graph(snapshot)
     if "h3_finished_frame" in graph or "h3_locked_audio" in graph:
@@ -82,10 +85,17 @@ def viewport_plan(project):
     for i in range(9):
         link = native.get(f"ref_images.ref_image_{i}")
         if link:
+            # The native graph may pad a still to the local sampler grid.
+            # Upload the verified original, then deliver at its unpadded size.
+            if link[0] == "h3_layout_working":
+                link = graph[link[0]]["inputs"]["image"]
+            if graph[link[0]]["class_type"] != "LoadImage":
+                raise ValueError("Use Local for generated image guides.")
             name = graph[link[0]]["inputs"]["image"]
             refs.append(("image", check_asset(images[name]), 0, 0))
     if still:
-        width, height = native["width"], native["height"]
+        size = graph.get("h3_layout_restore", {}).get("inputs", native)
+        width, height = size["width"], size["height"]
     else:
         _, size = h3_render_rasters(project, c["resolution"])
         width, height = size["width"], size["height"]
@@ -99,6 +109,8 @@ def viewport_plan(project):
                     "viewport": source}[c["viewport_audio"]]
         offset = graph.get("h3_audio_window", {}).get("inputs", {}).get("start_index", 0)
         track = (check_asset(selected), offset)
+        if selected.get("duration") and selected["duration"] - offset < seconds - .001:
+            raise ValueError("The selected soundtrack is shorter than this shot. Choose a longer track or Generate audio.")
     elif "h3_generated_audio" not in graph:
         raise ValueError("Choose a soundtrack or Generate audio before using Cloud.")
     return dict(prompt=native["prompt"], seed=c["seed"], width=width, height=height, frames=frames,
@@ -182,9 +194,13 @@ def prepare(plan):
     seconds = plan["frames"] / plan["fps"]
     if not 0 < seconds <= 15:
         raise ValueError("Cloud supports up to 15 seconds. Trim this shot or use local generation.")
+    if type(plan.get("seed")) is not int or not 0 <= plan["seed"] < 2**32:
+        raise ValueError("Choose a seed between 0 and 4294967295 for Comfy Credits.")
+    if not plan["prompt"].strip():
+        raise ValueError("Describe your shot before checking a price.")
     for kind, limit in (("video", 3), ("image", 9), ("audio", 1)):
         durations = [ref[3] for ref in plan["refs"] if ref[0] == kind]
-        if len(durations) > limit or (kind != "image" and (sum(durations) > 15.1 or any(t < 1.8 for t in durations))):
+        if len(durations) > limit or (kind != "image" and (sum(durations) > 15 + 1e-6 or any(t < 1.8 for t in durations))):
             raise ValueError(f"H3 accepts up to {limit} {kind} references. Video and audio clips need 1.8–15 seconds, at most 15 seconds total per type.")
     def distance(ratio):
         x, y = map(int, ratio.split(":"))
@@ -196,7 +212,7 @@ def prepare(plan):
                     lambda m: "@" + ("Image" if m[1] == "Picture" else m[1]) + m[2], plan["prompt"])
     content = [{"type": "text", "text": prompt}]
     body = {"content": content, "duration": max(4, math.ceil(seconds)), "ratio": ratio,
-            "resolution": "2K" if plan["high"] else "768P", "seed": int(plan["seed"]) % 2**32}
+            "resolution": "2K" if plan["high"] else "768P", "seed": plan["seed"]}
     size = 0
     for kind, path, start, duration in plan["refs"]:
         mime, data = media_bytes(kind, path, start, duration)
@@ -216,6 +232,8 @@ def deliver(source, plan, identity, root):
     from .hdr_prores import make_sdr_preview
     folder = "zura/h3_cloud"
     directory = Path(root) / folder
+    if not directory.resolve().is_relative_to(Path(root).resolve()):
+        raise ValueError("Choose a local Studio output directory for this shot.")
     directory.mkdir(parents=True, exist_ok=True)
     master = directory / f"h3_{identity}.mov"
     fps, frames = plan["fps"], plan["frames"]
@@ -233,6 +251,8 @@ def deliver(source, plan, identity, root):
         with av.open(str(candidate)) as result:
             if result.streams.video[0].frames != frames:
                 raise ValueError("Cloud returned a shorter video than the requested timeline.")
+            if not result.streams.audio:
+                raise ValueError("This result has no soundtrack. Check the shot in Comfy before retrying.")
         candidate.replace(master)
     preview = make_sdr_preview(master, executable=find_ffmpeg())
     def ref(path):

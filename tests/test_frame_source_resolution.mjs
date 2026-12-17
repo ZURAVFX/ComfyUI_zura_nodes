@@ -20,6 +20,17 @@ for(const cap of ENDPOINT_RECIPES){
   }
 }
 assert.equal(frameSourceResolution({},ENDPOINT_RECIPES[0]),null);
+{
+  const camera={...ENDPOINT_RECIPES[0],dimensionStep:128,outputStep:8,minOutputDimension:256};
+  for(const source of [{width:1001,height:563},{width:93,height:143},{width:4321,height:2419}]){
+    const size=frameSourceResolution(source,camera);
+    assert.equal(size.outputWidth%8,0);assert.equal(size.outputHeight%8,0);
+    assert.equal(size.width%128,0);assert.equal(size.height%128,0);
+    assert.ok(Math.min(size.outputWidth,size.outputHeight)>=256);
+    assert.ok(size.width*size.height<=camera.maxPixels);
+    assert.ok(Math.abs(Math.log((size.outputWidth/size.outputHeight)/(source.width/source.height)))<.03);
+  }
+}
 assert.deepEqual(frameOutputSize({width:512,height:512}),null);
 assert.throws(()=>frameOutputSize({width:512,height:512,outputWidth:512}));
 assert.throws(()=>frameOutputSize({width:512,height:512,outputWidth:514,outputHeight:512}));
@@ -40,12 +51,13 @@ const preview=frames.$('image-slot').querySelector('img');
 Object.defineProperties(preview,{naturalWidth:{value:1920},naturalHeight:{value:1080}});preview.onload();
 assert.deepEqual([frames.config().outputWidth,frames.config().outputHeight],[1920,1080]);
 assert.equal(frames.$('size-label').textContent,'1920 × 1080');
-assert.equal(frames.$('megapixels-setting').hidden,false,'Source proportions keep the MP slider visible');
+assert.equal(frames.$('megapixels-setting').hidden,true,'Original resolution needs no MP slider');
 assert.match(frames.$('canvas-note').textContent,/1920 × 1088/);
 for(const cap of ENDPOINT_RECIPES){
   frames.$('engine').value=cap.id;frames.$('engine').onchange();
   assert.deepEqual([frames.config().outputWidth,frames.config().outputHeight],[1920,1080]);
 }
+frames.$('size-preset').value='source';frames.$('size-preset').onchange();assert.equal(frames.$('megapixels-setting').hidden,false);
 frames.$('megapixels').value='1.35';frames.$('megapixels').oninput();
 let config=frames.config();assert.equal(config.sourceSize,false);
 assert.ok(Math.abs(config.outputWidth/config.outputHeight-16/9)<.01);
@@ -57,7 +69,7 @@ const scaled=frames.sourceResolution();
 frames.$('size-preset').value='landscape';frames.$('size-preset').onchange();
 frames.$('size-preset').value='source';frames.$('size-preset').onchange();
 assert.deepEqual(frames.sourceResolution(),scaled,'Returning to source proportions retains the selected megapixel size');
-frames.$('source-size').onclick();
+frames.$('size-preset').value='source_size';frames.$('size-preset').onchange();
 assert.deepEqual([frames.config().outputWidth,frames.config().outputHeight],[1920,1080]);
 const hdr={asset_kind:'hdr_endpoint',file:'hdr-preview.png',width:1920,height:1080};
 frames.assets.last=hdr;frames.rememberFrameSize(hdr,1024,576);
@@ -73,6 +85,6 @@ await frames.generate();assert.equal(submitted.sizePreset,'source');assert.equal
 frames.$('size-preset').value='landscape';frames.$('size-preset').onchange();
 assert.equal(frames.config().outputWidth,undefined,'Preset shapes retain their original graph path');
 frames.$('size-preset').value='source';frames.$('size-preset').onchange();frames.removeFrame('first');
-assert.equal(frames.$('source-size').disabled,true);assert.equal(frames.config().outputWidth,undefined);
+assert.equal(frames.$('size-preset').querySelector('[value=source_size]').disabled,true);assert.equal(frames.config().outputWidth,undefined);
 frames.close();
 console.log('Source sizing: exact source, MP scaling, model grids/budgets, image metadata, swaps, persistence and submission pass.');

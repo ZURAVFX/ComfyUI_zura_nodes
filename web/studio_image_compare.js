@@ -6,8 +6,8 @@ export class ImageResultComparison {
     this.host=host;this.button=button;this.gallery=gallery;this.api=api;this.active=false;
     this.comparison=new ShotComparison(host);
     this.button.setAttribute('aria-controls',host.id);
-    this.button.onclick=()=>{this.active=!this.active;this.render();};
-    this.comparison.onClose=()=>{this.active=false;this.render();};
+    this.button.onclick=()=>{if(!this.active)this.comparison.setView(this.readView?.());this.active=!this.active;this.render();this.onToggle?.(this.active);};
+    this.comparison.onClose=()=>{this.active=false;this.render();this.onToggle?.(false);};
   }
   update(item, references=[]) {
     this.item=item;

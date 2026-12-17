@@ -115,7 +115,7 @@ def _read_source(asset, output_root):
     if _relative_product(path, root, 'image-layers'):
         if path.name not in {'master.exr', 'delivery.exr'}:
             raise ValueError('Choose the retained image-layer master, rather than its display preview.')
-        rgba, proof = read_image_layer_exr(path, root)
+        rgba, proof = read_image_layer_exr(path, root, allow_alpha=True)
         source_bits = 32
     elif _relative_product(path, root, 'image-exports'):
         receipt = _export_receipt(path, root)
@@ -123,6 +123,9 @@ def _read_source(asset, output_root):
             raise ValueError('Use the verified HDR master directly. This export does not silently tone-map HDR to SDR.')
         width, height, source_bits = _header(path, product_float=receipt['sampleType'] == 'float32')
         rgba = _image(path, convert_icc=False)
+        if receipt['hasAlpha'] and path.suffix.lower()=='.exr':
+            alpha = rgba[..., 3:]
+            rgba[..., :3] = np.divide(rgba[..., :3],alpha,out=np.zeros_like(rgba[..., :3]),where=alpha>0)
         proof = {'receiptSha256': hashlib.sha256((path.parent / 'image-export.json').read_bytes()).hexdigest()}
     else:
         from .output_settings import OutputSettings
@@ -138,15 +141,16 @@ def _read_source(asset, output_root):
         # Inspect actual alpha before an ICC conversion, including palette/tRNS
         # PNGs. No transparent input is flattened or silently made opaque.
         rgba = _image(path, convert_icc=False)
-        if np.any(rgba[..., 3] != 1):
+        if np.any(rgba[..., 3] != 1) and not (path.parent == root / "zura_images" and path.name.startswith("openai_")):
             raise ValueError('Use the dedicated Alpha workflow for transparency; this image export is RGB only.')
         rgba = _image(path, convert_icc=True)
         proof = {}
-    if rgba.ndim != 3 or rgba.shape[2] != 4 or rgba.shape[0] * rgba.shape[1] > MAX_PIXELS or not np.isfinite(rgba).all() or np.any(rgba[..., 3] != 1):
+    if rgba.ndim != 3 or rgba.shape[2] != 4 or rgba.shape[0] * rgba.shape[1] > MAX_PIXELS or not np.isfinite(rgba).all() or np.any((rgba[..., 3] < 0) | (rgba[..., 3] > 1)):
         raise ValueError('The SDR output must be finite, opaque RGB. The original image is retained.')
     if _identity(path) != identity:
         raise ValueError('The image changed while preparing its delivery. Try again after editing finishes.')
-    return np.ascontiguousarray(rgba[..., :3], dtype=np.float32), source_bits, path, root, identity, proof
+    pixels = rgba if np.any(rgba[..., 3] != 1) else rgba[..., :3]
+    return np.ascontiguousarray(pixels, dtype=np.float32), source_bits, path, root, identity, proof
 
 
 def _srgb_profile():
@@ -162,8 +166,15 @@ def _write(path, pixels, format):
         maximum, storage = (255, oiio.UINT8) if bits == 8 else (65535, oiio.UINT16)
         encoded = np.round(np.clip(pixels, 0, 1) * maximum).astype(np.uint8 if bits == 8 else np.uint16)
         profile = _srgb_profile()
-    spec = oiio.ImageSpec(pixels.shape[1], pixels.shape[0], 3, storage)
-    spec.channelnames = ('R', 'G', 'B')
+    channels = pixels.shape[2]
+    spec = oiio.ImageSpec(pixels.shape[1], pixels.shape[0], channels, storage)
+    spec.channelnames = tuple('RGBA'[:channels])
+    if channels == 4:
+        if path.suffix == '.exr':
+            encoded = encoded.copy()
+            encoded[..., :3] *= encoded[..., 3:]
+        else:
+            spec.attribute('oiio:UnassociatedAlpha', 1)
     spec.attribute('oiio:ColorSpace', 'sRGB')
     spec.attribute('zura:encoding', 'srgb_display')
     spec.attribute('zura:dynamicRange', 'SDR')
@@ -180,7 +191,9 @@ def _write(path, pixels, format):
             raise ValueError('Could not write the complete image delivery.')
     finally:
         writer.close()
-    reader = oiio.ImageInput.open(str(path))
+    options = oiio.ImageSpec()
+    options.attribute('oiio:UnassociatedAlpha', 1)
+    reader = oiio.ImageInput.open(str(path), options)
     if reader is None:
         raise ValueError('The written image could not be verified.')
     try:
@@ -188,8 +201,8 @@ def _write(path, pixels, format):
         formats = list(actual_spec.channelformats) or [actual_spec.format] * actual_spec.nchannels
         actual = reader.read_image(format=storage)
         if (actual_spec.width != pixels.shape[1] or actual_spec.height != pixels.shape[0]
-                or actual_spec.nchannels != 3 or tuple(actual_spec.channelnames) != ('R', 'G', 'B')
-                or actual_spec.alpha_channel != -1 or any(value != storage for value in formats)
+                or actual_spec.nchannels != channels or tuple(actual_spec.channelnames) != tuple('RGBA'[:channels])
+                or actual_spec.alpha_channel != (3 if channels==4 else -1) or any(value != storage for value in formats)
                 or actual is None or not np.array_equal(actual, encoded)):
             raise ValueError('The image writer did not retain the selected RGB storage precision.')
     finally:
@@ -220,7 +233,7 @@ def _export_receipt(path, root):
             'source', 'iccSha256', 'precisionPolicy'}
     if (not isinstance(value, dict) or set(value) != keys or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
             or value['owner'] != 'zura_image_export' or value['format'] not in FORMATS
-            or value['colour'] != COLOUR or value['dynamicRange'] != 'SDR' or value['hasAlpha'] is not False
+            or value['colour'] != COLOUR or value['dynamicRange'] != 'SDR' or type(value['hasAlpha']) is not bool
             or value['precisionPolicy'] != 'file_storage_only_no_precision_added'
             or value['sourceBitDepth'] not in (8, 16, 32)):
         raise ValueError('The image delivery has no valid SDR product receipt.')
@@ -237,6 +250,15 @@ def _export_receipt(path, root):
     if digest != value['sha256'] or before[2] != value['byteLength']:
         raise ValueError('The image delivery changed after verification.')
     width, height, depth = _header(path, product_float=sample_type == 'float32')
+    import OpenImageIO as oiio
+    reader=oiio.ImageInput.open(str(path))
+    if reader is None:
+        raise ValueError('The image delivery could not be read.')
+    try:
+        if (reader.spec().alpha_channel >= 0) != value['hasAlpha']:
+            raise ValueError('The image delivery alpha channel differs from its receipt.')
+    finally:
+        reader.close()
     if (width, height, depth) != (value['width'], value['height'], bits):
         raise ValueError('The image delivery storage differs from its receipt.')
     if sample_type != 'float32':
@@ -260,7 +282,7 @@ def verified_product_file(output_root, asset):
         return path
     if _relative_product(path, root, 'image-layers') and path.name in {'master.exr', 'delivery.exr', 'preview.png', 'delivery.png'}:
         master = path.with_name('delivery.exr' if path.name in {'delivery.exr', 'delivery.png'} else 'master.exr')
-        read_image_layer_exr(master, root)
+        read_image_layer_exr(master, root, allow_alpha=True)
         return path
     raise ValueError('This image has no verified product-owned delivery.')
 
@@ -288,7 +310,7 @@ def export_image(body, output_root):
         receipt = dict(schemaVersion=1, owner='zura_image_export', format=format, filename=path.name,
                        sha256=digest, byteLength=stamp[2], width=pixels.shape[1], height=pixels.shape[0],
                        colour=COLOUR.copy(), dynamicRange='SDR', sampleType=FORMATS[format][1], bitDepth=FORMATS[format][2],
-                       sourceBitDepth=source_bits, hasAlpha=False, iccSha256=icc,
+                       sourceBitDepth=source_bits, hasAlpha=pixels.shape[2]==4, iccSha256=icc,
                        precisionPolicy='file_storage_only_no_precision_added',
                        source=dict(asset=body['asset'].copy(), sha256=identity[1], receiptSha256=proof.get('receiptSha256', '')))
         with (directory / 'image-export.json').open('x', encoding='utf-8') as file:

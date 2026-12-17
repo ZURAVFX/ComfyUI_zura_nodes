@@ -95,6 +95,14 @@ class SharedEngineTests(unittest.TestCase):
             'config': config, 'review': 'shot_' + 'a' * 16, 'opening_key': 'look', 'opening_approval': 'look',
             'opening_input': {'sha': 'look', 'file': 'opening.png'}, 'phase': 'opening', 'actions': []}
 
+    def test_save_recreates_missing_project_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = studio.Store(tmp)
+            store.root.rmdir()
+            record = {'id': 'a' * 32, 'kind': 'asset'}
+            store.save(record)
+            self.assertEqual(store.load(record['id'])['kind'], 'asset')
+
     def test_engine_and_output_changes_preserve_review_and_look(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = studio.Store(tmp)
@@ -503,6 +511,14 @@ class SharedEngineTests(unittest.TestCase):
                 for method, path in routes if path.startswith('/zura/studio')}
             legacy = {(method, path) for method, path in routes if path.startswith('/genj/studio')}
             current_only={('POST','/genj/studio/image-layers/compose'),('POST','/genj/studio/image-export'),('GET','/genj/studio/reference-preview')}
+            # Only the current Studio paths can prepare media or spend credits.
+            for method, paths in {
+                "GET": ("h3-cloud/{identity}", "director/cloud/config", "director/cloud/jobs/{identity}"),
+                "POST": ("image-layers/preflight", "h3-cloud/quote", "h3-cloud/{identity}/submit",
+                         "h3-cloud/{identity}/cancel", "director/cloud/preflight",
+                         "director/cloud/jobs/{identity}", "director/cloud/jobs/{identity}/cancel"),
+            }.items():
+                current_only.update((method, "/genj/studio/" + path) for path in paths)
             self.assertEqual(branded-current_only, legacy)
             self.assertTrue(current_only <= branded)
             self.assertGreaterEqual(len(branded), 14)

@@ -4,7 +4,7 @@ import {ReferenceVideoWorkspace} from '../web/studio_references.js';
 import {CreativeWorkspace} from '../web/studio_create.js';
 import {StudioImageLayers} from '../web/studio_image_layers.js';
 import {UpscaleWorkspace} from '../web/studio_upscale.js';
-import {findOwnedSubmission} from '../web/studio_owned_jobs.js';
+import {findOwnedSubmission,recoverOwnedSubmission,submitOwnedGraph} from '../web/studio_owned_jobs.js';
 
 const foreign=[0,'foreign',{}, {zura_studio_request:'another-request'},[]];
 const own=id=>[1,id,{}, {zura_studio_request:'request-123'},[]];
@@ -14,6 +14,27 @@ assert.equal(await findOwnedSubmission(async path=>path==='/queue'?{queue_runnin
 assert.equal(await findOwnedSubmission(async path=>path==='/queue'?{queue_running:[foreign],queue_pending:[]}:{},'request-123'),null,'Foreign jobs are ignored');
 let queueReads=0;assert.equal(await findOwnedSubmission(async path=>path==='/queue'?{queue_running:++queueReads===1?[]:[own('late')],queue_pending:[]}:{},'request-123'),'late','A prompt accepted during the history read is found by the second queue check');
 assert.equal(await findOwnedSubmission(async path=>{if(path==='/queue')return {queue_running:[own('in-queue')],queue_pending:[]};throw Error('history offline');},'request-123'),'in-queue','An owned queued prompt does not depend on history availability');
+
+{
+  const clock=Date.now;
+  let now=100000,respond,offline=false;
+  Date.now=()=>now;
+  const ui={api:{clientId:'test'},$(){return {};},save(){},render(){},message(){},stopPolling(){},startPolling(){},
+    async fetch(path){if(path==='/prompt')return new Promise(resolve=>{respond=resolve;});
+      if(offline)throw Error('offline');
+      return path==='/queue'?{queue_running:[],queue_pending:[]}:{};
+    }};
+  try{
+    const posting=submitOwnedGraph(ui,{}, {},'none',{zura_first_last:true},{prepareDelivery:false});
+    await recoverOwnedSubmission(ui);now+=60000;await recoverOwnedSubmission(ui);
+    assert.ok(ui.pendingSubmission,'An outstanding POST can still be accepted');
+    respond({});await posting;await recoverOwnedSubmission(ui);
+    now+=29999;await recoverOwnedSubmission(ui);assert.ok(ui.pendingSubmission);
+    offline=true;now+=5000;await recoverOwnedSubmission(ui);offline=false;await recoverOwnedSubmission(ui);
+    assert.ok(ui.pendingSubmission,'Time spent offline cannot establish absence');
+    now+=30000;await recoverOwnedSubmission(ui);assert.equal(ui.pendingSubmission,null);
+  }finally{Date.now=clock;}
+}
 
 function fixture(Workspace, {lost=true, failureStatus}={}){
   const ui=Object.create(Workspace.prototype), fields=new Map(), calls=[];

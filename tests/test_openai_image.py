@@ -219,6 +219,8 @@ class OpenAIImageTests(unittest.IsolatedAsyncioTestCase):
             request.json.return_value = {"enabled": True}
             self.assertEqual(json.loads((await list(routes)[0].handler(request)).body),
                              {"source": "saved", "persistent": True, "studio_enabled": True})
+            with patch.object(node, "_studio_enabled", None):
+                self.assertTrue(node.studio_key_status()["studio_enabled"])
             request.json.return_value = {"enabled": False}
             self.assertFalse(json.loads((await list(routes)[0].handler(request)).body)["studio_enabled"])
             self.assertEqual(node._key_path().read_bytes(), saved)

@@ -19,6 +19,13 @@ class DirectViewportTests(unittest.TestCase):
         p['config']['h3_viewport_direct'] = True
         return p
 
+    def test_custom_viewport_resolution_reaches_clip(self):
+        p = self.project()
+        p['config'] = studio.clean_config({**p['config'], 'workflow_mode': 'viewport',
+                                           'engine': 'h3', 'resolution': 1024})
+        self.assertEqual(p['config']['resolution'], 1024)
+        self.assertEqual(self.native_graph(p)['h3_viewport_clip']['inputs']['long_edge'], 1024)
+
     def test_direct_keeps_nine_refs_without_inserting_stale_opening(self):
         p = self.project()
         p['references'] += [{'file': f'other-{i}.png', 'sha': str(i)} for i in range(4)]

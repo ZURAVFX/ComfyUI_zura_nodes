@@ -2,6 +2,7 @@
 from .media_tools import find_media_tool
 from pathlib import Path
 import io
+import json
 import subprocess
 from fractions import Fraction
 import torch
@@ -70,8 +71,9 @@ class Delivery:
             from ..artist_studio.hdr_prores import write_prores4444
             h,w=x.shape[1:3]
             part=self.target/f'.prores_part_{len(self.hdr_chunks):05d}.mov'
+            # HDR callers pass scene-linear ACEScg, even for a Rec.709/PQ/HLG input.
             self.hdr_chunks.append(write_prores4444(x,part,width=w,height=h,count=len(x),
-                fps=self.plate['fps'],source_space='linear_rec709' if self.plate.get('space')=='linear_rec709' else 'acescg'))
+                fps=self.plate['fps'],source_space='acescg'))
         if self.preview:
             h,w=x.shape[1:3];scale=min(1,960/max(h,w))
             h=max(2,round(h*scale/2)*2);w=max(2,round(w*scale/2)*2)
@@ -111,17 +113,22 @@ class Delivery:
         for name,chunks in [('paintout_ProRes4444.mov',self.hdr_chunks),('paintout_SDR_ProRes4444.mov',self.sdr_chunks),('motion_preview_SDR.mp4',self.preview_chunks)]:
             if not chunks:continue
             path=self.target/name
+            receipt={}
             if name.endswith('.mov'):
-                import json
                 from ..artist_studio.model_downloads import _publish_verified
                 listing=self.target/'.prores_parts.txt';joined=self.target/'.prores_joined.mov'
                 listing.write_text(''.join("file '"+part.resolve().as_posix().replace("'","'\\''")+"'\n" for part in chunks),encoding='utf-8')
                 try:
+                    clipped=sum(json.loads(part.with_suffix('.mov.json').read_text(encoding='utf-8'))['clippedSamples'] for part in chunks)
+                    rate=Fraction(str(self.plate.get('fps_rational',self.plate['fps']))).limit_denominator(100000)
                     subprocess.run([find_media_tool('ffmpeg'),'-v','error','-nostdin','-f','concat','-safe','0','-i',str(listing),'-c','copy','-movflags','+faststart+write_colr','-n',str(joined)],check=True,capture_output=True)
                     correct_video_clock(joined,self.plate.get('fps_rational',self.plate['fps']),
                                         rec709=rec709 and '_SDR_' in name)
                     _publish_verified(joined,path)
-                    path.with_suffix('.mov.json').write_text(json.dumps({'codec':'prores4444','colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name},'samplePolicy':'working_rgb_no_transfer_or_gamut_transform'}),encoding='utf-8')
+                    receipt={'schemaVersion':1,'codec':'prores4444','colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name},
+                             'samplePolicy':'working_rgb_no_transfer_or_gamut_transform','clippedSamples':clipped,
+                             'frameRate':{'numerator':rate.numerator,'denominator':rate.denominator}}
+                    path.with_suffix('.mov.json').write_text(json.dumps(receipt),encoding='utf-8')
                 finally:
                     listing.unlink(missing_ok=True);joined.unlink(missing_ok=True)
                     for part in chunks:part.unlink(missing_ok=True);part.with_suffix('.mov.json').unlink(missing_ok=True)
@@ -132,6 +139,7 @@ class Delivery:
                 correct_video_clock(path,self.plate.get('fps_rational',self.plate['fps']),rec709=rec709)
             copy_source_audio(path,self.plate)
             rel=path.relative_to(Path(folder_paths.get_output_directory()))
-            results.append({'filename':rel.name,'subfolder':str(rel.parent).replace('\\','/'),'type':'output',**({'colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name}} if name.endswith('.mov') else {})})
+            results.append({'filename':rel.name,'subfolder':str(rel.parent).replace('\\','/'),'type':'output',
+                            **{key:receipt[key] for key in ('colour','clippedSamples') if key in receipt}})
         # Comfy's standard video preview UI supports playback, seeking and looping.
         return {'images':results,'animated':(True,)} if results else {}

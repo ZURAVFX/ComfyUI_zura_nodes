@@ -1,5 +1,7 @@
 import {rememberStudioGraph,studioGraphScope} from './studio_graph_view.js';
 import {prepareAEFrameGraph} from './studio_ae_frame_contract.js';
+const sending=new WeakSet();
+const missingSince=new WeakMap();
 // Direct Comfy prompts carry an opaque per-submission token in extra_data.
 // Comfy stores that data at index 3 in queue entries and history.prompt.
 export async function findOwnedSubmission(fetch, requestId, {onMissing}={}) {
@@ -14,7 +16,8 @@ export async function findOwnedSubmission(fetch, requestId, {onMissing}={}) {
   if(queued.length>1)return null;
   if(queued.length===1)return queued[0];
   const history=await fetch('/history?max_items=100');
-  for(const [id,entry] of Object.entries(history||{}))if(match(entry?.prompt)===id)found.push(id);
+  if(!history||typeof history!=='object'||Array.isArray(history))throw Error('ComfyUI history is unavailable.');
+  for(const [id,entry] of Object.entries(history))if(match(entry?.prompt)===id)found.push(id);
   // A request can move from submission to the queue while history is read.
   found.push(...await inQueue());
   const unique=[...new Set(found)];
@@ -39,9 +42,21 @@ export async function recoverOwnedSubmission(ui, {onMissing}={}) {
     const id=await findOwnedSubmission(path=>ui.fetch(path),pending.requestId,{onMissing:()=>{missing=true;}});
     if(ui.disposed||ui.pendingSubmission!==pending)return;
     if(id)adoptOwnedSubmission(ui,pending,id);
-    else if(missing&&onMissing)onMissing(pending);
-    else ui.message('Checking whether the run started. Check the ComfyUI queue; this run will not be submitted again automatically.');
+    else if(missing&&!sending.has(pending)&&onMissing)onMissing(pending);
+    else if(missing&&!sending.has(pending)){
+      // Require repeated healthy queue/history checks after the POST settled.
+      // A transport error or an ambiguous match starts the observation again.
+      if(!missingSince.has(pending))missingSince.set(pending,Date.now());
+      if(Date.now()-missingSince.get(pending)>=30_000){
+        ui.pendingSubmission=null;ui.stopPolling();ui.save();ui.render();
+        ui.message('ComfyUI has no record of this run in its queue or recent history. You can start it again.');
+      }else ui.message('Checking the ComfyUI queue and recent history for this run…');
+    }else{
+      missingSince.delete(pending);
+      ui.message('Checking whether the run started. Check the ComfyUI queue; this run will not be submitted again automatically.');
+    }
   }catch{
+    missingSince.delete(pending);
     if(!ui.disposed&&ui.pendingSubmission===pending)ui.message('Connection interrupted while checking your run. Reconnecting without submitting again…');
   }finally{ui.polling=false;}
 }
@@ -58,21 +73,29 @@ export async function submitOwnedGraph(ui, graph, config, previewMethod, extra, 
   const identity=studioGraphScope(ui,stage);
   ui.pendingSubmission=pending;
   if(ui.save()===false){ui.pendingSubmission=null;throw new Error('Browser storage is unavailable. Free storage before starting a tracked run.');}
-  ui.$('progress-title').textContent=extra.zura_image?'Submitting image':'Submitting video';
+  ui.$('progress-title').textContent=extra.zura_audio?'Submitting audio':extra.zura_image?'Submitting image':'Submitting video';
   ui.$('progress-detail').textContent='Checking the ComfyUI queue…';
-  ui.startPolling();
+  sending.add(pending);
+  let dispatched=false;
   try{
+    ui.startPolling();
     assertCurrent?.();
+    dispatched=true;
     const response=await ui.fetch('/prompt',{prompt:graph,client_id:ui.api.clientId,
       extra_data:{...extra,...(config.ae_frame_contract?{ae_frame_contract:config.ae_frame_contract}:{}),...(config.ae_intermediate_image?{ae_intermediate_image:config.ae_intermediate_image}:{}),preview_method:previewMethod,zura_studio_request:pending.requestId}});
-    if(response.prompt_id){rememberStudioGraph(ui,stage,graph,response.prompt_id,identity);adoptOwnedSubmission(ui,pending,response.prompt_id);}
+    if(response.prompt_id&&ui.pendingSubmission===pending){
+      rememberStudioGraph(ui,stage,graph,response.prompt_id,identity);
+      adoptOwnedSubmission(ui,pending,response.prompt_id);
+      if(pending.cancelRequested)await cancelOwnedJob(ui);
+    }
+    else if(response.prompt_id&&ui.job?.id===response.prompt_id)rememberStudioGraph(ui,stage,graph,response.prompt_id,identity);
     else if(ui.pendingSubmission===pending)ui.message('Checking whether the run started. This run will not be submitted again automatically.');
   }catch(error){
     if(ui.pendingSubmission!==pending)return;
     // A validation rejection is definitive; transport failures and 5xx are not.
-    if(error.status>=400&&error.status<500){ui.pendingSubmission=null;ui.stopPolling();ui.save();throw error;}
+    if(!dispatched||error.status>=400&&error.status<500){ui.pendingSubmission=null;ui.stopPolling();ui.save();throw error;}
     ui.message('Connection interrupted while starting the run. Checking its status without submitting again…');
-  }
+  }finally{sending.delete(pending);}
 }
 
 export async function cancelOwnedJob(ui) {

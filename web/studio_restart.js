@@ -14,6 +14,7 @@ function currentMode(creative){
 function workspaceFor(creative){
   switch(currentMode(creative)){
     case 'image': return creative;
+    case 'audio': return creative.audio;
     case 'paint_vfx': return creative.paint_vfx;
     case 'frames': return creative.frames;
     case 'director': return creative.director;
@@ -24,6 +25,7 @@ function workspaceFor(creative){
     case 'switch_x': return creative.switchX;
     case 'ripple': return creative.ripple;
     case 'alpha': return creative.alpha;
+    case 'face_fix': return creative.face_fix;
     case 'passes': return creative.passes;
     case 'interpolation': return creative.interpolation;
     case 'extend_length': return creative.extendLength;
@@ -48,11 +50,12 @@ export function studioWorkspaceBusy(creative){
   }
   if(mode==='image')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.imageLayers?.busy||creative.outpaintGuide?.importing||creative.rippleImage?.importing);
   if(mode==='paint_vfx')return invokeBusy(workspace);
+  if(mode==='audio')return invokeBusy(workspace);
   if(mode==='frames'||mode==='references'||mode==='director')return !!(
     workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||
     workspace?.hdrOutput?.busy||invokeBusy(workspace)
   );
-  if(mode==='paintout'||mode==='watermark'||mode==='ripple'||mode==='alpha'||mode==='passes'||mode==='interpolation'||mode==='switch_x'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
+  if(mode==='paintout'||mode==='watermark'||mode==='ripple'||mode==='alpha'||mode==='passes'||mode==='face_fix'||mode==='interpolation'||mode==='switch_x'||mode==='upscale'||mode==='extend_length')return !!(workspace?.job||workspace?.pendingSubmission||workspace?.submitting||workspace?.uploading||workspace?.picking||workspace?.exporting||invokeBusy(workspace));
   if(mode==='outpaint')return !!(
     workspace?.job||workspace?.submitting||workspace?.hdrSubmitting||
     workspace?.layers?.busy||workspace?.hdrDelivery?.busy||invokeBusy(workspace)
@@ -127,6 +130,14 @@ function resetFrameWorkspace(workspace,creative){
   workspace.submitAttempt=null;
   workspace.selectedResult=null;
   resetFormDefaults(workspace.page,{skip:['zc-video-task']});
+  const recipe=workspace.recipe();
+  workspace.previousEngine=recipe.id;
+  workspace.preferredFrames=null;
+  workspace.h3Steps=null;
+  workspace.audioPreferred=false;
+  workspace.setLengths();
+  workspace.$('steps').value=String(recipe.defaultSteps);
+  for(const control of [workspace.loras,workspace.wanHighLoras,workspace.wanLowLoras])control.setValue([]);
   clearMedia(workspace.$?.('result'));
   const imageSlot=workspace.$?.('image-slot');
   if(imageSlot){imageSlot.innerHTML='';imageSlot.hidden=true;}
@@ -237,6 +248,7 @@ export async function resetStudioWorkspace(creative){
     return currentMode(creative)!=='image'&&resetStudioWorkspace(creative);
   }
   if(mode==='switch_x')return creative.switchX?.reset?.()===true;
+  if(mode==='audio')return creative.audio?.reset()===true;
   if(mode==='paint_vfx')return creative.paint_vfx?.reset?.()??false;
   if(mode==='frames')return resetFrameWorkspace(creative?.frames,creative);
   if(mode==='director'){
@@ -264,7 +276,7 @@ export async function resetStudioWorkspace(creative){
   }
   if(mode==='extend_length')return creative?.extendLength?.reset?.()===true;
   if(mode==='upscale')return creative?.upscale?.reset?.()===true;
-  if(mode==='alpha'||mode==='passes'||mode==='interpolation'){
+  if(mode==='alpha'||mode==='passes'||mode==='face_fix'||mode==='interpolation'){
     if(typeof creative?.[mode]?.reset!=='function')return false;
     const result=await creative[mode].reset();
     if(result!==false)creative.show?.(mode);
@@ -324,6 +336,7 @@ function modeLabel(mode){
   return ({
     video:'this video workspace',
     image:'this image workspace',
+    audio:'Separate stems',
     swap:'Character replacement',
     viewport:'Viewport to final',
     relight:'Relight',
@@ -338,6 +351,7 @@ function modeLabel(mode){
     ripple:'Ripple editing',
     alpha:'Extract alpha',
     passes:'Extract passes',
+    face_fix:'Face Fix',
     interpolation:'Frame interpolation',
     upscale:'Upscale video',
     extend_length:'Extend length',

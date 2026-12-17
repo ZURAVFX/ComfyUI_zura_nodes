@@ -5,7 +5,7 @@ import {IMAGE_MODELS,buildImageGraph} from '../web/image_recipes.js';
 const references=[{file:'images/source.png',width:1920,height:1080}];
 const area={enabled:true,source_key:references[0].file,mask:{file:'images/selection.png'},context:64,feather:16};
 const fields={model:'flux3edit',prompt:'Add a fire hydrant',shape:'auto',width:'1920',height:'1080',seed:'42'};
-const owner={mode:'image',imageOperation:'edit',imageIntent:'standard',references,imageLoras:[],imageArea:{config:()=>area},
+const owner={models:IMAGE_MODELS,mode:'image',imageOperation:'edit',imageIntent:'standard',references,imageLoras:[],imageArea:{config:()=>area},
   $(key){return {value:fields[key],checked:false};},rippleImage:{request:{id:'live-guide',workspace:{platePrimary:{}}},current:()=>true}};
 const config=()=>CreativeWorkspace.prototype.config.call(owner);
 assert.equal(config().retain_layer_context,true,'A live Paint/Replace handoff retains the generated context');
@@ -27,7 +27,8 @@ for(const recipe of IMAGE_MODELS.filter(model=>model.edit)){
   assert.equal(retained.zura_area_stitch.inputs.mask,undefined,'No mask is baked into the retained crop');
   assert.equal(retained.zura_area_composite,undefined,'The editable layer is not composited twice');
   assert.deepEqual(retained.save.inputs.images,['zura_area_stitch',0],recipe.id);
-  assert.deepEqual(retained.zura_area_stitch.inputs.original_image,['reference_1',0]);
+  assert.deepEqual(retained.zura_area_stitch.inputs.original_image,[recipe.apiModel?'zura_area_original_rgba':'reference_1',0]);
+  if(recipe.apiModel)assert.deepEqual(retained.zura_area_patch_rgba.inputs.alpha,['browser_image',1]);
   assert.equal(retained.zura_area_stitch.inputs.resize_full_image_output,'Restore Original Size');
   assert.deepEqual(Object.entries(retained).filter(([,node])=>node.class_type==='SaveImage').map(([id])=>id),['save'],'AE intermediate preparation still has one canonical image output');
   assert.deepEqual(retained.sample,ordinary.sample,'The native sampling path is unchanged');

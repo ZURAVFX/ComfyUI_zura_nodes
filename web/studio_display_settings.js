@@ -245,7 +245,7 @@ export class StudioDisplaySettings {
           const response=await this.api.fetchApi('/zura/studio/display/frame',{method:'POST',headers:{'Content-Type':'application/json'},signal,body:JSON.stringify({source:selected.selector,frame:Number(query.get('index')),colour_space:selected.colour,config:query.get('config'),display:query.get('display'),view:query.get('view')})});
           await this.response(response);
           const count=Number(response.headers?.get?.('X-Zura-Display-Frames'));
-          if(view.root&&Number.isSafeInteger(count)&&count>=1&&count<=10000){view.frameCount=count;view.slider.max=String(count-1);view.slider.disabled=count<=1;view.position.textContent=`${Number(view.slider.value)+1} / ${count}`;}
+          if(view.root&&Number.isSafeInteger(count)&&count>=1&&count<=10000){view.frameCount=count;view.slider.max=String(count-1);view.slider.disabled=count<=1;view.playButton.disabled=count<=1;view.position.textContent=`${Number(view.slider.value)+1} / ${count}`;}
           return response;
         }});
       this.localBridge=local;
@@ -255,7 +255,7 @@ export class StudioDisplaySettings {
     view.root.classList.add('zc-studio-display');
     const choices=this.choices(),doc=this.root.ownerDocument,label=doc.createElement('label'),select=doc.createElement('select');label.className='zc-display-source-choice';label.append(doc.createTextNode('Show '),select);select.setAttribute('aria-label','Colour preview media');
     for(const [value,text,available] of [['source','Original source',choices.original],['result','Selected result',choices.result]]){const option=doc.createElement('option');option.value=value;option.textContent=text;option.disabled=!available;select.append(option);}
-    select.value=selected?.which||'source';select.onchange=()=>{this.saved.which=select.value;this.save();void this.open();};view.root.querySelector('.zc-display-controls').before(label);
+    select.value=selected?.which||'source';select.onchange=()=>{this.saved.which=select.value;this.save();void this.open();};view.imageHost.before(label);
     if(selected?.ae)view.root.querySelector('h2').textContent='After Effects source · colour preview';
   }
   closeViewer(){++this.revision;if(this.localBridge)this.localBridge.closed=true;this.localBridge=null;this.view?.close();this.view=null;}

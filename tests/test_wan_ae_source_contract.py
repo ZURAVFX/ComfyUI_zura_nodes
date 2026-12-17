@@ -163,7 +163,7 @@ class WanAESourceContractTests(unittest.TestCase):
                 exporter.restore(native[0], {**native[3], 'source_hash': '0' * 64}, **values)
             self.assertFalse((directory / 'final').exists(), 'Rejected outputs must not create a final result')
 
-    def test_only_ae_wan_relight_receives_source_cadence_and_source_sized_delivery(self):
+    def test_ae_wan_relight_keeps_source_size_and_motion_uses_the_declared_model_clock(self):
         normal = studio.clean_config({'engine': 'h3', 'workflow_mode': 'relight',
                                       'duration': 3, 'relight_shape': 'source'})
         self.assertEqual((normal['duration'], normal['relight_shape']), (3, 'source'))
@@ -172,11 +172,26 @@ class WanAESourceContractTests(unittest.TestCase):
                                       'relight_engine': 'h3', 'ae_frame_contract': contract(Fraction(25))})
         self.assertEqual((legacy['relight_engine'], legacy['duration'], legacy['relight_shape']),
                          ('wan21', 9 / 25, 'source_size'), 'Cadence policy follows the resolved route after migration')
-        with self.assertRaisesRegex(ValueError, '24 fps'):
+        # AE frame contracts now carry distinct source and model clocks.
+        for model_rate in (None, 24):
+            motion = contract(Fraction(25))
+            if model_rate:
+                motion['modelFrameRate'] = {'numerator': model_rate, 'denominator': 1}
+            selected = studio.clean_config({'engine': 'h3', 'workflow_mode': 'motion',
+                                            'ae_frame_contract': motion})
+            self.assertEqual(selected['duration'], 9 / (model_rate or 25))
+            self.assertEqual(selected['ae_frame_contract'], motion)
+        with self.assertRaisesRegex(ValueError, 'model frame rate'):
             studio.clean_config({'engine': 'h3', 'workflow_mode': 'motion',
-                                 'ae_frame_contract': contract(Fraction(25))})
+                                 'ae_frame_contract': {**contract(Fraction(25)),
+                                                       'modelFrameRate': {'numerator': 0, 'denominator': 1}}})
+        for count in (3, 750):
+            with self.subTest(valid_count=count):
+                valid=studio.clean_config({'engine': 'h3', 'workflow_mode': 'relight',
+                                           'ae_frame_contract': contract(Fraction(25), count)})
+                self.assertEqual(valid['duration'], count/25)
         for count in (2, 751):
-            with self.subTest(count=count), self.assertRaisesRegex(ValueError, '0.1.*30'):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'duration within this workflow.*clip limit'):
                 studio.clean_config({'engine': 'h3', 'workflow_mode': 'relight',
                                      'ae_frame_contract': contract(Fraction(25), count)})
 

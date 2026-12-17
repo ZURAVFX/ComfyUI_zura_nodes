@@ -16,27 +16,33 @@ area.paintPalette=document.createElement('div');area.paintPalette.className='pap
 const owner={root:q('#root'),imageArea:area,editInputs:{source:q('#source')},imageComparison:{host:q('#comparison')},imageLayers:{host:q('#image-layers')},$:key=>q('#'+(key==='progress'?'zc-progress':key))};
 const workspace={page:q('#workspace'),editor:{layersPanel:q('#old-layers')}};
 const surface={root:q('#root'),o:owner,w:workspace,plate:{action:'paint'},$:key=>q('[data-plate-'+key+']')};
+const resolution=document.createElement('details');resolution.innerHTML='<summary id="quick-settings">Resolution</summary><input type="range">';
+q('.zc-image-composer').append(resolution);
+const sizeRail=document.createElement('div');sizeRail.dataset.plateImageResolution='';surface.root.append(sizeRail);
 const original=new Map([area.host,area.tools,area.paintPalette,area.colour.closest('label'),owner.editInputs.source,owner.imageLayers.host,owner.$('gallery')].map(node=>[node,node.parentElement]));
 const editor=new PlateInlineEditor(surface),record=editor.mount();
 assert.equal(editor.mount(),record,'Repeated sync retains one inline editor');
+assert.equal(resolution.parentElement,sizeRail,'The fullscreen editor uses the same image sizing controls');
 assert.equal(q('.zf-viewer').hidden,true,'Source video is hidden while the image canvas owns the view');
 assert.equal(area.host.parentElement,record.host);assert.equal(area.tools.parentElement,record.toolDock);assert.equal(record.toolDock.nextElementSibling,record.host);assert.equal(record.host.nextElementSibling,record.colourDock);assert.equal(area.paintPalette.parentElement,record.colourDock);assert.equal(area.colour.closest('label').parentElement,record.colourDock);assert.equal(surface.$('brushes').children.length,0);
 assert.equal(owner.imageLayers.host.parentElement,surface.$('layers'));
-area.tools.querySelector('[data-area-tool=light]').onclick();assert.deepEqual(events.at(-1),['tool','light']);
+assert.equal(area.tools.querySelector('[data-area-tool=light]'),null);
+assert.equal(area.tools.querySelector('[data-area-tool=brush]').textContent,'Select area');
 area.tools.querySelector('[data-area-action=redo]').onclick();assert.deepEqual(events.at(-1),['redo']);
 record.colourDock.querySelector('.pap-swatches button[aria-label="Red paint"]').onclick();assert.deepEqual(events.at(-1),['colour','#d32f2f']);
 editor.brushNumber.value='144';editor.brushNumber.oninput();assert.equal(area.brushSize,144);
 assert.equal(record.host.classList.contains('is-painting'),true);
 const resizeCount=events.filter(([event])=>event==='resize').length;editor.sync();editor.sync();
 assert.equal(events.filter(([event])=>event==='resize').length,resizeCount,'Routine UI updates must not reset the active canvas');
-area.viewer.image=null;editor.sync();assert.equal(q('.zf-viewer').hidden,false,'A failed or pending frame load keeps the shot visible');assert.equal(record.host.hidden,true);
+area.viewer.image=null;editor.sync();assert.equal(q('.zf-viewer').hidden,false,'A failed or pending frame load keeps the shot visible');assert.equal(record.host.hidden,true);assert.equal(record.toolDock.hidden,true);assert.equal(q('.zf-viewer').inert,true);
 area.viewer.image={};editor.sync();assert.equal(q('.zf-viewer').hidden,true,'The paint canvas takes over only after its image exists');
 area.editing=false;editor.sync();assert.equal(record.host.classList.contains('is-painting'),false);
 editor.restore();assert.equal(q('.zf-viewer').hidden,false);assert.equal(q('.zplate-inline-image'),null);
+assert.equal(resolution.parentElement,q('.zc-image-composer'),'The image sizing controls return to the original composer');
 for(const [node,parent]of original)assert.equal(node.parentElement,parent,'Unmount restores every real controller node');
 assert.deepEqual(events.at(-1),['mode',false]);
 editor.mount();editor.restore();assert.equal(q('.zplate-inline-image'),null,'Reopening does not leave a second viewer');
-console.log('Add canvas: one DOM owner, Paint/Light tools, swatches, numeric size and complete restore pass.');
+console.log('Add canvas: one DOM owner, shared Select area tools, swatches, numeric size and complete restore pass.');
 
 {
   const request={},calls=[],messages=[],plate={action:'paint',propagation(){return this.action!=='remove';},owner:{rippleImage:{request,async useResult(){calls.push('accept image');await Promise.resolve();this.request=null;}}},primary:{busy:()=>false,message:message=>messages.push(message)},active:()=>true,async generate(){calls.push('render video');}};

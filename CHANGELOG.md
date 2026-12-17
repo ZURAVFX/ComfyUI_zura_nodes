@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.4.0 - 17 December 2026
+
+- Open **Setup** to check the current ComfyUI instance, model folders, missing files, node packs and sign-in. Credits workflows check the account and hosted inputs independently of local model files.
+- Choose **Local** or **Cloud** in Director. Compatible H3 and LTX 2.5 shots can use hosted models. Timed video, direction and sound cues require a matching full workflow deployment. The model and timeline stay in place when switching routes.
+- Use hosted H3 or LTX 2.5 with compatible first and last frames. Review media and cost before sending. Direct H3 Viewport to Render checks reference compatibility and asks separately before transfer and payment.
+- Undo and redo Director edits, read frame numbers on the timeline and inspect the current graph in its own tab. Fixed clipped controls at compact window sizes.
+- Separate source, processing and output sizes for image edits. Keep unverified layer intermediates out of the delivery folder. Reopening Graph View now checks the current inputs.
+- Render full or masked LTX clean plates and keep existing projects readable. Working RGB ProRes is labelled separately from HDR delivery.
+- Includes updated Studio components and cloud workflow checks. Existing projects and models stay local. No deployment starts during installation.
+
 ## 1.3.95 - 11 December 2026
 
 - Restrict local Studio and Paintout media access to ComfyUI folders and files explicitly selected on the host.

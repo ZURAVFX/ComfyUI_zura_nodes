@@ -1,6 +1,8 @@
-// Use H3's native motion-reference path for ordinary generated matches.
+import {directorSample} from './director_timeline.js';
+
+// Reference conditioning is not timed: Core Director requires shot-accurate guidance.
 export function usesH3MotionReferences(config){
-  if(config.engine!=='h3'||config.clips?.some(clip=>clip.useOriginal&&clip.kind==='video'))return false;
+  if(config.engine!=='h3'||config.timedGuides||config.clips?.some(clip=>clip.useOriginal&&clip.kind==='video'))return false;
   const videos=config.clips?.filter(clip=>clip.kind==='video')||[];
   return videos.length>0&&videos.length<=3&&videos.every(clip=>(clip.endFrame-clip.startFrame)*24/(config.fps||24)>=5);
 }
@@ -9,9 +11,12 @@ export function usesH3MotionReferences(config){
 export function needsPlateGuides(config){
   if(usesH3MotionReferences(config))return false;
   const first=config.startFrame??0,last=first+config.frames-1;
+  // A last-frame cue on a padded shot is not the model's last frame. The
+  // Director can classify it as an opening cue or ignore it altogether.
+  const naturalTail=config.fps===24&&config.frames>=22&&(config.frames-5)%17===0;
   return config.clips?.some(clip=>clip.kind==='video'||(clip.kind==='image'&&(
     (clip.endFrame??clip.startFrame+1)-clip.startFrame>1||
-    (config.engine==='h3'&&clip.startFrame!==first&&clip.startFrame!==last)
+    (config.engine==='h3'&&clip.startFrame!==first&&(clip.startFrame!==last||!naturalTail))
   )));
 }
 
@@ -37,15 +42,22 @@ export function applyPlateGuides(g,config,nativeFrames,assetPath){
       ?{id:seg.id,type:'text',start:seg.start,length:seg.length,prompt:seg.prompt}:seg);
     g.director.inputs.timeline_data=JSON.stringify(timeline);
   }
-  for(const [i,clip] of config.clips.entries()){
+  const ordered=[...config.clips.entries()].sort(([,a],[,b])=>a.startFrame-b.startFrame);
+  let priorGuideEnd=-1;
+  for(const [i,clip] of ordered){
     if(clip.kind!=='image'&&clip.kind!=='video')continue;
     const strength=clip.useOriginal?1:Number(clip.strength??1);
     if(strength<=0)continue;
     const id='plate_'+i;
     const file=assetPath(clip.asset,'timeline plate');
     const first=clip.startFrame-origin,end=(clip.endFrame??clip.startFrame+1)-origin;
-    const start=Math.min(nativeFrames-1,Math.round(first*24/fps));
-    const stop=Math.min(nativeFrames,Math.max(start+1,Math.round(end*24/fps)));
+    const start=Math.min(nativeFrames-1,ltx?Math.round(first*24/fps):directorSample(first,fps));
+    const stop=ltx?Math.min(nativeFrames,Math.max(start+1,Math.round(end*24/fps)))
+      :Math.min(nativeFrames,directorSample(end-1,fps)+1);
+    if(!ltx&&config.timedGuides&&start<priorGuideEnd){
+      throw Error('Two visual guides share one H3 sample at 24 fps. Space the cues apart or change the timeline to 24 fps.');
+    }
+    priorGuideEnd=stop;
     const length=end-first;
     let source;
     if(clip.kind==='image'){

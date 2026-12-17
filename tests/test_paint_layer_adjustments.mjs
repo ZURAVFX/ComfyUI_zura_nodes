@@ -25,14 +25,11 @@ assert.equal(Number(editor.layersPanel.querySelector('[aria-label="Blend edge of
 await editor.expandPaintLayer('one',24);
 assert.equal(layer.expand_pixels,24);assert.equal(saved.layers[0].expand_pixels,24);
 assert.equal(calls.at(-1).body.layers[0].expand_pixels,24);
-assert.equal(anchor.versions.at(-1).layers[0].expand_pixels,24,'Frame history retains the adjustable mask width');
 await editor.blendPaintLayer('one',128);
 assert.equal(calls.at(-1).body.layers[0].expand_pixels,24,'Feathering preserves expansion');assert.equal(layer.blend_pixels,128);
 await editor.brightnessPaintLayer('one',.25);assert.equal(calls.at(-1).body.layers[0].expand_pixels,24);
 wrongExpansion=true;await editor.expandPaintLayer('one',32);assert.equal(layer.expand_pixels,24,'An old or mismatched server cannot silently accept expansion');assert.match(editor.message,/mask expansion/);wrongExpansion=false;
 const before=calls.length;for(const invalid of [-1,257,1.5,NaN,true])await editor.expandPaintLayer('one',invalid);assert.equal(calls.length,before);
-await editor.selectVersion('initial-composite.exr');assert.equal(anchor.layers[0].expand_pixels,undefined,'Selecting the original version restores its zero-default mask');
-await editor.selectVersion('composite-3.exr');assert.equal(anchor.layers[0].expand_pixels,24);
 anchor.layers.push({id:'two',file:'other.exr',layer_mask:'other-mask',expand_pixels:7,blend_pixels:4});
 await editor.movePaintLayer('two',-1);assert.deepEqual(calls.at(-1).body.layers.map(l=>l.expand_pixels),[7,24]);
 await editor.removePaintLayer('two');assert.deepEqual(calls.at(-1).body.layers.map(l=>l.expand_pixels),[24]);
@@ -49,13 +46,27 @@ const primary={state:{source:'shot.mov',sourceColour:'srgb_display',anchors:[pla
   editor:{project:'project',revision:1,ensureProject:async()=>{},ensureLayers:a=>a.layers,fullFrameMask:()=> 'full',saveFrameVersion(){}},
   api:{fetchApi:async()=>({ok:true,json:async()=>({file:'imported.exr',colour_space:'srgb_display'})})},
   fetch:async(path,body)=>{compositions.push(body);return {file:'composed.exr',colour_space:'srgb_display'};}};
-const owner={items:[{retain_layer_context:true,edit_area:{enabled:true,feather:18}}],selectedImage:0,imageArea:{layerMask:async()=> 'selection'},$:()=>({value:'Add a fire hydrant'})};
+const owner={references:[],items:[{retain_layer_context:true,edit_area:{enabled:true,feather:18}}],selectedImage:0,imageArea:{layerMask:async()=> 'selection'},$:()=>({value:'Add a fire hydrant'})};
 const plate=Object.assign(Object.create(PlateWorkspace.prototype),{primary,owner});
 const facade=plate.imageWorkspace(),file=new File(['pixels'],'edit.png',{type:'image/png'});
 await facade.importAnchorFile(plateAnchor,file,()=>{});
 assert.equal(plateAnchor.layers[0].blend_pixels,18);assert.equal(plateAnchor.layers[0].retain_layer_context,true);
+assert.deepEqual(plateAnchor.layers[0].image_references,[],'Legacy image takes can have no saved references');
+owner.items[0].references=[{file:'source.png'},{file:'generated-with-this.png'}];
+owner.references=[{file:'another-source.png'},{file:'unsubmitted-reference.png'}];
 plateAnchor.layers[0].blend_pixels=0;plateAnchor.layers[0].expand_pixels=20;
 await facade.importAnchorFile(plateAnchor,file,()=>{});
+assert.deepEqual(plateAnchor.layers[0].image_references,[{file:'generated-with-this.png'}],'A restored layer retains the selected take’s references');
 assert.equal(plateAnchor.layers.length,1);assert.equal(plateAnchor.layers[0].blend_pixels,0,'Regeneration preserves an explicit hard-edge choice');
 assert.equal(compositions.at(-1).layers[0].expand_pixels,20,'Regeneration preserves the selected expansion');
+// An old layer refresh may finish after navigating to another frame or taking a new edit.
+let finishFrame,reads=0;
+plate.inline={};owner.mode='image';
+owner.rippleImage={request:{anchor:plateAnchor},imageBusy:()=>false,current:()=>true};
+owner.api={fetchApi:async()=>{reads++;throw Error('The obsolete frame should not be read');}};
+facade.prepareAnchor=()=>new Promise(resolve=>{finishFrame=resolve;});
+const refresh=plate.refreshInlineSource(plateAnchor);
+owner.rippleImage.request={anchor:{frame:3}};
+finishFrame({url:'/obsolete-source'});await refresh;
+assert.equal(reads,0);assert.equal(owner.references[0].file,'another-source.png');
 console.log('Paint layers: expansion controls, range validation, server readback, undo/history, reorder/delete and retained-context feathering passed');

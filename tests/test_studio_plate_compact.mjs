@@ -41,7 +41,7 @@ for(const action of ['paint','remove','replace']){plate.action=action;editor.sta
 editor.importFrame=originalImportFrame;plate.action=oldAction;editor.stage='clean';surface.sync();
 plate.action='replace';editor.stage='clean';const editedFile=anchor.file;anchor.file='';
 surface.sync();
-assert.equal(surface.$('run').textContent,'Edit keyframe','A draft frame offers a next step instead of a disabled render');
+assert.equal(surface.$('run').textContent,'Edit first frame','A draft frame offers a next step instead of a disabled render');
 assert.equal(surface.$('run').disabled,false);
 editor.candidate={review:{token:'manual-review',outside_pixels:7},anchor:anchor.id};
 surface.sync();
@@ -80,8 +80,14 @@ timeline.callbacks.onSegmentSelect=selectMask;timeline.callbacks.onMaskTrim=trim
  const saved={sourceInfo:workspace.sourceInfo,source:workspace.state.source,mask:workspace.state.mask,anchors:workspace.state.anchors,count:workspace.state.frameCount,start:workspace.state.startFrame,action:plate.action,limit:workspace.state.processingMegapixelLimit,custom:workspace.state.processingLimitCustom,engine:workspace.state.plateEngine,result:workspace.result};
  workspace.result=null;workspace.sourceInfo={path:'Z:/portrait.mov',width:2160,height:3840,fps:25,frames:160};Object.assign(workspace.state,{source:'Z:/portrait.mov',mask:'Z:/mask.mov',anchors:[{id:'portrait',frame:0,file:'Z:/clean.exr',status:'accepted',enabled:true}],frameCount:160,startFrame:0,processingMegapixelLimit:0,processingLimitCustom:false,plateEngine:'ltx'});plate.action='remove';workspace.render();
  await new Promise(resolve=>setTimeout(resolve,0));
- const popup=workspace.$('resolution'),select=workspace.$('processing-limit'),slider=workspace.$('megapixels');assert.equal(select.value,'0');assert.equal(workspace.config().width,2176);popup.open=true;select.value='1';select.onchange();assert.deepEqual([workspace.config().width,workspace.config().height],[704,1280]);assert.match(workspace.$('size-help').textContent,/Saved output: 2160.*3840/);assert.equal(popup.open,true);
+ const popup=workspace.$('resolution'),select=workspace.$('processing-limit'),slider=workspace.$('megapixels');assert.equal(select.value,'0');assert.equal(workspace.config().width,2176);popup.open=true;select.value='custom';select.onchange();assert.equal(slider.disabled,false);assert.deepEqual([workspace.config().width,workspace.config().height],[704,1280]);assert.match(workspace.$('size-help').textContent,/Output · 2160 × 3840/);assert.equal(popup.open,true);
  select.value='custom';select.onchange();for(const value of [.65,.75,.85]){slider.value=value;slider.oninput();assert.equal(workspace.state.processingMegapixelLimit,value);assert.equal(popup.open,true,'Dragging the MP slider keeps the popout open');assert.equal(workspace.$('megapixels'),slider);assert.ok(workspace.config().width*workspace.config().height<=value*1e6);}
+ select.value='0';select.onchange();assert.equal(workspace.config().processingMegapixelLimit,0);
+ select.value='custom';select.onchange();assert.equal(workspace.config().processingMegapixelLimit,.85);
+ const portrait=workspace.sourceInfo;workspace.sourceInfo={...portrait,width:48,height:192};workspace.render();
+ assert.match(workspace.config().resolutionError,/grid/i,'A source smaller than a grid cell can still open the size controls');
+ select.value='0';select.onchange();assert.equal(workspace.config().width,64,'Source size restores the native padded route');
+ workspace.sourceInfo=portrait;select.value='custom';select.onchange();
  for(const action of ['paint','replace']){plate.action=action;plate.sync();assert.equal(popup.hidden,true,'The dedicated slider replaces the old dimensions popout in Add and Replace');assert.ok(plate.config().width*plate.config().height<=.85e6);assert.equal(plate.config().frameCount,160);assert.equal(plate.config().sequenceFps,25);assert.equal(plate.config().plateAction,action);}
  workspace.sourceInfo=saved.sourceInfo;Object.assign(workspace.state,{source:saved.source,mask:saved.mask,anchors:saved.anchors,frameCount:saved.count,startFrame:saved.start,processingMegapixelLimit:saved.limit,processingLimitCustom:saved.custom,plateEngine:saved.engine});plate.action=saved.action;popup.open=false;workspace.render();workspace.result=saved.result;surface.sync();
 }
@@ -97,6 +103,13 @@ timeline.callbacks.onSegmentSelect=selectMask;timeline.callbacks.onMaskTrim=trim
   assert.equal(editor.framePreview,true,operation+' previews the accepted frame');
   assert.equal(editor.tool,'pan');assert.equal(opened,0);
   assert.deepEqual([...actions.frameActions.querySelectorAll('button')].map(button=>button.textContent.trim()),['Edit frame','Save source frame','Import edited frame']);
+  const preview=actions.frameActions.querySelector('.zp-frame-action-preview');
+  assert.equal(preview.nextElementSibling.dataset.frameAction,'onEditFrame','Preview sits directly above Edit frame');
+  assert.equal(preview.querySelector('span').textContent,'Frame 0');
+  const trigger=actions.cards.querySelector('.zp-editor-frame-card__select');
+  assert.ok(trigger.hasAttribute('data-frame-action-panel'));
+  await trigger.onclick({detail:1,stopPropagation(){}});
+  assert.equal(actions.frameActions.hidden,true,'Clicking the same thumbnail dismisses the combined panel');
   await actions.callbacks.onImportFrame(0);assert.deepEqual(picked,{atPlayhead:true});
   actions.closeFrameActions();
  }
@@ -131,6 +144,9 @@ timeline.callbacks.onSegmentSelect=selectMask;timeline.callbacks.onMaskTrim=trim
  plate.inline={};surface.sync();assert.equal(surface.$('run').disabled,true);
  await plate.frameDraft.ready;
  const panel=surface.draftLayerPanel,blend=panel.querySelector('[aria-label="Blend edge of paint layer 4"]');
+ assert.equal(panel.querySelector('li .zpx-layer-delete').disabled,false,'Draft layer can be deleted');
+ assert.ok(panel.querySelector('li .zpx-layer-solo'),'Draft layer has a solo control');
+ assert.equal(surface.root.querySelector('[data-editor="version"]'),null);
  assert.equal(surface.$('run').textContent,'Save frame edit');assert.equal(surface.$('run').disabled,false);
  assert.match(panel.querySelector('li strong').textContent,/Draft/);
  assert.equal(blend.disabled,false);assert.equal(blend.closest('details').open,true);
@@ -140,6 +156,16 @@ timeline.callbacks.onSegmentSelect=selectMask;timeline.callbacks.onMaskTrim=trim
  assert.equal(anchor.layers[3].blend_pixels,0,'A draft slider must not modify the saved keyframe');
  plate.commitFrameLayers(anchor,await plate.readyFrameDraft(request,item));
  assert.equal(anchor.layers[3].blend_pixels,24,'Save commits the feathered layer');
+ const clearImageResult=owner.clearImageResult,message=owner.message;
+ owner.message=()=>{};
+ owner.clearImageResult=()=>{owner.selectedImage=-1;surface.sync();};
+ const committed=anchor.layers;
+ const draftBin=panel.querySelector('li .zpx-layer-delete');
+ draftBin.click();
+ assert.equal(owner.selectedImage,-1);
+ assert.equal(owner.items.includes(item),false,'Deleting the active draft cannot bring its result back');
+ assert.equal(anchor.layers,committed,'Discarding a draft leaves the committed layers alone');
+ Object.assign(owner,{clearImageResult,message});
  plate.inline=null;plate.frameDraft=null;
  Object.assign(owner,{items:[],selectedImage:-1,render:oldRender,renderGallery:oldGallery,editInputs:oldInputs,rippleImage:oldRipple});
  Object.assign(anchor,{file:saved.file,layers:saved.layers,plateEditLayerId:null,edit_area:null});
@@ -156,7 +182,7 @@ timeline.callbacks.onSegmentSelect=selectMask;timeline.callbacks.onMaskTrim=trim
   surface.sync();
   const slider=surface.$('megapixels');
   assert.equal(surface.$('processing').hidden,false);
-  assert.equal(surface.$('scale-label').hidden,true);
+  assert.equal(surface.$('image-resolution').hidden,true);
   assert.equal(workspace.$('resolution').hidden,true);
   assert.match(surface.$('processing-size').textContent,/^960 × 576$/,'The old 50% setting is retained before a slider change');
   for(const model of ['ltx','h3']){
