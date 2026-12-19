@@ -20,14 +20,14 @@ def job_id(value):
     try:
         parsed = UUID(value)
     except (TypeError, ValueError, AttributeError):
-        raise ValueError("Invalid Director cloud job ID.") from None
+        raise ValueError("Invalid cloud job ID.") from None
     if parsed.version != 4 or str(parsed) != value:
-        raise ValueError("Invalid Director cloud job ID.")
+        raise ValueError("Invalid cloud job ID.")
     return value
 
 
 def public(record):
-    return {key: record[key] for key in ("id", "status", "message", "progress", "file") if key in record}
+    return {key: record[key] for key in ("id", "status", "message", "progress", "file", "canRecover") if key in record}
 
 
 class DirectorJobs:
@@ -117,51 +117,63 @@ class DirectorJobs:
         self.change(identity, status="canceled", message="Cloud render cancelled before submission.")
         return True
 
+    def connection(self, record):
+        return self.settings.client(record["endpoint"])
+
+    async def stage(self, identity, record, client):
+        graph = record["graph"]
+        report = describe_graph(graph, self.inputs)
+        # Stage once, then verify the exact outgoing bytes against
+        # the artist's reviewed snapshot before opening any network request.
+        with TemporaryDirectory(dir=self.root, prefix="director-media-") as temp:
+            media = {}
+            for index, (name, source) in enumerate(director_media(graph, self.inputs).items()):
+                target = Path(temp) / f"asset-{index}{source.suffix.lower()}"
+                await asyncio.to_thread(shutil.copyfile, source, target)
+                media[name] = target
+            actual = await asyncio.to_thread(shot_fingerprint, graph, media, client.endpoint)
+            if actual != record["approved"]:
+                raise ValueError("The shot or its media changed. Review it again before uploading.")
+            if self.canceled_before_submit(identity):
+                return
+            # The previous endpoint may still be configured for another
+            # engine. Recheck the selected route immediately before upload.
+            if self.settings.check(report).endpoint != client.endpoint:
+                raise CloudError("The deployment changed. Review this shot again.")
+            handles = {}
+            for index, (name, path) in enumerate(media.items()):
+                self.change(identity, message=f"Uploading timeline media {index + 1} of {len(media)}.")
+                handles[name] = await client.upload(path, f"asset-{index}{path.suffix.lower()}")
+                if self.canceled_before_submit(identity):
+                    return
+            workflow = bind_director_media(graph, handles)
+        return workflow
+
+    def recovery_error(self, identity, message):
+        self.change(identity, status="unknown", message=message)
+
     async def advance(self, identity):
         record = self.read(identity)
         if not record.get("approved") or not record.get("endpoint"):
-            self.change(identity, status="failed", message="This older receipt cannot authorise a new deployment render.")
+            self.change(identity, status="failed", message="This older receipt cannot authorise a new cloud render.")
             return
         try:
-            async with self.settings.client(record["endpoint"]) as client:
+            async with self.connection(record) as client:
                 if not record.get("remote"):
                     if not record.get("attempted"):
                         if self.canceled_before_submit(identity):
                             return
-                        graph = record["graph"]
-                        report = describe_graph(graph, self.inputs)
-                        # Stage once, then verify the exact outgoing bytes against
-                        # the artist's reviewed snapshot before opening any network request.
-                        with TemporaryDirectory(dir=self.root, prefix="director-media-") as temp:
-                            media = {}
-                            for index, (name, source) in enumerate(director_media(graph, self.inputs).items()):
-                                target = Path(temp) / f"asset-{index}{source.suffix.lower()}"
-                                await asyncio.to_thread(shutil.copyfile, source, target)
-                                media[name] = target
-                            actual = await asyncio.to_thread(shot_fingerprint, graph, media, client.endpoint)
-                            if actual != record["approved"]:
-                                raise ValueError("The shot or its media changed. Review it again before uploading.")
-                            if self.canceled_before_submit(identity):
-                                return
-                            # The previous endpoint may still be configured for another
-                            # engine. Recheck the selected route immediately before upload.
-                            if self.settings.check(report).endpoint != client.endpoint:
-                                raise CloudError("The deployment changed. Review this shot again.")
-                            handles = {}
-                            for index, (name, path) in enumerate(media.items()):
-                                self.change(identity, message=f"Uploading timeline media {index + 1} of {len(media)}.")
-                                handles[name] = await client.upload(path, f"asset-{index}{path.suffix.lower()}")
-                                if self.canceled_before_submit(identity):
-                                    return
-                            workflow = bind_director_media(graph, handles)
+                        workflow = await self.stage(identity, record, client)
+                        if workflow is None or self.canceled_before_submit(identity):
+                            return
                         # Commit the payload and key before the one chargeable operation.
                         self.change(identity, workflow=workflow, graph=None, attempted=time(),
-                                    message="Submitting the Director shot.")
+                                    message="Submitting to Comfy Cloud.")
                         remote = await client.submit(workflow, identity)
                     else:
                         remote = await client.find(identity)
                         if not remote:
-                            self.change(identity, status="unknown", message="Checking the deployment queue for the original job. No second render has been submitted.")
+                            self.recovery_error(identity, "Checking the cloud queue for the original job. No second render has been submitted.")
                             return
                     record = self.change(identity, remote=remote, workflow=None, status="queued",
                                          message="Waiting for a Comfy Cloud worker.")
@@ -180,12 +192,12 @@ class DirectorJobs:
                 if isinstance(exc, CloudError) and exc.status == 404:
                     self.change(identity, status="failed", message="The cloud job or its output is no longer available in this workspace.")
                 else:
-                    self.change(identity, message=f"Could not update this cloud job. {message}")
+                    self.recovery_error(identity, f"Could not update this cloud job. {message}")
             elif state.get("attempted") and (
                 not isinstance(exc, CloudError) or exc.ambiguous or state["status"] == "unknown"
                 or state.get("cancel_requested") or record.get("attempted")
             ):
-                self.change(identity, status="unknown", message=f"Checking whether Comfy accepted this shot. {message}")
+                self.recovery_error(identity, f"Checking whether Comfy accepted this shot. {message}")
             elif state.get("cancel_requested"):
                 self.change(identity, status="canceled", message="Cloud render cancelled before submission.")
             else:
@@ -194,12 +206,16 @@ class DirectorJobs:
             # Media decoders and the upstream timeline planner can raise runtime-specific errors.
             # Preserve uncertain submissions and avoid wedging the UI on a preparation error.
             import logging
-            logging.getLogger(__name__).exception("Could not process Director job %s", identity)
+            logging.getLogger(__name__).exception("Could not process cloud job %s", identity)
             state = self.read(identity)
             if state.get("remote") or state.get("attempted"):
-                self.change(identity, status="unknown", message="Could not update the deployment job. Check Comfy Cloud job history.")
+                self.recovery_error(identity, "Could not update the cloud job. Check Comfy Cloud job history.")
             else:
-                self.change(identity, status="failed", message="Could not prepare this timeline. Check the local ComfyUI log.")
+                self.change(identity, status="failed", message="Could not prepare this workflow. Check the local ComfyUI log.")
+
+    async def save_master(self, client, master, path, identity):
+        if not path.is_file():
+            await client.download(master, path)
 
     async def refresh_result(self, client, identity, remote):
         result = await client.status(remote)
@@ -211,7 +227,7 @@ class DirectorJobs:
             master = next((out for out in result.get("outputs", []) if out.get("node_id") == "save"
                            and str(out.get("name", "")).lower().endswith(".mov")), None)
             if not master:
-                self.change(identity, status="failed", message="Comfy Cloud finished without a Director ProRes master.")
+                self.change(identity, status="failed", message="Comfy Cloud finished without a ProRes master. Check the original job in Cloud history.")
                 return
             self.change(identity, message="Saving the cloud master to your local output folder.")
             subfolder = "director_cloud/" + identity
@@ -220,23 +236,26 @@ class DirectorJobs:
                 raise ValueError("Invalid Director output folder.")
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / "director.mov"
-            if not path.is_file():
-                await client.download(master, path)
+            if await self.save_master(client, master, path, identity) is False:
+                return
             file = {"filename": path.name, "subfolder": subfolder, "type": "output"}
             from .hdr_prores import make_sdr_preview
             try:
                 preview = await asyncio.to_thread(make_sdr_preview, path)
             except Exception:
-                message = "Director master saved. Local playback preview is unavailable."
+                message = "Master saved. Local playback preview is unavailable."
             else:
                 file["preview"] = {**file, "filename": preview.name}
-                message = "Director cloud render complete."
+                message = "Cloud render complete."
             self.change(identity, status="succeeded", file=file, progress=1, message=message)
         elif status in {"queued", "running", "canceling"}:
             progress = (result.get("progress") or {}).get("value")
             state = "canceling" if self.read(identity).get("cancel_requested") else status
+            if state == "canceling" and status == "running" and getattr(client, "queue_cancel_only", False) is True:
+                self.change(identity,status="running",progress=progress,message="Already running. Stop this job in Comfy Cloud. Credits may still be used.")
+                return
             self.change(identity, status=state, progress=progress, message={
-                "queued": "Waiting for a Comfy Cloud worker.", "running": "Rendering Director on Comfy Cloud.",
+                "queued": "Waiting for a Comfy Cloud worker.", "running": "Rendering on Comfy Cloud.",
                 "canceling": "Cancelling the cloud render."}[state])
         else:
             raise CloudError("Comfy returned an unrecognised job state.")

@@ -43,6 +43,8 @@ export function h3Packages(mode, c = {}) {
 // Keep first/last, despite its identical file list, off this resolver profile.
 function directorSetup(creative) {
   const ui = creative.mode === 'director' && creative.director;
+  if(ui?.deploymentMode&&ui.sharedMode)return {id:'director_shared_'+ui.draft.engine,name:'Director · Shared timeline',
+    packId:null,missingNodes:[],credits:true,shared:true,...deploymentReadiness(ui)};
   if(ui?.deploymentMode)return {id:'director_deployment_'+ui.draft.engine,name:'Director · Full timeline',
     packId:null,missingNodes:[],credits:true,deployment:true,...deploymentReadiness(ui)};
   if (ui?.draft?.engine !== 'h3'&&!(ui?.draft?.engine==='ltx'&&ui.creditMode)) return null;
@@ -52,7 +54,7 @@ function directorSetup(creative) {
   if (ui.loadingModels) return result;
   try {
     const localReason=ui.creditMode&&localTimelineReason(ui.draft);
-    if(localReason)return {...result,state:'missing',label:'Full timeline required',reason:localReason+' Select Full timeline in the cloud menu.'};
+    if(localReason)return {...result,state:'missing',label:'Full timeline required',reason:localReason+' Choose Shared timeline in the cloud menu.'};
     if (ui.creditMode && ui.creditSession !== true) {
       if (ui.creditSession === false || ui.creditError)
         return {...result,state:'missing',signIn:true,label:ui.creditError?'Check sign-in':'Sign in to Comfy',
@@ -103,7 +105,7 @@ export function getH3Setup(creative) {
   if(mode === 'director'){
     const out = directorSetup(creative);
     return out && {...out,ready:out.state==='ready',packIds:out.packId?[out.packId]:[],
-      refresh:()=>out.deployment?creative.director.checkDeployment():out.credits ? creative.director.checkCreditSession() : creative.director.loadModels()};
+      refresh:()=>(out.deployment||out.shared)?creative.director.checkDeployment():out.credits ? creative.director.checkCreditSession() : creative.director.loadModels()};
   }
   if(mode==='frames' && frames?.creditMode){
     // Check the hosted route before either engine's local model installer.

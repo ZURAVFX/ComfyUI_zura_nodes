@@ -43,10 +43,22 @@ export class StudioImageLayers{
   const mask=selection(config),delivery=config.image_delivery_size||{width:base.width,height:base.height};
   if(config.edit_area?.enabled&&!mask)throw Error('Save the painted selection before running this edit.');
   const stack={...base,delivery,allow_alpha:!!base.allow_alpha||alphaModel(config)};
-  const result=await this.owner.fetch('/zura/studio/image-layers/preflight',{
+  const path='/zura/studio/image-layers/preflight';
+  const body={
    ...canvas(stack),layer_count:stack.layers.length,proposed_mask:reference(mask),proposed_feather:blend(config,mask),
    require_opaque_input:!alphaModel(config),conditioning_source:reference(config.references[0])
-  });
+  };
+  let result;
+  try{result=await this.owner.fetch(path,body);}
+  catch(error){
+   // During an in-place upgrade older servers misroute /api/.../preflight
+   // to compose. Retry this read-only check on the unprefixed local alias.
+   if(error.status!==400||error.message!=='Compose up to 32 independent image layers.'||
+      this.owner.studio?.host?.kind!=='comfy'||!['localhost','127.0.0.1','[::1]'].includes(location.hostname))throw error;
+   const response=await fetch(path,{method:'POST',mode:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   result=await response.json();
+   if(!response.ok)throw Error(result.error||'Check the source image and your selected area.');
+  }
   if(result?.ok!==true||!(/^[a-f0-9]{64}$/).test(result.source_sha256||'')||result.width!==stack.width||result.height!==stack.height||
    result.delivery?.width!==delivery.width||result.delivery?.height!==delivery.height||
    base.source_sha256&&result.source_sha256!==base.source_sha256)throw Error('Could not verify the source and finished size for this image edit. Nothing was queued.');

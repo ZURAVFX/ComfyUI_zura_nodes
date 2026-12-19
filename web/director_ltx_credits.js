@@ -56,10 +56,10 @@ export function ltxCreditReason(shot){
   if(shot.ae_frame_contract||shot.startFrame)
     issues.push('Use Local to preserve the source frame range.');
   if(clips.some(c=>c.kind!=='image')){
-    issues.push('LTX Credits accepts a prompt and optional endpoint stills. Use Local for timed video, direction or sound cues.');
+    issues.push('Hosted LTX accepts a prompt and optional endpoint stills. Use Local or Shared timeline for timed video, direction or sound cues.');
   }else if(clips.length>2||clips.some((clip,i)=>clip.startFrame!==(i?shot.frames-1:0)||
     clip.endFrame!==clip.startFrame+1||clip.useOriginal||clip.text?.trim()||Number(clip.strength??1)!==1)){
-    issues.push('Use one full-strength still at the first frame, optionally with one at the last. Exact frame locks require Local.');
+    issues.push('Use one full-strength still at the first frame, optionally with one at the last. Hosted LTX cannot lock exact frames.');
   }
   if(!RATES.includes(shot.fps)){
     issues.push('LTX Credits requires 24, 25, 48 or 50 fps.');

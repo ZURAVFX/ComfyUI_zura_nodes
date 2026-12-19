@@ -60,7 +60,7 @@ record('viewport:h3','Comfy Router can price a direct H3 shot. Keep clay, depth 
   {credits:'router'});
 record('viewport:ltx','LTX Layout to Render uses a viewport clip, a finished first frame and up to three extra stills.',{credits:'router'});
 for(const [engine,nodes] of [['h3',h3Nodes],['ltx',ltxNodes]]) {
-  record('director:'+engine,'Use Local for the full timeline. Comfy Credits checks compatible inputs before submission.',
+  record('director:'+engine,'Shared timeline checks your cues before submission. Hosted models accept prompts and endpoint stills.',
     {credits:'native',deployment:'adapter',nodes});
 }
 record('relight:wan21','The Wan 2.1 animation pass uses your approved lighting frame.');
@@ -151,6 +151,10 @@ export function studioRenderRoute(creative) {
     return describe('Local','This saved H3 removal keeps its original engine and timeline.');
   if(route==='selection')return describe('Workflow',detail);
   const localHost=studio?.host?.kind==='comfy'&&!studio.aeSession;
+  if((id==='video:frames'&&creative.frames?.sharedMode)||(id.startsWith('image:')&&creative.sharedImage?.active)){
+    if(!localHost)return describe('Cloud unavailable','Open this workflow in local ComfyUI.');
+    return describe('Shared Cloud','Review this workflow before sending it to Comfy Cloud. Each job uses credits. No private worker is needed.');
+  }
   if(id==='video:frames'&&creative.frames?.creditMode){
     const engine=creative.frames.recipe?.()?.id;
     if(!localHost||!['ltx','h3'].includes(engine))
@@ -159,6 +163,13 @@ export function studioRenderRoute(creative) {
       ' uses hosted generation with your endpoint frames. Review the shot before sending it. No deployment is needed.');
   }
   if(id.startsWith('director:')) {
+    if(director?.deploymentMode&&director.sharedMode){
+      if(!localHost)return describe('Cloud unavailable','Open this shot in local ComfyUI.');
+      const ready=director.deploymentStatus;
+      if(!ready)return describe('Checking shared Cloud','Checking your Comfy Cloud connection.');
+      return ready.configured?describe('Shared timeline','Review every cue before uploading. Each render uses Comfy Credits without a private worker.'):
+        describe('Check cloud setup',ready.reason||'Run comfy cloud login on this computer, then check again.');
+    }
     if(director?.deploymentMode) {
       if(!localHost)return describe('Deployment unavailable','Open this shot in local ComfyUI.');
       if(director.deploymentStatus==null)return describe('Checking deployment','Waiting for the local connection check.');
@@ -168,7 +179,7 @@ export function studioRenderRoute(creative) {
     }
     if(director?.creditMode) {
       if(!localHost)return describe('Credits unavailable','Open this shot in local ComfyUI.');
-      return describe('Comfy Credits','Use a prompt and optional endpoint stills. Timed cues need Local or a compatible deployment.');
+      return describe('Comfy Credits','Use a prompt and optional endpoint stills. Choose Shared timeline for timed cues.');
     }
     return describe('Local',localHost?detail:'This workspace uses the local Director graph.');
   }

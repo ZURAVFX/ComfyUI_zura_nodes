@@ -1,3 +1,4 @@
+import {isSharedFrameJob,renderSharedFrames} from './studio_frames_shared.js';
 /** Native partner nodes run in the current ComfyUI queue. No deployment or API key. */
 import {creditPlan,recoverCredits} from './director_cloud.js';
 import {ltxCreditSizes,ltxSizeForShot} from './director_ltx_credits.js';
@@ -8,7 +9,8 @@ const FRAME_KEY='zura-first-last-v1';
 export const frameCreditControls=`
 <div class="zh3-target" id="zf-target" role="group" aria-label="Render location" hidden>
   <button type="button" id="zf-local" aria-pressed="true">Local</button>
-  <button type="button" id="zf-cloud" aria-pressed="false" title="Render the selected model with Comfy Credits">Cloud</button>
+  <button type="button" id="zf-shared" aria-pressed="false" title="Run this recipe on shared Comfy Cloud with your Comfy Credits">Shared Cloud</button>
+  <button type="button" id="zf-cloud" aria-pressed="false" title="Use a hosted model with separate timing and output options">Hosted</button>
 </div>`;
 
 export const frameCreditOptions=`
@@ -132,8 +134,8 @@ export function bindFrameCredits(ui,draft){
   };
   ui.$('cloud-size').onchange=ui.$('cloud-length').onchange=change;
   ui.setFrameCloud=enabled=>{
-    if(ui.busy()||ui.reviewing||ui.creditMode===enabled||enabled&&(!localHost(ui)||!supported(ui.recipe().id)))return;
-    ui.frameCreditToken=null;ui.creditMode=enabled;ui.creditSession=null;ui.creditError='';
+    if(ui.busy()||ui.reviewing||(!ui.sharedMode&&ui.creditMode===enabled)||enabled&&(!localHost(ui)||!supported(ui.recipe().id)))return;
+    ui.sharedCheck=null;ui.sharedMode=false;ui.frameCreditToken=null;ui.creditMode=enabled;ui.creditSession=null;ui.creditError='';
     ui.message('');ui.render();ui.owner.sharedSetup?.sync();
     if(enabled)return ui.checkCreditSession();
     ui.selectAvailability();ui.render();ui.owner.sharedSetup?.sync();
@@ -142,7 +144,7 @@ export function bindFrameCredits(ui,draft){
   ui.$('local').onclick=()=>ui.setFrameCloud(false);
   ui.$('cloud').onclick=()=>ui.setFrameCloud(true);
   ui.$('receipt').onclick=()=>{
-    if(!ui.receiptMissing||ui.submitting||ui.polling||!(ui.pendingSubmission||ui.job)?.config?.comfyCredits)return;
+    if(!ui.receiptMissing||ui.submitting||ui.polling||ui.recovering||(!isSharedFrameJob(ui.job)&&!(ui.pendingSubmission||ui.job)?.config?.comfyCredits))return;
     if(!globalThis.confirm('Clear local tracking only? The cloud job might still run and use credits. Check Comfy history before starting another render.'))return;
     ui.job=null;ui.pendingSubmission=null;ui.receiptMissing=false;ui.stopPolling();ui.save();ui.render();
     ui.message('Tracking cleared. Check Comfy history before starting another render.');
@@ -150,11 +152,15 @@ export function bindFrameCredits(ui,draft){
 }
 
 export function renderFrameCredits(ui,c,busy){
-  const show=localHost(ui)&&supported(c.engine),credits=ui.creditMode;
+  const show=localHost(ui)&&['h3','ltx','wan'].includes(c.engine),credits=ui.creditMode;
   ui.$('target').hidden=!show;
-  for(const id of ['local','cloud']){
-    ui.$(id).disabled=busy;ui.$(id).setAttribute('aria-pressed',String((id==='cloud')===credits));
+  ui.$('cloud').hidden=!supported(c.engine);
+  const active=ui.sharedMode?'shared':credits?'cloud':'local';
+  for(const id of ['local','shared','cloud']){
+    ui.$(id).disabled=busy||!!ui.reviewing&&ui.sharedMode;
+    ui.$(id).setAttribute('aria-pressed',String(id===active));
   }
+  ui.$('recover').hidden=!isSharedFrameJob(ui.job)||!ui.job.canRecover;
   ui.$('receipt').hidden=!ui.receiptMissing;
   ui.$('cloud-size-control').hidden=ui.$('cloud-length-control').hidden=!credits;
   ui.$('length').closest('label').hidden=credits;
@@ -162,6 +168,7 @@ export function renderFrameCredits(ui,c,busy){
   ui.$('steps').closest('label').hidden=ui.$('refresh').hidden=credits;
   ui.$('model-downloads').hidden=credits||ui.availability?.ready!==false;
   if(ui.$('fast-hint'))ui.$('fast-hint').hidden=credits&&!c.fast;
+  if(ui.sharedMode)return renderSharedFrames(ui,c,busy);
   if(!credits){ui.$('prompt').required=true;return;}
   syncOptions(ui);
   ui.$('cloud-size').disabled=ui.$('cloud-length').disabled=busy;

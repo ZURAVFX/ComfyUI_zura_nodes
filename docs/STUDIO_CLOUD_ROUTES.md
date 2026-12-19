@@ -4,9 +4,11 @@ Studio can run a locally assembled workflow, call a specific hosted model, or pr
 
 ## Choosing a route
 
-- **Director, full timeline**. Keep Local for frame-specific video, image, direction and sound cues. Use a configured deployment only after the worker checks pass. The worker needs the exact models, custom nodes, media handling and codecs used in the graph. A successful local check still needs a real cloud render and an output comparison.
+- **Create image**. Select Z-Image Turbo or FLUX.2 Klein 9B BF16 for prompt-only shared generation. Studio matches the local graph, seed and output size. Edits, references, LoRAs and HDR require their own local workflows.
+
+- **Director, full timeline**. Use [Shared timeline](DIRECTOR_COMFY_CLOUD.md) for supported H3 and LTX 2.5 image, motion, direction and sound cues. Review the files and credit use before submission. A private worker is optional.
 - **Director, simpler shots**. H3 and LTX 2.5 each have their own hosted text and still-image inputs. Review the selected model, duration, rate, frame size and cost before sending anything. A standalone audio-to-video node cannot represent a timeline containing several timed audio edits.
-- **First and last frame**. H3 and LTX 2.5 can send compatible endpoint stills through Comfy Credits after review. This path needs no custom deployment. Keep Wan on Local. Check the model-specific frame size and duration before rendering.
+- **First and last frame**. Choose Shared Cloud for native H3, LTX 2.5 or Wan 2.2 with plain SDR endpoint images. Wan is silent. Use Local for audio guides, extra LoRAs, HDR, fast or two-stage variants. Hosted H3 and LTX are separate provider recipes with their own timing and resolution limits.
 - **Viewport to Render** supports direct H3 reference shots and LTX Layout to Render through Comfy Router. Use Local for H3 depth and clay guides. The hosted LTX route can use a clay layout with a finished look.
 - **Other workflows**. Treat a graph handoff as a compatibility check until the target environment has run that exact recipe. A remote service with a similar name can have different controls, prices and outputs. Never swap a model or drop timeline or delivery settings to clear a blocker.
 - **External accounts**. Studio's browser connectors and direct OpenAI API options use their own accounts. This includes a starting image created by those providers for a local video. Seedance uses separate paid draft and final stages when selected. SwitchX has an experimental Google Colab path. Neither replaces the selected local engine automatically.
@@ -25,18 +27,20 @@ Use Local for a separate original footage reference, pose guidance, HDR, extra L
 
 The review catalogue tracks **55 release IDs**, including parent workflows and their variants. The machine-readable list is in [studio_render_routes.js](../web/studio_render_routes.js). Each row includes a route type, a Credits assessment, a deployment assessment, a reason and any relevant partner class names.
 
-| Coverage | Count | Review status |
-| --- | ---: | --- |
-| Director variants | 2 | H3 and LTX 2.5 have native partner graph adapters. Full timeline deployment requires a matching worker. |
-| Viewport H3 and LTX | 2 | Router adapters for direct H3 shots and LTX Layout to Render. |
-| First and last frame | 1 | H3 and LTX 2.5 have native partner adapters. Wan remains local. |
-| Potential partner mappings | 16 | Related API classes registered. Studio has no verified same-recipe Credits mapping for these entries. |
-| Other blocked or separate routes | 30 | Local recipes, independent providers or graph-only workflows. |
-| Parent selectors | 4 | Check the selected engine or operation for Director, Viewport, Relight and Plate. |
+| Workspace | Shared Cloud | Other hosted routes |
+| --- | --- | --- |
+| Director | H3 and LTX 2.5 timelines | H3 and LTX prompt or endpoint shots |
+| First & Last Frame | H3, LTX 2.5, Wan 2.2 | Hosted H3 and LTX endpoint shots |
+| Create image | Z-Image Turbo and FLUX.2 Klein 9B BF16 | Separate website or API providers use their own accounts |
+| Viewport to Render | Local graphs for precise controls | H3 Flexible camera and LTX Layout to Render |
 
-The review server exposed 402 API node classes at inspection. The catalogue checks 17 distinct relevant classes, including the native H3 and LTX Director nodes. It checks their declared owner, API marker, input schema presence and output type. It deliberately excludes near matches such as a different Qwen generation. Nine installed LTX classes cover text, image, audio, alpha, HDR, reframing, upscaling, compositing and shot edits. Only the selected computation's own graph builder may establish supported parameters, sign-in, media safety and pricing.
+The shared route requires a [one-time connection](DIRECTOR_COMFY_CLOUD.md#connect-once). The cloud catalogue is checked again before sending media. The same recipe can produce different pixels across hardware. Network transfers, model loading and the queue all affect elapsed time.
 
-For deployment, 39 IDs require separate compatibility work, two Director IDs have an adapter, ten provider or graph-only IDs are blocked and four are parent selectors. These counts do not indicate worker readiness, account authorisation or production qualification.
+## Release verification
+
+A paired 101-frame Director shot at 512 × 288 and 24 fps used the same synthetic source, direction, timed motion guide, sound cue and seed on local RTX 4080 and shared Cloud. Both engines delivered 101-frame ProRes 4444 files with the same 185,587 PCM samples per channel after local soundtrack restoration. Mean absolute RGB differences across all frames were 0.32 for H3 and 1.26 for LTX on a 0–255 scale. Shared receipt times from submission to saved result were about 19 and 14 seconds, compared with 31 and 33 seconds in the local API proxy. These measurements exclude preflight and input uploads. This is one small test per engine, not a guarantee of faster delivery or better image quality.
+
+The additional frame and image routes passed workflow comparison and live catalogue checks. Higher-precision choices cost more memory and can take longer. Check the actual output before committing to long or high-resolution shots.
 
 ## Integration and regression checks
 

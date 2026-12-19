@@ -332,9 +332,17 @@ def _compose_locked(body, roots, operation=None):
 
 
 def register(routes):
+    # Comfy exposes each handler at both /zura/... and /api/zura/...
+    # Select the operation when registering, independent of the URL prefix.
     @routes.post('/zura/studio/image-layers/compose')
-    @routes.post('/zura/studio/image-layers/preflight')
     async def compose_route(request):
+        return await handle(request, compose)
+
+    @routes.post('/zura/studio/image-layers/preflight')
+    async def preflight_route(request):
+        return await handle(request, preflight)
+
+    async def handle(request, operation):
         from ..media_source import require_same_origin
         import folder_paths
         require_same_origin(request)
@@ -346,7 +354,6 @@ def register(routes):
                     raise ValueError('The image-layer request is too large.')
             body = json.loads(raw)
             roots = {'input': folder_paths.get_input_directory(), 'output': folder_paths.get_output_directory()}
-            operation = preflight if request.path == '/zura/studio/image-layers/preflight' else compose
             result = await asyncio.to_thread(_compose_locked, body, roots, operation)
             return web.json_response(result, headers={'Cache-Control': 'no-store'})
         except ComposeBusy as error:

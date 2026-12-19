@@ -299,6 +299,18 @@
 #zdir-cloud-tracking[hidden]{display:none}
 #zdir-cloud-tracking span{text-align:left}
 #zdir-cloud-tracking a{color:var(--gs-accent)}
+#genj-studio .zdir-page .zdir-composer-row #zdir-cloud-method{width:166px}
+#genj-studio #zdir-cloud-quality{order:3;flex:none}
+#genj-studio #zdir-cloud-quality>summary{min-height:38px;border:1px solid var(--gs-line);background:var(--gs-input)}
+#genj-studio #zdir-cloud-quality>.zc-tool-panel{width:282px}
+#genj-studio #zdir-cloud-quality[open]>.zc-tool-panel{display:grid;gap:12px}
+#genj-studio #zdir-cloud-quality label:not([hidden]){display:grid;gap:6px;font-size:13px}
+#genj-studio #zdir-cloud-quality select{min-height:38px;font-size:14px;min-width:0;padding:6px;border:1px solid var(--gs-line);border-radius:8px;background:var(--gs-input);color:var(--zc-text)}
+#genj-studio #zdir-cloud-quality small{font-size:13px;line-height:1.5;color:var(--gs-muted)}
+#genj-studio .zdir-deployment-review p,
+#genj-studio .zdir-deployment-review li,
+#genj-studio .zdir-deployment-review .zdir-review-prompt{overflow-wrap:anywhere}
+#genj-studio .zdir-deployment-review .zdir-review-prompt{max-height:6em;overflow:auto;white-space:pre-wrap}
 .zdir-history{max-height:calc(100% - 24px);overflow:auto}
 .zdir-history span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .zdir-history small{display:block;color:var(--gs-muted);font-size:11px}

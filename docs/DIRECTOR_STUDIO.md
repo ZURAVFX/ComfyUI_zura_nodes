@@ -1,6 +1,6 @@
 # Director
 
-Use **Local** for LTX 2.5 or MiniMax H3 with a timed shot. **Cloud** keeps your engine selected and offers either the full timeline or a compatible hosted model. [Check the supported inputs and review a paid shot](H3_CLOUD.md).
+Use **Local** for LTX 2.5 or MiniMax H3 with a timed shot. **Cloud** keeps your engine selected and offers [Shared timeline](DIRECTOR_COMFY_CLOUD.md), a compatible hosted model or a private worker. [Check the supported inputs and review a paid shot](H3_CLOUD.md).
 
 Choose **Video > Director**. Add image anchors, direction cues and audio to one timeline, then choose LTX 2.5 or MiniMax H3 in the composer. Switching engines retains the timeline. Clips outside the new duration remain saved and must be moved inside the render range before generating.
 Use **Undo** and **Redo** for cue changes, timing and shot length. Ctrl+Z and Ctrl+Shift+Z work outside text fields. Timeline history stays in this session and clears when you start over.

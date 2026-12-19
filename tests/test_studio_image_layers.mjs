@@ -77,3 +77,21 @@ const beforeUnsafeRef=calls.length;
 await assert.rejects(controller.accept(ph3Config,{...ph3Raw,subfolder:'..\\escape'}),/valid stored media reference/);
 assert.equal(calls.length,beforeUnsafeRef,'Traversal is rejected before the compositor request');
 console.log('Windows-style P-H3 history output is normalized for real layer composition; traversal stays blocked.');
+
+// Reset only one property of one layer through the normal compositor.
+owner.references=[source];owner.items=[first];owner.selectedImage=0;
+controller.open();controller.selectInput(first);
+const target=first.image_layers.layers[0];
+Object.assign(target,{opacity:0.6,expand_pixels:13,blend_pixels:50,brightness_ev:2});
+controller.sync();
+for(const [i,key,neutral] of [[0,'opacity',1],[1,'expand_pixels',0],[2,'blend_pixels',0],[3,'brightness_ev',0]]){
+ const before=structuredClone(first.image_layers.layers[0]);
+ const buttons=controller.panel.querySelectorAll('.zp-layer-reset');
+ assert.equal(buttons.length,4);
+ assert.equal(buttons[i].disabled,false);
+ const count=calls.length;
+ await buttons[i].onclick();
+ assert.equal(calls.length,count+1);
+ assert.deepEqual(first.image_layers.layers[0],{...before,[key]:neutral});
+ assert.equal(controller.panel.querySelectorAll('.zp-layer-reset')[i].disabled,true);
+}

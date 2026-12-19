@@ -243,6 +243,16 @@ jobs:
           node tests/test_frame_source_resolution.mjs
           node tests/test_frame_source_graphs.mjs
           node tests/test_director_recipes.mjs
+          node tests/test_studio_frames_shared.mjs
+          node tests/test_studio_frames_director.mjs
+          node tests/test_studio_shared_images.mjs
+          python -m unittest discover -s tests -p 'test_director_shared*.py'
+          python -m unittest discover -s tests -p 'test_shared_frames.py'
+          python -m unittest discover -s tests -p 'test_shared_images.py'
+          node tests/test_director_credits.mjs
+          node tests/test_director_ltx_credits.mjs
+          node tests/test_studio_frames_credits.mjs
+          python -m unittest discover -s tests -p 'test_director_cloud*.py'
           node tests/test_director_workspace.mjs
           node tests/test_endpoint_ui.mjs
           node tests/test_wan_frame_video_recipes.mjs

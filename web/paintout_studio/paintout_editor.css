@@ -570,3 +570,15 @@
 .zp-frame-actions-popover .zp-frame-action:hover { background: var(--zc-hover); }
 .zp-frame-action:focus-visible { outline: 2px solid var(--gs-focus); outline-offset: -2px; }
 @media (pointer: coarse) { .zp-frame-actions-popover .zp-frame-action { min-height: 44px; } }
+
+/* Keep each reset separate from its label so clicks never move the slider. */
+#genj-studio .zp-editor-layer-adjustments .zp-layer-control{display:grid;grid-template-columns:minmax(0,1fr) 22px;align-items:center;gap:4px;min-width:0;flex:1 1 260px}
+#genj-studio .zp-editor-layer-adjustments .zp-layer-control>label{min-width:0}
+#genj-studio .zp-editor-layer-adjustments .zp-layer-control>button.zp-layer-reset{display:inline-grid!important;place-items:center;align-self:center;grid-column:2!important;grid-row:1!important;width:22px!important;min-width:22px!important;height:22px!important;min-height:22px!important;padding:0!important;margin:0;border:0;background:transparent;color:var(--gs-muted);cursor:pointer;border-radius:5px}
+#genj-studio .zp-editor-layer-adjustments button.zp-layer-reset svg{display:block;width:13px;height:13px;pointer-events:none;stroke:currentColor;fill:none}
+#genj-studio .zp-editor-layer-adjustments button.zp-layer-reset:disabled{opacity:.35;cursor:default}
+#genj-studio .zp-editor-layer-adjustments button.zp-layer-reset:enabled:hover{background:var(--gs-input);color:var(--gs-accent)}
+#genj-studio .zp-editor-layer-adjustments button.zp-layer-reset:focus-visible{outline:2px solid var(--gs-accent);outline-offset:1px}
+#genj-studio .zpx-side .zp-editor-layer-adjustments .zp-layer-control{position:relative;display:block}
+#genj-studio .zpx-side .zp-editor-layer-adjustments .zp-layer-control>label>output{margin-right:24px!important}
+#genj-studio .zpx-side .zp-editor-layer-adjustments .zp-layer-control>button.zp-layer-reset{position:absolute;right:-2px;top:-3px}

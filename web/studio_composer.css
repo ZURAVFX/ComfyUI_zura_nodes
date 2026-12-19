@@ -563,3 +563,16 @@
 }
 #genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-duration-setting>.gs-label{margin:0;font-size:13px;font-weight:400;color:var(--gs-muted)}
 #genj-studio[data-workspace] .zc-trim-popup[data-still-duration] #gs-duration{margin:0;min-width:0;flex:1;width:100%;height:40px;font-size:15px;font-variant-numeric:tabular-nums}
+
+/* Keep all three render locations keyboard accessible on narrow panels. */
+#genj-studio[data-workspace=frames] #zf-target button[hidden]{display:none!important}
+#genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-bottom{flex-wrap:wrap;row-gap:8px}
+#genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-submit{margin-left:auto;max-width:100%;flex-wrap:wrap}
+#genj-studio[data-workspace=frames] #zf-target{max-width:100%;flex-wrap:wrap}
+#genj-studio[data-workspace=frames] #zf-recover{background:var(--gs-input);color:var(--zc-text);border:1px solid var(--gs-line);border-radius:8px;padding:6px 12px}
+dialog.zf-shared-confirm .zf-shared-prompt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22vh;overflow:auto}
+dialog.zf-shared-confirm p{overflow-wrap:anywhere}
+@media(max-width:620px){
+  #genj-studio[data-workspace=frames] #zf-target button{padding:0 8px}
+  #genj-studio[data-workspace=frames] .zf-composer:has(#zf-target:not([hidden])) .zc-prompt-submit{width:100%;justify-content:space-between}
+}

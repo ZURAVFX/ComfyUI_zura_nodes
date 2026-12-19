@@ -1,3 +1,4 @@
+import {SharedImage,isSharedImageJob} from './studio_shared_images.js';
 import {chooseImageModel,imagePackId} from './studio_provider_setup.js';
 import {AttachmentPreview,attachmentFileURL,closeAttachmentPreview} from "./studio_composer_patterns.js";
 import {inspectStudioGraph,openStudioGraph,imageGraphScope} from './studio_graph_view.js';
@@ -355,12 +356,13 @@ export class CreativeWorkspace {
     this.imageArea=new ImageEditArea(this);this.imageArea.restore(this.draft.edit_area||this.draft.saved_edit_area||null);this.imageLayers=new StudioImageLayers(this);
     const imageModelPanel=document.createElement('details');imageModelPanel.className='gs-model-help';this.$('setup').before(imageModelPanel);
     this.imageModelSetup=new StudioModelDownloads(imageModelPanel,(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
+    this.sharedImage=new SharedImage(this);
     this.sharedSetup=mountStudioSetup(this);
     this.imageModelSetup.mountQuick(this.root.querySelector('.zc-image-composer'));
     this.imageModelPicker=this.imageModelSetup.attachPicker?.(this.$('model'),{
       resolveOption:val=>{
         const m=this.models.find(x=>x.id===val);
-        return {key:val,readyOverride:m?.ready,provider:!!m?.provider};
+        return {key:val,readyOverride:this.sharedImage?.active&&val===this.$('model').value?this.sharedImage.status?.configured===true:m?.ready,provider:!!m?.provider};
       }
     });
     this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
@@ -559,6 +561,7 @@ export class CreativeWorkspace {
     try{this.storage.setItem(KEY,JSON.stringify({draft:this.draft,items:this.items,selectedImage:this.selectedImage,job:this.job,pendingSubmission:this.pendingSubmission}));return true;}catch{this.message("Browser storage is full. Your generated files remain saved on disk.");return false;}}
   message(text){this.$("message").textContent=text||"";this.$("message").hidden=!text;}
   open(){
+    this.sharedImage?.open();
     if(this.api)this.imageProgress??=installImageProgress(this,IMAGE_MODELS);
     if(this.root?.ownerDocument&&(!this.workflowProgress||this.workflowProgress.closed))this.workflowProgress=new StudioWorkflowProgress(this);
     this.modelDownloadClosed=false;
@@ -617,6 +620,7 @@ export class CreativeWorkspace {
     if(this.mode!==mode)closeAttachmentPreview(this.root);
     if(this.mode==='director'&&mode!=='director')this.director?.close();
     if(this.mode==='paint_vfx'&&mode!=='paint_vfx')this.paint_vfx?.deactivate();
+    if(mode!=='image')this.sharedImage?.dialog?.close('cancel');
     this.mode=mode;this.root.dataset.workspace=mode;this.sharedSetup?.sync();
     const globalModels=this.studio.$('model-downloads');if(globalModels){globalModels.hidden=!['video','image'].includes(mode);globalModels.open=false;}
     // Readiness for the main video recipe must not label unrelated workspaces.
@@ -727,7 +731,7 @@ export class CreativeWorkspace {
       this.syncImageModelOptions(this.$('model').value||this.draft.model);
       this.$('setup').innerHTML=this.allImageModels.map(m=>{
         if(m.apiModel)return '<div class="zc-model-setup" data-image-model="'+m.id+'" hidden><p>'+escape(m.hint)+'</p></div>';
-        if(m.provider)return `<div class="zc-model-setup" data-image-model="${escape(m.id)}"><strong>${escape(m.name)} · Browser sign-in</strong><p>${m.ready?'Connect your account beside the prompt. No model download or API key.':'Update Zura Nodes and restart ComfyUI to load '+escape(m.node)+'.'}</p><p>Your website plan limits apply. References are uploaded to the provider. Choose an installed browser beside the sign-in button. Safari is available on macOS. This unofficial connection can be affected by website changes.</p></div>`;
+        if(m.provider)return `<div class="zc-model-setup" data-image-model="${escape(m.id)}"><strong>${escape(m.name)} · Browser sign-in</strong><p>${m.ready?'Connect your account beside the prompt. No model download or API key.':'Update Zura Nodes and restart ComfyUI to load '+escape(m.node)+'.'}</p><p>Your website plan limits apply. References are uploaded to the provider. Sign-in opens your default browser on the ComfyUI computer. This unofficial connection can be affected by website changes.</p></div>`;
         const pack=available.find(p=>p.id===imagePackId(m.id));
         const gb=n=>(n/1e9).toFixed(2)+' GB';
         const files=pack?.files?.map(f=>`${escape(f.filename)} · ${gb(f.size_bytes)}${f.installed?' · installed':f.incomplete?' · existing version differs from this download; it will not be overwritten':''}`).join('<br>')||'';
@@ -807,10 +811,11 @@ export class CreativeWorkspace {
     this.styleControls();
     if(this.$('image-lora-settings').open)this.renderImageLoras();
     const c=this.config(),m=this.models.find(m=>m.id===c.model),busy=!!this.job||!!this.pendingSubmission||this.submitting||this.uploading||!!this.rippleImage?.importing||!!this.imageLayers?.busy;
+    const shared=this.sharedImage?.sync(c,busy);
     this.hasImagePrompt=!!c.prompt.trim();
     const areaMissing=c.edit_area?.enabled?(this.imageAreaCapabilities?.missing||[]):[];
     const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing])];
-    if(m&&(!m.provider||areaMissing.length)){
+    if(m&&!shared&&(!m.provider||areaMissing.length)){
       this.imageModelSetup?.setMissingContext('image',imageMissing,m.name);
       if(this.mode==='image')this.studio.modelDownloads?.setMissingContext('image',imageMissing,m.name);
     }else{
@@ -820,7 +825,7 @@ export class CreativeWorkspace {
     this.browserConnection.sync(m);
     this.$('image-lora-settings').hidden=!!m?.provider;
     this.$('seed').closest('.zc-advanced').hidden=!!m?.provider;
-    this.root.querySelector('.zc-local').textContent=m?.apiModel?'OpenAI API key · Uses your API credits':m?.provider?'Browser account · No API credits':'Local generation · No API credits';
+    this.root.querySelector('.zc-local').textContent=shared?'Shared Cloud · Comfy Credits':m?.apiModel?'OpenAI API key · Uses your API credits':m?.provider?'Browser account · No API credits':'Local generation · No API credits';
     let size,error,resolutionPlan;try{resolutionPlan=imageResolutionPlan(c);size=[resolutionPlan.processing.width,resolutionPlan.processing.height];}catch(e){error=e.message;}
     const auto=resolutionPlan?.auto??(c.shape==='auto'&&c.processingResolution!=='manual');
     const resolutionPanel=this.$('image-megapixels').closest('.zc-tool-panel');
@@ -858,7 +863,7 @@ export class CreativeWorkspace {
     const hint=this.$('image-action-hint'),generate=this.$('generate');
     let reason='';
     if(!m)reason=this.loading?'Checking installed image models…':'Open Settings and refresh the image models.';
-    else if(!m.ready)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup beside Graph view to check files and nodes.':'Open Models to set up '+m.name+', or choose an available model.';
+    else if(!m.ready&&!shared)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup beside Graph view to check files and nodes.':'Open Models to set up '+m.name+', or choose an available model.';
     else if(!this.browserConnection.connected(m))reason='Connect your browser account to use '+m.name+'.';
     else if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))reason='Add the main image you want to edit.';
     else if(c.references.length>m.maxReferences)reason=m.maxReferences?`Keep up to ${m.maxReferences} reference images for ${m.name}.`:`Remove the references or choose a model with image support.`;
@@ -880,6 +885,7 @@ export class CreativeWorkspace {
     this.$('prompt').placeholder=this.imageOperation==='edit'?'Describe what to change. Image 1 is your source; keep everything else…':'Describe the image you have in mind…';
     for(const id of ["model","seed","random","new","width","height","swap-size"])this.$(id).disabled=busy||(id==="model"&&!this.models.length);
     this.$("progress").hidden=!this.job&&!this.pendingSubmission&&!this.submitting;this.$("cancel").disabled=!this.job||!!(this.job?.cancelPending&&!this.job.cancelRetryAvailable);this.$('cancel').textContent=this.job?.cancelRetryAvailable?'Retry cancellation':'Cancel run';if(this.job?.cancelPending){this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Cancelling…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';}else if(this.pendingSubmission){this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Checking your run';this.$('progress-detail').textContent='Reconnecting without submitting again…';}
+    if(shared)this.sharedImage.controls(c,busy,reason);
     this.$("clear-history").disabled=!this.items.length;
     const max=m?.maxReferences||0;
     this.$("add-references").disabled=busy||!max||!m?.referenceReady||this.references.length>=max;
@@ -903,7 +909,7 @@ export class CreativeWorkspace {
     }
     // Keep a visible model name independent of native select rendering and
     // late model discovery. The select remains the keyboard/menu control.
-    if(this.imageModelName){this.imageModelName.textContent=m?m.name+(m.apiModel?' · API key':'')+(m.ready?'':' · Setup needed'):this.loading?'Checking models…':'Choose model';this.imageModelName.parentElement.title=this.imageModelName.textContent;}
+    if(this.imageModelName){this.imageModelName.textContent=m?m.name+(m.apiModel?' · API key':'')+(shared||m.ready?'':' · Setup needed'):this.loading?'Checking models…':'Choose model';this.imageModelName.parentElement.title=this.imageModelName.textContent;}
     if(!this.$('model').value&&m&&this.models.length)this.$('model').value=m.id;
     this.imageModelPicker?.sync();
     this.$("model-hint").textContent=m?.hint||"Checking local model files.";
@@ -1065,6 +1071,7 @@ export class CreativeWorkspace {
   async generate(){
     if(['width','height'].some(k=>this.$(k).commitDimension?.({onlyEdited:true})===false)){this.message('Enter a whole number for width and height.');return;}
     if(this.job||this.pendingSubmission||this.submitting||this.uploading||this.rippleImage?.importing||this.imageLayers?.busy)return;
+    if(this.sharedImage?.active)return this.sharedImage.generate();
     this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message("");
     this.$('bar').removeAttribute('value');this.$('progress-title').title='';this.$('progress-title').textContent='Preparing image';
     this.$('progress-detail').textContent='Checking inputs and settings…';this.render();
@@ -1116,6 +1123,7 @@ export class CreativeWorkspace {
   }
   startPolling(){if(this.timer)return;this.timer=setInterval(()=>this.poll(),1500);this.poll();}
   async poll(){
+    if(isSharedImageJob(this.job))return this.sharedImage.poll();
     if(this.pendingSubmission&&!this.job)return recoverOwnedSubmission(this);
     if(!this.job||this.polling)return;this.polling=true;const job=this.job;
     try{const history=await this.fetch("/history/"+encodeURIComponent(job.id)),entry=history[job.id];if(this.job!==job)return;if(this.connectionLost){this.message("");this.connectionLost=false;}
@@ -1139,15 +1147,15 @@ export class CreativeWorkspace {
       }else{const queue=await this.fetch("/queue");if(this.job!==job)return;const running=queue.queue_running.some(r=>r[1]===job.id),pending=queue.queue_pending.some(r=>r[1]===job.id);if(!running&&!pending){const again=await this.fetch("/history/"+encodeURIComponent(job.id));if(this.job!==job)return;if(again[job.id])return;this.job=null;this.stopPolling();this.save();this.message(job.cancelPending?"Run cancelled. Your previous images are safe.":"This run is no longer in ComfyUI's queue. You can generate again.");this.render();}else if(job.cancelPending){this.$('progress-title').textContent='Cancelling…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';}else this.imageProgress?.queue(job,queue);}
     }catch(e){if(this.job!==job)return;this.connectionLost=true;this.imageProgress?.offline(job);this.message("Connection interrupted. Reconnecting to your image run…");}finally{this.polling=false;}
   }
-  async cancel(){await cancelOwnedJob(this);}
+  async cancel(){if(isSharedImageJob(this.job))return this.sharedImage.cancel();await cancelOwnedJob(this);}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
-  close(){this.sharedSetup?.stop();this.imageProgress?.dispose();this.imageProgress=null;this.audio?.close?.();this.imageLayers?.close();this.switchX?.close();closeAttachmentPreview(this.root);this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.outputSettings?.openAI.dispose();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.passes?.close();this.face_fix?.close();this.interpolation?.dispose();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
+  close(){this.sharedImage?.close();this.sharedSetup?.stop();this.imageProgress?.dispose();this.imageProgress=null;this.audio?.close?.();this.imageLayers?.close();this.switchX?.close();closeAttachmentPreview(this.root);this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.outputSettings?.openAI.dispose();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.passes?.close();this.face_fix?.close();this.interpolation?.dispose();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
   async graph(){
     const c=this.config();
     if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))throw Error('Add the main image you want to edit first.');
     if(c.operation==='edit')c.edit_area=await this.imageArea?.prepare?.()||null;
     const issue=layerSizeIssue(c,c.image_delivery_size);
     if(issue)throw Error(issue);
-    await openStudioGraph(this.studio,await this.imageGraph(c),'Image · Current settings','image');
+    await openStudioGraph(this.studio,this.sharedImage?.active?this.sharedImage.graph():await this.imageGraph(c),this.sharedImage?.active?'Image · Shared Cloud':'Image · Current settings','image');
   }
 }

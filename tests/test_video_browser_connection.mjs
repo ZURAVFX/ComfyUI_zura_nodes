@@ -8,7 +8,7 @@ let connection;
 let activeBrowser='chrome',state='connected';
 const browsers=[{id:'chrome',name:'Chrome'},{id:'edge',name:'Microsoft Edge'},{id:'safari',name:'Safari'}];
 const owner={job:false,submitting:false,
-  async fetch(path,body){calls.push({path,body});if(body){if(path.endsWith('_cancel'))state='disconnected';else {activeBrowser=body.browser;state='connected';}return {ok:true};}return {state,message:'Browser account connected',browser:activeBrowser,browsers};},
+  async fetch(path,body){calls.push({path,body});if(body){if(path.endsWith('_cancel'))state='disconnected';else {activeBrowser='firefox';state='connected';}return {ok:true};}return {state,message:'Browser account connected',browser:activeBrowser,browsers};},
   render(){connection.sync(connection.model);}};
 connection=new BrowserImageConnection(owner,document.querySelector('#connection'));
 try{
@@ -19,23 +19,18 @@ try{
     assert.equal(connection.connected({provider}),true);
     assert.match(connection.host.textContent,/No API credits/);
     await connection.button.onclick();
-    assert.deepEqual(calls.findLast(c=>c.body),{path:'/zura/browser_image_login',body:{provider,browser:'chrome'}});
+    assert.deepEqual(calls.findLast(c=>c.body),{path:'/zura/browser_image_login',body:{provider}});
     owner.job=true;connection.sync(connection.model);
     assert.equal(connection.button.disabled,true,'Do not reconnect while a generation is working');
     owner.job=false;
   }
-  assert.equal(connection.select.getAttribute('aria-label'),'Browser for website sign-in');
-  connection.select.options[2].selected=true;connection.select.onchange();
-  assert.equal(connection.connected(connection.model),false,'Changing browsers requires an explicit connection to that account');
-  await connection.button.onclick();
-  assert.equal(calls.findLast(c=>c.body).body.browser,'safari');
-  assert.equal(connection.connected(connection.model),true);
+  assert.equal(connection.host.querySelector('select'),null);
   state='signing_in';await connection.refresh();
-  assert.equal(connection.select.disabled,true);
+
   assert.equal(connection.button.textContent,'Cancel connection');
   await connection.button.onclick();
   assert.equal(calls.findLast(c=>c.body).path,'/zura/browser_image_cancel');
-  assert.equal(connection.select.disabled,false);
+
   assert.equal(connection.connected(connection.model),false);
   let resolveOld;
   const realFetch=owner.fetch;

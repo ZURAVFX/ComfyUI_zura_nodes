@@ -225,3 +225,11 @@ assert.equal(JSON.parse(referenceGraph.director.inputs.timeline_data).reference_
 assert.equal(referenceGraph.director.inputs.use_custom_motion,true);
 assert.equal(referenceGraph.plate_1_read,undefined,'Original motion-reference mode needs no additional keyframes');
 assert.deepEqual(referenceGraph.video.inputs.images,['decode',0]);
+
+const localQualityConfig={engine:'h3',frames:101,steps:20,turbo:false,seed:42,fps:24,width:512,height:288,prompt:'A slow pan',clips:[]};
+const localQualityGraph=buildDirectorGraph(localQualityConfig);
+assert.equal(localQualityGraph.scheduler.inputs.steps,20);
+assert.equal(localQualityGraph.turbo,undefined);
+assert.deepEqual(localQualityGraph.attention.inputs.model,['model',0]);
+assert.throws(()=>buildDirectorGraph({...localQualityConfig,steps:8}),/20 steps/);
+assert.throws(()=>buildDirectorGraph({...localQualityConfig,turbo:true}),/Sampling steps/);

@@ -27,7 +27,7 @@ export function panoramaGenerationBlocker({busy,canvasBusy,model,connected,promp
   if(busy)return 'Finish or cancel the current operation before generating a panorama.';
   if(canvasBusy)return 'The 360° canvas is opening. Generation will be available when it is ready.';
   if(!model?.ready)return 'Set up the selected image model, then refresh models.';
-  if(!connected)return 'Sign in to the selected browser account before generating.';
+  if(!connected)return 'Sign in to your website account before generating.';
   if(!String(prompt||'').trim())return 'Describe the environment below to generate a panorama.';
   if(dimensionError)return dimensionError;
   // The 360° canvas supplies Image 1; additional references retain their slots.

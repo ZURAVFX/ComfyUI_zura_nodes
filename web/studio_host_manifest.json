@@ -1,13 +1,13 @@
 {
   "hostSchema": 1,
-  "uiVersion": "1.4.9",
-  "backendVersion": "1.4.9",
-  "sourceSha256": "35959734f75e7b8628c0b12f280b10f1f5cbff0eb51d9f02b2e21d57ade10d25",
+  "uiVersion": "1.5.0",
+  "backendVersion": "1.5.0",
+  "sourceSha256": "ade24a32b4a7416ce654ef043ddb477036d85607f19e5a4e0623ada9bd46a41a",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
     "studio_ae_entry.js": "174d86da26972d7be55df19c729a953277c91417a5987a2557ff06ce043ac2c4",
-    "studio_host_version.js": "52104dd28bb863efd142a4db7c91530663ce1072eeb865a40f86e2f17cd1ec43"
+    "studio_host_version.js": "5dc59bd2511bb840ada42a448d5a49127347c64cb2c3a99e061f2d26dbebc890"
   },
   "assetSha256": {
     "assets/fonts/Geist-Variable.woff2": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1",
@@ -155,6 +155,8 @@
     "studio_face_fix_recipe.js",
     "studio_frames.js",
     "studio_frames_credits.js",
+    "studio_frames_director.js",
+    "studio_frames_shared.js",
     "studio_graph_view.js",
     "studio_h3_cloud.js",
     "studio_hdr.js",
@@ -253,6 +255,7 @@
     "studio_setup_finish.js",
     "studio_setup_h3.js",
     "studio_setup_ltx.js",
+    "studio_shared_images.js",
     "studio_storage.js",
     "studio_switch_x.css",
     "studio_switch_x.js",
@@ -266,6 +269,7 @@
     "studio_upscale_recipes.js",
     "studio_viewport_credits.js",
     "studio_viewport_fit.css",
+    "studio_website_result.js",
     "studio_workflow_progress.css",
     "studio_workflow_progress.js",
     "switch_x_recipe.js",

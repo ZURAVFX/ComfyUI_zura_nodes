@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {setImmediate as settle} from 'node:timers/promises';
+import {reviewDeployment,pollDeployment,cancelDeployment,isSharedJob} from '../web/director_deployment.js';
 import {
   bindDirectorCloud, cloudControls, creditPlan, recoverCredits, renderDirectorCloud, startDirectorCloud,
 } from '../web/director_cloud.js';
@@ -60,7 +61,7 @@ globalThis.fetch=()=>{throw Error('Unexpected network access');};
 function element(tag){
   const attributes={};
   return {
-    tag,children:[],setAttribute(k,v){attributes[k]=v;},getAttribute(k){return attributes[k];},
+    tag,children:[],removeAttribute(k){delete attributes[k];delete this[k];},setAttribute(k,v){attributes[k]=v;},getAttribute(k){return attributes[k];},
     append(child){this.children.push(child);},remove(){},showModal(){this.open=true;},
     addEventListener(name,fn){this['on'+name]=fn;},
     close(value){this.open=false;this.returnValue=value;this.onclose();},
@@ -96,6 +97,145 @@ function choose(ui,index){
   const dialog=ui.root.children.at(-1);
   assert.ok(dialog.open);
   dialog.children.at(-1).children[index].onclick();
+}
+// Both timeline engines must use the shared route for timed cues. Switching
+// and preflight alone cannot upload media or submit a render.
+for(const engine of ['h3','ltx']){
+  const ui=workspace(),paths=[],payloads=[];
+  const graph={director:{inputs:{timeline_data:'synthetic'}},save:{inputs:{}}};
+  const build=()=>graph;
+  const result={ok:true,json:async()=>({configured:true,engine,nodeCount:2,mediaCount:1,bytes:123,
+    sharedNodeCount:6,sharedMediaCount:3,sharedBytes:4*1048576,fingerprint:'a'.repeat(64)})};
+  let current=result;
+  const route=async(path,opts)=>{
+    paths.push(path);
+    if(path.includes('/config?'))return {ok:true,json:async()=>({configured:true})};
+    if(path.endsWith('/preflight')){payloads.push(JSON.parse(opts.body));return current;}
+    assert.match(path,/^\/zura\/studio\/director\/shared\/jobs\//);
+    if(path.endsWith('/recover')){assert.deepEqual(JSON.parse(opts.body),{});return current;}
+    if(opts.method==='POST'&&!path.endsWith('/cancel')){
+      assert.equal(JSON.parse(ui.receipts.at(-1)).id,path.split('/').at(-1),'local tracking starts before upload');
+      payloads.push(JSON.parse(opts.body));
+      throw Error('Lost response');
+    }
+    return current;
+  };
+  ui.api.fetchApi=route;
+  ui.draft.engine=engine;ui.draft.frames=101;
+  ui.draft.clips=[{kind:'prompt',startFrame:1,endFrame:70,text:'Pan right'},first,
+    {kind:'video',startFrame:70,endFrame:101,asset:{filename:'clip.mp4'}},
+    {kind:'audio',startFrame:5,endFrame:35,asset:{filename:'sound.wav'}}];
+  const before=structuredClone(ui.draft);
+  ui.$('cloud-switch').onclick();await settle();
+  assert.deepEqual(ui.draft,before);
+  assert.deepEqual(paths,['/zura/studio/director/shared/config?engine='+engine]);
+  assert.equal(ui.$('cloud-method').value,'full');
+  assert.equal(ui.$('generate').textContent,'Review timeline');
+  assert.equal(ui.$('cloud-quality').hidden,false);
+  assert.equal(ui.$('speed-row').hidden,engine==='ltx');
+  assert.equal(ui.$('precision').value,'match');
+  assert.equal(ui.$('speed').value,'match');
+  ui.$('precision').value='high';ui.$('precision').onchange();
+  if(engine==='h3'){ui.$('speed').value='quality';ui.$('speed').onchange();}
+  const quality={precision:'high',speed:engine==='h3'?'quality':'match'};
+  const cancel=reviewDeployment(ui,build);await settle();
+  const dialog=ui.root.children.at(-1);
+  assert.ok(dialog.open);
+  const text=dialog.children.map(row=>row.textContent).join(' ');
+  assert.match(text,/Shared timeline.*101 frames.*4 cues/);
+  assert.match(text,/3 media files.*4.0 MB.*uploaded in full/);
+  assert.match(text,/Comfy Credits.*No private worker.*final cost is unknown/);
+  assert.match(text,engine==='h3'?/20 steps.*FP16 video VAE.*INT8 transformer/:/BF16 distilled transformer/);
+  assert.deepEqual(dialog.children.find(row=>row.tag==='ol').children.map(row=>row.textContent),
+    ['Still · Frame 0','Direction · Frames 1–69 · Pan right','Sound · Frames 5–34 · sound.wav','Video · Frames 70–100 · clip.mp4']);
+  assert.equal(dialog.children.at(-1).children[0].autofocus,true);
+  assert.deepEqual(payloads,[{graph,quality}]);
+  dialog.close('');await cancel; // Escape
+  assert.equal(paths.length,2);
+  assert.equal(ui.$('generate').disabled,false);
+  // A failed preflight cannot silently submit or reroute.
+  current={ok:true,json:async()=>({...await result.json(),sharedBytes:null})};
+  await reviewDeployment(ui,build);
+  assert.match(ui.note,/missing its upload details/);
+  current={ok:true,json:async()=>({...await result.json(),configured:false,reason:'Missing a shared node.'})};
+  const missing=reviewDeployment(ui,build);await settle();
+  assert.deepEqual(ui.root.children.at(-1).children.at(-1).children.map(b=>b.textContent),['Close','Use Local']);
+  choose(ui,0);await missing;
+  current=result;
+  if(engine==='h3'){
+    ui.sharedQuality.h3.speed='match';
+    current={ok:true,json:async()=>({...await result.json(),configured:false,reason:'Import the eight-step Ref2VA LoRA'})};
+    const unavailable=reviewDeployment(ui,build);await settle();
+    assert.deepEqual(ui.root.children.at(-1).children.at(-1).children.map(b=>b.textContent),['Close','Use 20 steps']);
+    assert.equal(ui.sharedQuality.h3.speed,'match');
+    choose(ui,1);await unavailable;
+    assert.equal(ui.sharedQuality.h3.speed,'quality');
+    assert.equal(ui.sharedMode,true);
+    assert.deepEqual(ui.draft,before);
+    assert.match(ui.note,/Review your timeline again/);
+    assert.ok(paths.every(path=>!path.includes('/jobs/')));
+    current=result;
+  }
+  const stale=reviewDeployment(ui,build);await settle();
+  ui.sharedQuality[engine].precision='match';choose(ui,1);await stale;
+  assert.match(ui.note,/shot changed/);
+  assert.ok(paths.every(path=>!path.includes('/jobs/')));
+  ui.sharedQuality[engine].precision='high';
+  const start=reviewDeployment(ui,build);await settle();choose(ui,1);await start;
+  assert.deepEqual(payloads.at(-1),{graph,quality,fingerprint:'a'.repeat(64),confirmUpload:true,confirmSpend:true});
+  assert.ok(isSharedJob(ui.job));
+  assert.deepEqual(ui.job.quality,quality);
+  assert.ok(ui.tracking);
+  assert.deepEqual(ui.draft,before);
+  const resumed=workspace();resumed.job=structuredClone(ui.job);resumed.draft=before;
+  resumed.api.fetchApi=route;
+  bindDirectorCloud(resumed);resumed.render();
+  assert.equal(resumed.sharedMode,true);
+  assert.equal(resumed.$('precision').value,'high');
+  assert.equal(resumed.$('speed').value,quality.speed);
+  assert.equal(resumed.$('precision').disabled,true);
+  const id=resumed.job.id;
+  current={ok:true,json:async()=>({id,status:'unknown',canRecover:true,message:'Check the original receipt'})};
+  await pollDeployment(resumed);
+  assert.equal(resumed.$('cloud-recover').hidden,false);
+  await resumed.$('cloud-recover').onclick();
+  assert.equal(paths.at(-1),'/zura/studio/director/shared/jobs/'+id+'/recover');
+  assert.equal(resumed.$('cloud-recover').hidden,true);
+  assert.equal(payloads.filter(body=>body.confirmSpend).length,1);
+  current={ok:true,json:async()=>({id,status:'running',progress:0.5,message:'Halfway'})};
+  await pollDeployment(resumed);
+  assert.equal(resumed.$('bar').value,50);
+  assert.equal(paths.filter(path=>path.endsWith('/jobs/'+id)).length,3);
+  assert.equal(payloads.filter(body=>body.confirmSpend).length,1);
+  let queueUrl;
+  globalThis.open=url=>{queueUrl=url;};
+  await cancelDeployment(resumed);delete globalThis.open;
+  assert.equal(queueUrl,'https://cloud.comfy.org/');
+  assert.ok(!paths.some(path=>path.endsWith('/cancel')));
+  current={ok:true,json:async()=>({id,status:'queued',message:'In queue'})};
+  await pollDeployment(resumed);
+  globalThis.confirm=()=>true;
+  await cancelDeployment(resumed);delete globalThis.confirm;
+  assert.equal(paths.at(-1),'/zura/studio/director/shared/jobs/'+id+'/cancel');
+  assert.ok(resumed.job);
+  current={ok:true,json:async()=>({id,status:'succeeded',file:{filename:'take.mov',type:'output'}})};
+  resumed.items=[];resumed.showResult=item=>resumed.result=item;
+  await pollDeployment(resumed);
+  assert.equal(resumed.job,null);
+  assert.equal(resumed.result.config.sharedCloud,true);
+  assert.deepEqual(resumed.result.config.quality,quality);
+  assert.equal(resumed.result.file.filename,'take.mov');
+  assert.equal(payloads.filter(body=>body.confirmSpend).length,1);
+  resumed.selectCloudRoute('private');await settle();
+  assert.equal(resumed.sharedMode,false);assert.equal(resumed.$('cloud-quality').hidden,true);
+  assert.equal(paths.at(-1),'/zura/studio/director/cloud/config?engine='+engine);
+  current=result;
+  const priv=reviewDeployment(resumed,build);await settle();
+  assert.deepEqual(payloads.at(-1),{graph},'private route never receives shared quality');
+  assert.ok(resumed.root.children.at(-1).children.some(b=>b.textContent?.includes('Private worker')));
+  choose(resumed,0);await priv;
+  resumed.useLocal();assert.equal(resumed.$('cloud-quality').hidden,true);
+  assert.deepEqual(resumed.draft,before);
 }
 // Valid first/last shots should use partner nodes without a deployment.
 for(const clips of [[first],[last,first]]){
@@ -142,14 +282,16 @@ const before=structuredClone(blocked.draft);
 blocked.$('cloud-switch').onclick();await settle();
 assert.equal(blocked.$('generate').disabled,false);
 assert.equal(blocked.deploymentMode,true);
-assert.equal(blocked.$('generate').textContent,'Check deployment');
+assert.equal(blocked.sharedMode,true);
+assert.equal(blocked.$('cloud-method').value,'full');
+assert.equal(blocked.$('generate').textContent,'Check cloud setup');
 assert.equal(blocked.$('fit').hidden,true);
 blocked.$('fit').onclick();
 assert.deepEqual(blocked.draft,before);
 assert.match(blocked.$('readiness').textContent,/101 frames.*3 cues/);
 blocked.selectCloudRoute('hosted');
 assert.match(blocked.$('readiness').textContent,/video and direction cues.*4.21 seconds/);
-assert.equal(blocked.$('generate').textContent,'Use full timeline');
+assert.equal(blocked.$('generate').textContent,'Use shared timeline');
 blocked.useLocal();assert.deepEqual(blocked.draft,before);assert.equal(blocked.posts.length,0);
 const ui=workspace(),{$}=ui;
 assert.equal(ui.creditMode,false);
@@ -160,6 +302,7 @@ ltx.draft.engine='ltx';ltx.render();
 ltx.$('cloud-switch').onclick();await settle();
 assert.equal(ltx.draft.engine,'ltx','never switch engine to access Cloud');
 assert.equal(ltx.deploymentMode,true,'full graph remains available without native partner nodes');
+assert.equal(ltx.sharedMode,true);
 ltx.useLocal();
 assert.equal(ltx.posts.length,0);
 ui.draft.engine='h3';

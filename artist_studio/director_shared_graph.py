@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .director_cloud_graph import director_media
+from .director_cloud_graph import describe_graph, director_media
 from . import director_shared_media as media
 
 
@@ -36,17 +36,61 @@ def _plan(inputs):
     )
     if result.get("lock_audio_segs") or result.get("retake"):
         raise ValueError("This cloud route cannot reproduce a locked audio latent or a Director retake.")
+    if result["length"] != duration:
+        raise ValueError("Rebuild this timeline on the H3 sampling grid before uploading it.")
     if result["ref_mode_on"] != ("model_ref2va" in inputs):
         raise ValueError("The Director checkpoint and reference mode must agree.")
+    pictures = sum(seg["type"] == "image" for seg in timeline["segments"])
+    if result["ref_mode_on"]:
+        if (len(result["ref_image_slots"]) != pictures
+                or len(result["ref_video_segs"]) != len(timeline["motionSegments"])
+                or len(result["ref_audio_segs"]) != len(timeline["audioSegments"])):
+            raise ValueError("The H3 reference limit would drop a cue. Use timed guides for this timeline.")
+    else:
+        roles = [event["role"] for event in result["events"]]
+        if (len(roles) != pictures or len(set(roles)) != len(roles)
+                or set(roles) - {"first", "last"}):
+            raise ValueError("Use timed H3 guides to keep every intermediate image.")
     return result
+
+
+def _check_timed_media(workflow, inputs, plan):
+    """Keep the local sampler wires intact. A motion row by itself is not a timed guide."""
+    timeline = json.loads(inputs["timeline_data"])
+    if timeline["audioSegments"] and not any(
+            ["director", 3] in node["inputs"].values() for node in workflow.values()):
+        raise ValueError("The Director audio mix is disconnected. Rebuild the shot before rendering.")
+    if plan["ref_mode_on"]:
+        return
+    guided = []
+    for node in workflow.values():
+        if node["class_type"] != "MiniMaxH3AddGuide" or "image" not in node["inputs"]:
+            continue
+        # Follow only the native frame-selection and resize chain, never a delivery-only loader.
+        link = node["inputs"]["image"]
+        while isinstance(link, list):
+            source = workflow.get(link[0], {})
+            kind = source.get("class_type")
+            if kind == "VHS_LoadVideoFFmpeg":
+                guided.append(source["inputs"]["video"])
+                break
+            if kind not in ("ImageScale", "GetImagesFromBatchIndexed", "ImageFromBatch"):
+                break
+            link = source["inputs"].get("images" if kind == "GetImagesFromBatchIndexed" else "image")
+    for seg in timeline["motionSegments"]:
+        if seg.get("videoStrength", 1) > 0 and seg["videoFile"] not in guided:
+            raise ValueError("A motion cue has no timed H3 guide. Rebuild this shot in Director.")
 
 
 def compile_shared_graph(graph, input_root, work_dir):
     """Return an API-format workflow and only the files its native loaders consume."""
+    if describe_graph(graph, input_root)["engine"] != "h3":
+        raise ValueError("Use the H3 timeline compiler only for H3 Director shots.")
     source_files = director_media(graph, input_root)
     workflow = copy.deepcopy(graph)
     inputs = workflow.pop("director")["inputs"]
     plan = _plan(inputs)
+    _check_timed_media(workflow, inputs, plan)
     width, height = inputs["custom_width"], inputs["custom_height"]
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -96,12 +140,14 @@ def compile_shared_graph(graph, input_root, work_dir):
             conditioning[f"ref_images.ref_image_{i}"] = anchor(slot["event"], f"cloud_picture_{i}", slot.get("keyframe"))
         for i, seg in enumerate(plan["ref_video_segs"]):
             name = f"cloud_motion_{i}"
-            path = media.prepare_director_reference_video(seg, plan, work_dir / (name + ".mkv"))
+            local = {**seg, "videoFile": str(source_files[seg["videoFile"]])}
+            path = media.prepare_director_reference_video(local, plan, work_dir / (name + ".mkv"))
             conditioning[f"ref_videos.ref_video_{i}"] = add(name, "VHS_LoadVideoFFmpeg", video=prepared(path),
                 force_rate=0, custom_width=0, custom_height=0, format="None", start_time=0, frame_load_cap=0)
         for i, seg in enumerate(plan["ref_audio_segs"]):
             name = f"cloud_sound_{i}"
-            path = media.prepare_director_reference_audio(seg, plan["fps"], work_dir / (name + ".wav"))
+            local = {**seg, "audioFile": str(source_files[seg["audioFile"]])}
+            path = media.prepare_director_reference_audio(local, plan["fps"], work_dir / (name + ".wav"))
             conditioning[f"ref_audios.ref_audio_{i}"] = add(name, "LoadAudio", audio=prepared(path))
     else:
         kind = "MiniMaxH3ImageToVideo"
@@ -114,7 +160,14 @@ def compile_shared_graph(graph, input_root, work_dir):
                 shift_video=inputs["shift_video"], shift_audio=inputs["shift_audio"])
     replacements = {0: model, 1: condition, 2: ["cloud_condition", 1]}
     if any(["director", 3] in node["inputs"].values() for node in workflow.values()):
-        path = media.prepare_director_audio(inputs, work_dir / "cloud_mix.wav")
+        # Native Director normally resolves against the live Comfy input folder.
+        # Use only the checked snapshot during preparation, even if a new take
+        # has since overwritten a same-named file in that live folder.
+        timeline = json.loads(inputs["timeline_data"])
+        for seg in timeline["audioSegments"]:
+            seg["audioFile"] = str(source_files[seg["audioFile"]])
+        local = {**inputs, "timeline_data": json.dumps(timeline)}
+        path = media.prepare_director_audio(local, work_dir / "cloud_mix.wav")
         replacements[3] = add("cloud_mix", "LoadAudio", audio=prepared(path))
 
     for node in workflow.values():

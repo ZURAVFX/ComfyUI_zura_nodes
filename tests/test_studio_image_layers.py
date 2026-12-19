@@ -219,6 +219,22 @@ class ImageLayerRouteTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.005)
             self.assertFalse(layers._writer.locked())
 
+    async def test_prefixed_and_plain_checks_never_compose_layers(self):
+        routes=web.RouteTableDef()
+        layers.register(routes)
+        app=web.Application()
+        for route in routes:
+            for prefix in ('','/api'):
+                app.router.add_post(prefix+route.path,route.handler)
+        async with TestClient(TestServer(app)) as client:
+            for prefix in ('','/api'):
+                response=await client.post(prefix+'/zura/studio/image-layers/preflight',
+                    json={'schemaVersion':1,'source_colour':'srgb_display','layer_count':1})
+                self.assertEqual(response.status,400)
+                self.assertIn('dimensions',(await response.json())['error'])
+                response=await client.post(prefix+'/zura/studio/image-layers/compose',json={})
+                self.assertIn('32 independent',(await response.json())['error'])
+
     async def test_origin_and_body_cap_and_busy_do_not_start_composition(self):
         routes=web.RouteTableDef();layers.register(routes);app=web.Application(client_max_size=layers.MAX_BODY*2);app.add_routes(routes)
         async with TestClient(TestServer(app)) as client:

@@ -63,15 +63,36 @@ class DefaultBrowserTests(unittest.TestCase):
                 preferred.return_value = value
                 self.assertEqual([item['id'] for item in browsers.available_browsers()], ['chrome', 'edge'])
 
-    def test_both_providers_default_to_firefox_and_respect_explicit_choice(self):
+    def test_sign_in_follows_the_current_default_instead_of_a_previous_choice(self):
         module = session_module()
-        with patch.object(browsers, 'available_browsers', return_value=[{'id': 'firefox'}, {'id': 'chrome'}]), patch.object(module.threading, 'Thread'):
+        with patch.object(browsers, 'available_browsers', return_value=[{'id': 'firefox'}, {'id': 'chrome'}]), patch.object(module.threading, 'Thread'), patch.object(browsers,'default_browser') as default:
             for provider in ('chatgpt', 'gemini'):
+                default.return_value='firefox'
                 module.start_login(provider)
-                self.assertEqual(module.login_status(provider)['browser'], 'firefox')
-                module.start_login(provider, 'chrome')
+                self.assertEqual(module.login_status(provider)['browser'],'firefox')
+                default.return_value='chrome'
                 module.start_login(provider)
-                self.assertEqual(module.login_status(provider)['browser'], 'chrome')
+                self.assertEqual(module.login_status(provider)['browser'],'chrome')
+                default.return_value=None
+                with self.assertRaisesRegex(ValueError,'default browser'):
+                    module.start_login(provider)
+
+    def test_provider_buttons_use_the_system_browser_without_a_picker(self):
+        module=session_module()
+        installed=[{'id':name} for name in browsers.LABELS]
+        with patch.object(browsers,'available_browsers',return_value=installed), patch.object(module.threading,'Thread'), patch.object(browsers,'default_browser') as default:
+            for provider in ('gemini','chatgpt'):
+                for name in ('chrome','edge','firefox','safari','brave','opera','chromium','vivaldi'):
+                    default.return_value=name
+                    module.start_login(provider)
+                    self.assertEqual(module.login_status(provider)['browser'],name)
+
+    def test_windows_uses_the_default_handler_without_forcing_a_firefox_profile(self):
+        with patch.object(browsers.sys,'platform','win32'), patch.object(browsers,'default_browser',return_value='firefox'), patch.object(browsers.os,'startfile',create=True) as launch, patch.object(browsers,'firefox_profile') as profile:
+            for provider in ('chatgpt','gemini'):
+                browsers.open_browser(provider,'firefox',Path('unused'))
+                launch.assert_called_with(browsers.URLS[provider])
+            profile.assert_not_called()
 
 
 if __name__ == '__main__':

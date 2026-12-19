@@ -76,6 +76,12 @@ jobs:
           npm install --prefix "$GITHUB_WORKSPACE/../ui-check" --ignore-scripts --no-audit --no-fund linkedom@0.18.13
       - name: Check Studio cloud graphs, reviews and recovery without credentials
         run: |
+          node tests/test_studio_frames_shared.mjs
+          node tests/test_studio_frames_director.mjs
+          node tests/test_studio_shared_images.mjs
+          python -m unittest discover -s tests -p 'test_director_shared*.py'
+          python -m unittest discover -s tests -p 'test_shared_frames.py'
+          python -m unittest discover -s tests -p 'test_shared_images.py'
           node tests/test_director_credits.mjs
           node tests/test_director_ltx_credits.mjs
           node tests/test_studio_frames_credits.mjs

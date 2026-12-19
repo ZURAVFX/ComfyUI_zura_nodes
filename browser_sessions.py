@@ -204,6 +204,19 @@ def _endpoint(directory):
 def open_browser(provider, browser, root):
     if provider not in URLS or browser not in LABELS:
         raise ValueError('Choose an installed browser and image provider.')
+    if browser in ('firefox', 'safari') and browser == default_browser():
+        # Let the OS route to the running default profile. Forcing -profile
+        # can launch a second Firefox instance against a locked profile.
+        try:
+            if sys.platform == 'win32':
+                os.startfile(URLS[provider])
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', URLS[provider]])
+            else:
+                subprocess.Popen(['xdg-open', URLS[provider]])
+            return
+        except OSError as exc:
+            raise BrowserSessionError('Could not open the default browser. Check your system browser settings.') from exc
     executable = browser_executable(browser)
     if not executable:
         raise BrowserSessionError(f'{LABELS[browser]} is not installed on the computer running ComfyUI. Choose another browser.')

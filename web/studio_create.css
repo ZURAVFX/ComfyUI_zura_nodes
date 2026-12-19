@@ -383,8 +383,6 @@
 #genj-studio .zc-browser-connection strong{font-size:12px;font-weight:600}
 #genj-studio .zc-browser-connection small,#genj-studio .zc-browser-connection span{color:var(--gs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 #genj-studio .zc-browser-connection>button{flex:0 0 auto;min-height:36px;padding:8px 12px}
-#genj-studio .zc-browser-choice{display:grid;gap:5px;font-size:11px;color:var(--gs-muted);min-width:125px}
-#genj-studio .zc-browser-choice select{min-height:36px;max-width:180px;padding:6px 8px;border:1px solid var(--gs-line);border-radius:4px;background:var(--gs-bg,#17191b);color:var(--gs-text,#eee);font:inherit;font-size:12px}
 @media(max-width:600px){#genj-studio .zc-browser-connection{flex-wrap:wrap;gap:12px}}
 
 /* One model library, accessible without leaving the canvas. */
@@ -423,13 +421,16 @@
 #genj-studio .zc-image-source[hidden]{display:none}
 @media(max-width:600px){#genj-studio .zc-edit-main{padding-right:12px}#genj-studio .zc-reference-list.zc-edit-inputs{gap:12px}}
 
-/* Browser choice and account connection form one compact action group. */
+/* One action opens the website in the system browser. */
 #genj-studio .zc-browser-connection{justify-content:flex-start;gap:20px;flex-wrap:wrap;align-items:center;padding:12px 0}
 #genj-studio .zc-browser-connection>.zc-browser-info{flex:0 1 auto;max-width:480px;gap:4px}
 #genj-studio .zc-browser-connection>.zc-browser-controls{display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;min-width:0}
-#genj-studio .zc-browser-controls .zc-browser-choice{display:grid;gap:4px;font-size:11px;color:var(--gs-muted)}
-#genj-studio .zc-browser-controls select{width:140px;min-height:36px;font-size:13px}
-#genj-studio .zc-browser-controls button{min-height:36px;padding:8px 12px;border:1px solid var(--gs-line);border-radius:8px;white-space:nowrap}
+#genj-studio .zc-browser-connection .zc-browser-info small{color:var(--gs-text,#ededed);font-size:12px}
+#genj-studio .zc-browser-connection .zc-browser-info span{font-size:12px}
+#genj-studio .zc-browser-connection .zc-browser-controls button{min-height:36px;padding:8px 14px;border:1px solid var(--gs-line);border-radius:8px;white-space:nowrap;font-size:13px;font-weight:600;cursor:pointer}
+#genj-studio .zc-browser-connection .zc-browser-controls button[data-signin=ready]:enabled{color:#111!important;background:var(--gs-accent,#dafa38)!important;border-color:transparent}
+#genj-studio .zc-browser-connection .zc-browser-controls button:focus-visible{outline:2px solid var(--gs-accent);outline-offset:3px}
+#genj-studio .zc-browser-connection .zc-browser-controls button:disabled{cursor:default}
 @media(max-width:700px){#genj-studio .zc-browser-connection{gap:12px}#genj-studio .zc-browser-connection>.zc-browser-info{max-width:100%}}
 
 /* Environment tools use the existing image canvas and generation bar. */
@@ -581,4 +582,26 @@
 @media(min-width:761px) and (max-width:1220px){
  #genj-studio[data-workspace] .gs-top-actions button[aria-describedby=zs-video-ready]{flex-direction:column;gap:2px;align-items:flex-start;padding:4px 8px}
  #genj-studio .gs-top-actions .zs-video-ready:not([hidden]){max-width:108px;font-size:11px}
+}
+
+#genj-studio .zc-browser-connection>.zc-website-return{flex:1 0 100%;display:grid;gap:8px;border:1px dashed var(--gs-line);border-radius:8px;padding:10px 12px;box-sizing:border-box;background:var(--gs-panel);min-width:0}
+#genj-studio .zc-browser-connection>.zc-website-return[hidden],#genj-studio .zc-website-return [hidden],#genj-studio .zc-website-return small:empty{display:none!important}
+#genj-studio .zc-website-return p{margin:0;font-size:13px;line-height:1.45;color:var(--gs-text)}
+#genj-studio .zc-website-return>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#genj-studio .zc-website-return :is(button,a){background:var(--gs-input);border:1px solid var(--gs-line);color:var(--gs-text);font-size:12px;line-height:18px;font-weight:550;padding:7px 12px;min-height:34px;border-radius:7px;text-decoration:none;box-sizing:border-box;cursor:pointer}
+#genj-studio .zc-website-return button:last-of-type:enabled{background:var(--gs-accent,#dafa38);color:#111}
+#genj-studio .zc-browser-connection .zc-website-return small{color:var(--gs-text)}
+
+/* Keep the location next to the action, including in the narrow Studio dock. */
+#genj-studio .zc-image-composer .zc-composer-bottom:has(#zc-image-target:not([hidden])){flex-wrap:wrap;align-items:center;gap:8px}
+#genj-studio .zc-image-composer #zc-image-target{margin-left:auto;max-width:100%;order:20}
+#genj-studio .zc-image-composer #zc-image-target:not([hidden])~#zc-generate{margin-left:0;order:21}
+#genj-studio .zc-shared-image-review .zc-shared-image-prompt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;background:var(--gs-bg);padding:12px;border-radius:8px}
+#genj-studio .zc-progress .zc-shared-image-recovery[hidden]{display:none}
+#genj-studio .zc-progress .zc-shared-image-recovery{flex-wrap:wrap;gap:8px;justify-content:flex-start}
+#genj-studio .zc-progress .zc-shared-image-recovery button{border:1px solid var(--gs-line);border-radius:7px;color:var(--zc-text);min-height:34px}
+#genj-studio .zc-progress .zc-shared-image-recovery button:first-child{color:var(--gs-accent-soft)}
+@media(max-width:700px){
+  #genj-studio .zc-image-composer #zc-image-target{margin-left:0}
+  #genj-studio .zc-image-composer #zc-image-target:not([hidden])~#zc-generate{margin-left:auto;flex:1 1 auto}
 }

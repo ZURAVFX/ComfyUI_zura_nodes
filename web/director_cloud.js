@@ -1,5 +1,5 @@
 import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes,ltxSizeForShot,nearestLtxSeconds} from './director_ltx_credits.js';
-import {checkDeployment,isDeploymentJob} from './director_deployment.js';
+import {recoverSharedJob,checkDeployment,isDeploymentJob,isSharedJob,cueCount,sharedQuality,qualityDescription} from './director_deployment.js';
 import {hasCreditSession,requireCreditSession,queueCreditPrompt} from './studio_credit_session.js';
 
 // A native Comfy partner graph, never a retry or a second queue.
@@ -9,8 +9,24 @@ export const cloudControls = `
   <button type="button" id="zdir-cloud-switch" aria-pressed="false" aria-describedby="zdir-cloud-hint">Cloud</button>
 </div>
 <select class="zdir-tool" id="zdir-cloud-method" aria-label="Cloud workflow" hidden>
-  <option value="full">Full timeline</option><option value="hosted">Hosted model</option>
+  <option value="full">Shared timeline</option><option value="hosted">Hosted model</option>
+  <optgroup label="Advanced"><option value="private">Private worker</option></optgroup>
 </select>
+<select class="zdir-tool" id="zdir-local-speed" aria-label="Local H3 sampling" hidden>
+  <option value="match">Turbo · 8 steps</option><option value="quality">Turbo off · 20 steps</option>
+</select>
+<details class="zdir-tool-popup zc-tool-popup" id="zdir-cloud-quality" hidden>
+  <summary aria-label="Shared render quality"><span id="zdir-quality-label">Quality</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary>
+  <div class="zc-tool-panel">
+    <label id="zdir-speed-row">Sampling<select id="zdir-speed">
+      <option value="match">Turbo · 8 steps</option><option value="quality">Turbo off · 20 steps</option>
+    </select></label>
+    <label>Precision<select id="zdir-precision">
+      <option id="zdir-precision-match" value="match"></option><option id="zdir-precision-high" value="high"></option>
+    </select></label>
+    <small id="zdir-quality-note"></small>
+  </div>
+</details>
 <select class="zdir-tool" id="zdir-cloud-size" aria-label="Cloud resolution" hidden><option>480p</option><option>720p</option></select>
 <button type="button" class="zdir-tool" id="zdir-fit" hidden>Use hosted timing</button>
 <button type="button" class="zdir-tool" id="zdir-recheck" hidden>Check sign-in</button>`;
@@ -32,14 +48,14 @@ export function localTimelineReason(shot){
     const kinds=[['video','video'],['prompt','direction'],['audio','audio']]
       .filter(([kind])=>clips.some(c=>c.kind===kind)).map(([,label])=>label);
     const names=kinds.length>1?kinds.slice(0,-1).join(', ')+' and '+kinds.at(-1):kinds[0];
-    issues.push(names?'Comfy Credits can’t use your '+names+' cues.':'Comfy Credits only supports full-strength stills on the first frame or the first and last frames.');
+    issues.push(names?'Hosted H3 can’t use your '+names+' cues.':'Hosted H3 only supports full-strength stills on the first frame or the first and last frames.');
   }
-  if(shot.fps!==24)issues.push('This shot uses '+shot.fps+' fps. Credits requires 24 fps.');
+  if(shot.fps!==24)issues.push('This shot uses '+shot.fps+' fps. Hosted H3 requires 24 fps.');
   if(shot.fps>0&&(shot.frames/shot.fps<5||shot.frames/shot.fps>15))
-    issues.push('This shot is '+(shot.frames/shot.fps).toFixed(2)+' seconds. Credits requires 5 to 15 seconds.');
+    issues.push('This shot is '+(shot.frames/shot.fps).toFixed(2)+' seconds. Hosted H3 requires 5 to 15 seconds.');
   else if(shot.fps>0&&!Number.isInteger(shot.frames/shot.fps))
     issues.push('Hosted H3 requires whole seconds. Keep the full timeline for exact timing.');
-  if(shot.sizePreset==='custom')issues.push('Exact dimensions require Local.');
+  if(shot.sizePreset==='custom')issues.push('Hosted H3 uses preset dimensions.');
   return issues.join(' ');
 }
 export function creditPlan(c, info, resolution,assetFolder='zura_director'){
@@ -47,7 +63,7 @@ export function creditPlan(c, info, resolution,assetFolder='zura_director'){
   check(c.engine==='h3' && !c.ae_frame_contract, 'This shot requires Local.');
   const clips=[...c.clips].sort((a,b)=>a.startFrame-b.startFrame);
   check(supportsCreditCues(clips,c.frames),
-    'Use Local for timed cues, video, audio or precise guides. Cloud accepts a prompt and optional first or first + last stills only.');
+    'Hosted H3 accepts a prompt and optional first or first and last stills. Use Shared timeline for timed cues.');
   const type=nodeName(clips.length), spec=info?.[type], required=spec?.input?.required;
   check(spec?.api_node===true && spec.python_module==='comfy_api_nodes.nodes_comfy_cloud' && spec.output?.[0]==='VIDEO' &&
     info?.SaveVideo?.output_node && (!clips.length || (info.LoadImage && info.ImageFromBatch && required?.first_frame?.[0]==='IMAGE')) &&
@@ -64,7 +80,7 @@ export function creditPlan(c, info, resolution,assetFolder='zura_director'){
     'The Comfy Cloud inputs have changed. Update Studio before using Credits.');
   const ratio=(c.outputWidth||c.width)/(c.outputHeight||c.height);
   const aspect=required?.aspect_ratio?.[1]?.options?.find(s=>{const [w,h]=s.split(':');return Math.abs(w/h/ratio-1)<0.025;});
-  check(aspect && c.sizePreset!=='custom','Select a standard aspect ratio. Exact dimensions require Local.');
+  check(aspect && c.sizePreset!=='custom','Select a standard aspect ratio. Hosted H3 uses preset dimensions.');
   check(c.prompt?.trim() && c.prompt.length<=4096,'Describe the shot in 1–4096 characters.');
   check(Number.isSafeInteger(c.seed) && c.seed>=0,'Choose a valid seed.');
   const inputs={prompt:c.prompt.trim(),seed:c.seed,aspect_ratio:aspect,resolution,duration_seconds:seconds};
@@ -118,9 +134,29 @@ function timingOption(ui){
 export function bindDirectorCloud(ui){
   const saved=ui.job?.config||ui.pendingSubmission?.config;
   ui.deploymentMode=isDeploymentJob(ui.job);
+  ui.sharedMode=isSharedJob(ui.job);
   ui.creditMode=!!saved?.comfyCredits;
   ui.checkDeployment=()=>checkDeployment(ui);
   ui.cloudSizes={};
+  ui.sharedQuality={...ui.sharedQuality};
+  if(isSharedJob(ui.job))ui.sharedQuality[ui.draft.engine]=sharedQuality(ui);
+  ui.$('local-speed').onchange=()=>{
+    if(ui.busy()||ui.reviewing||ui.creditMode||ui.deploymentMode||ui.draft.engine!=='h3')return;
+    ui.localTurboOff=ui.$('local-speed').value==='quality';
+    ui.updateModelRequirements();
+    ui.save();
+    ui.render();
+  };
+  ui.$('precision').onchange=ui.$('speed').onchange=()=>{
+    if(!ui.sharedMode||ui.busy()||ui.reviewing)return;
+    const engine=ui.draft.engine;
+    ui.sharedQuality[engine]={
+      precision:ui.$('precision').value==='high'?'high':'match',
+      speed:engine==='h3'&&ui.$('speed').value==='quality'?'quality':'match'
+    };
+    ui.save();
+    ui.renderReadiness();
+  };
   if(ui.creditMode)ui.cloudSizes[saved.engine]=saved.cloudResolution;
   if(ui.creditMode)ui.$('cloud-size').value=saved.cloudResolution;
   let revision=0;
@@ -141,7 +177,8 @@ export function bindDirectorCloud(ui){
     ui.deploymentCheck=null;
     ui.deploymentStatus=null;
     ui.creditMode=route==='hosted';
-    ui.deploymentMode=route==='full';
+    ui.sharedMode=route==='full';
+    ui.deploymentMode=ui.sharedMode||route==='private';
     ui.message('');
     if(route==='local')ui.updateModelRequirements();
     ui.render();
@@ -177,10 +214,11 @@ export function bindDirectorCloud(ui){
     if(!ui.creditMode)select('hosted');
   };
   ui.$('cloud-size').onchange=()=>{ui.cloudSizes[ui.draft.engine]=ui.$('cloud-size').value;ui.renderReadiness();ui.owner?.sharedSetup?.sync();};
+  ui.$('cloud-recover').onclick=()=>recoverSharedJob(ui);
   ui.$('cloud-dismiss').onclick=()=>{
     if((!ui.pendingSubmission?.config?.comfyCredits&&!isDeploymentJob(ui.job))||ui.submitting)return;
     if(!globalThis.confirm('Stop checking this receipt? This does not cancel the render or any charge. Check Comfy history before submitting again.'))return;
-    ui.stopPolling();if(isDeploymentJob(ui.job))ui.job=null;ui.pendingSubmission=null;ui.save();ui.render();ui.message('Tracking stopped. Check Comfy history before trying again.');
+    ui.stopPolling();if(isDeploymentJob(ui.job)){ui.job=null;ui.$('cancel').textContent='Cancel run';ui.$('cancel').title='';}ui.pendingSubmission=null;ui.save();ui.render();ui.message('Tracking stopped. Check Comfy history before trying again.');
   };
 }
 
@@ -206,9 +244,29 @@ function syncSizes(ui,size){
   size.setAttribute('data-engine',ui.draft.engine);
 }
 
+function renderSharedQuality(ui,busy){
+  const panel=ui.$('cloud-quality');
+  panel.hidden=!ui.sharedMode;
+  if(busy||panel.hidden)panel.open=false;
+  if(panel.hidden)return;
+  const engine=ui.draft.engine,h3=engine==='h3',quality=sharedQuality(ui);
+  ui.$('speed-row').hidden=!h3;
+  ui.$('speed').disabled=!h3||busy;
+  ui.$('speed').value=quality.speed;
+  ui.$('precision-match').textContent=h3?'INT8 video VAE':'INT8 distilled transformer';
+  ui.$('precision-high').textContent=h3?'FP16 video VAE':'BF16 distilled transformer';
+  ui.$('precision').disabled=busy;
+  ui.$('precision').value=quality.precision;
+  const precision=quality.precision==='high'?(h3?'FP16':'BF16'):'INT8';
+  ui.$('quality-label').textContent=h3?(quality.speed==='quality'?'20 steps':'Turbo')+' · '+precision:precision;
+  const label=qualityDescription(engine,quality);
+  panel.querySelector?.('summary')?.setAttribute('aria-label','Shared render quality · '+label);
+  ui.$('quality-note').textContent=(h3?'The H3 transformer stays INT8. ':'Precision also applies to the LTX text encoder. ')+'Higher settings can take longer and use more credits.';
+}
+
 export function renderDirectorCloud(ui){
   const enabled=sessionHost(ui);
-  const busy=!!(ui.busy()||ui.loadingModels),full=ui.deploymentMode,credits=ui.creditMode,cloud=full||credits;
+  const busy=!!(ui.busy()||ui.loadingModels||ui.reviewing&&ui.deploymentMode),full=ui.deploymentMode,credits=ui.creditMode,cloud=full||credits;
   const online=hostedAvailable(ui),toggle=ui.$('cloud-switch'),size=ui.$('cloud-size'),hint=ui.$('cloud-hint');
   const method=ui.$('cloud-method'),note=ui.$('readiness');
   ui.$('target').hidden=!enabled;
@@ -216,9 +274,13 @@ export function renderDirectorCloud(ui){
   ui.$('local').disabled=busy;
   toggle.setAttribute('aria-pressed',String(cloud));
   toggle.disabled=busy;
-  toggle.title='Choose a full timeline deployment or a hosted model. No media is sent when switching.';
+  toggle.title='Choose Shared timeline, a hosted model or a private worker. Switching sends no media.';
   method.hidden=!cloud;method.disabled=busy;
-  method.value=full?'full':'hosted';
+  method.value=full?(ui.sharedMode?'full':'private'):'hosted';
+  ui.$('local-speed').hidden=cloud||ui.draft.engine!=='h3';
+  ui.$('local-speed').value=ui.localTurboOff?'quality':'match';
+  ui.$('local-speed').disabled=busy;
+  renderSharedQuality(ui,busy);
   if(method.options?.[1]){
     method.options[1].textContent=ui.draft.engine==='ltx'?'Hosted LTX 2.5':'Hosted H3';
     method.options[1].disabled=!online;
@@ -231,7 +293,8 @@ export function renderDirectorCloud(ui){
   if(fit)ui.$('fit').textContent='Use '+fit.seconds+'s hosted';
   const signIn=ui.creditSession===false&&!!ui.owner?.sharedSetup?.signInToComfy;
   ui.$('recheck').hidden=!credits||busy||signIn||ui.creditSession!==false;
-  ui.$('cloud-tracking').hidden=!ui.pendingSubmission?.config?.comfyCredits||ui.submitting;
+  ui.$('cloud-recover').hidden=!isSharedJob(ui.job)||!ui.job.canRecover;
+  ui.$('cloud-tracking').hidden=(!ui.pendingSubmission?.config?.comfyCredits&&!ui.job?.canRecover)||ui.submitting;
   ui.$('model-downloads').hidden=cloud||ui.availability?.ready!==false;
   hint.hidden=busy||!enabled||!credits||ui.creditSession===true;
   hint.textContent=hint.hidden?'':ui.creditSession===false?
@@ -241,9 +304,19 @@ export function renderDirectorCloud(ui){
   if(!cloud)return false;
   if(full){
     const configured=ui.deploymentStatus?.configured;
-    const details=ui.draft.frames+' frames · '+ui.draft.fps+' fps · '+ui.draft.clips.length+' cues';
-    note.textContent=details+' · '+(fit&&!configured?'Keep exact timing with a deployment, or choose '+fit.seconds+'s hosted to use Comfy Credits.':configured?'Review the full graph before uploading. GPU time and storage use Comfy Credits.':
-      configured===false?'A custom Comfy deployment is required. Check the timeline locally before connecting.':'Checking your deployment…');
+    const details=ui.draft.frames+' frames · '+ui.draft.fps+' fps · '+cueCount(ui.draft.clips);
+    if(ui.sharedMode){
+      const guidance=configured?'Comfy Credits per job. No private worker or monthly storage fee.':
+        configured===false?ui.deploymentStatus.reason||'Run comfy cloud login on this computer, then check again.':'Checking shared Comfy Cloud…';
+      note.textContent=details+' · '+guidance;
+      note.hidden=ui.busy();
+      ui.$('graph').disabled=busy;
+      ui.$('generate').disabled=busy;
+      if(!ui.busy())ui.$('generate').textContent=ui.reviewing?'Checking timeline…':configured===false?'Check cloud setup':'Review timeline';
+      return true;
+    }
+    note.textContent=details+' · '+(configured?'Private worker. GPU time and storage use Comfy Credits.':
+      configured===false?'A private worker requires a deployment. Choose Shared timeline to avoid ongoing storage charges.':'Checking your private worker…');
     note.hidden=busy;
     ui.$('graph').disabled=busy;
     ui.$('generate').disabled=busy;
@@ -253,11 +326,11 @@ export function renderDirectorCloud(ui){
   if(reason){
     hint.hidden=true;
     ui.$('recheck').hidden=true;
-    note.textContent=reason+' Choose Full timeline to keep every cue.';
+    note.textContent=reason+' Choose Shared timeline to check all cues.';
     note.hidden=busy;
     ui.$('graph').disabled=true;
     ui.$('generate').disabled=busy;
-    if(!busy)ui.$('generate').textContent='Use full timeline';
+    if(!busy)ui.$('generate').textContent='Use shared timeline';
     return true;
   }
   let plan;

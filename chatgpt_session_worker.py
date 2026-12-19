@@ -17,13 +17,13 @@ class SessionError(RuntimeError):
 def session(cookies):
     from curl_cffi import requests
     if not any(name.startswith('__Secure-next-auth.session-token') for name in cookies):
-        raise SessionError('Sign in to ChatGPT in your selected browser, then reconnect.')
+        raise SessionError('Sign in to ChatGPT in your default browser, then reconnect.')
     response = requests.get('https://chatgpt.com/api/auth/session', cookies=cookies, impersonate='chrome', timeout=30)
     if response.status_code != 200:
         raise SessionError('ChatGPT did not accept the browser session. Open ChatGPT normally, then reconnect.')
     token = response.json().get('accessToken')
     if not token:
-        raise SessionError('No signed-in ChatGPT session found. Sign in in your selected browser, then reconnect.')
+        raise SessionError('No signed-in ChatGPT session found. Sign in in your default browser, then reconnect.')
     return token, cookies
 
 
@@ -82,5 +82,5 @@ if __name__ == '__main__':
     except SessionError as exc:
         answer = {'ok': False, 'code': 'auth' if locals().get('request', {}).get('action') == 'connect' else 'request', 'error': str(exc)}
     except Exception as exc:
-        answer = {'ok': False, 'error': f'ChatGPT request failed ({type(exc).__name__}). Open ChatGPT in your selected browser and check your session or account limits, then reconnect.'}
+        answer = {'ok': False, 'error': f'ChatGPT request failed ({type(exc).__name__}). Open ChatGPT in your default browser and check your session or account limits, then reconnect.'}
     print(json.dumps(answer))

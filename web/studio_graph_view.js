@@ -1,4 +1,4 @@
-import {isDeploymentJob} from './director_deployment.js';
+import {isDeploymentJob,isSharedJob,sharedQuality} from './director_deployment.js';
 import {verifyCloudWorkflow} from './studio_cloud_build.js';
 import {studioRouteId,STUDIO_RENDER_ROUTES} from './studio_render_routes.js';
 import {buildRippleStudioGraph} from './studio_ripple_recipes.js';
@@ -60,6 +60,10 @@ export function studioGraphScope(ui,kind){
     const scope=directorScope(ui.draft);
     // Keep existing local receipts valid. The same timeline on Credits is a
     // distinct paid graph and must never reuse a local history entry.
+    if(ui.sharedMode||isSharedJob(ui.job)){
+      const {precision,speed}=sharedQuality(ui);
+      return scope+':shared:'+precision+':'+speed;
+    }
     if(ui.deploymentMode||isDeploymentJob(ui.job))return scope+':deployment';
     // The LTX size field contains both the hosted tier and resolution.
     return ui.creditMode?scope+':credits:'+ui.$?.('cloud-size')?.value:scope;
@@ -70,7 +74,7 @@ export function studioGraphScope(ui,kind){
     const config=ui.creditMode?ui.creditConfig:ui.config;
     const c=(typeof config==='function'?config.call(ui):config)||{};
     const endpoint=a=>[mediaKey(a),a?.subfolder,a?.width,a?.height,a?.type,a?.sha256];
-    return 'frames:v2:'+fingerprint(JSON.stringify([!!ui.creditMode,c.engine,c.cloudResolution,c.fps,c.frames,
+    return (ui.sharedMode?'frames:shared:':'frames:v2:')+fingerprint(JSON.stringify([!!ui.creditMode,c.engine,c.cloudResolution,c.fps,c.frames,
       c.width,c.height,c.outputWidth,c.outputHeight,c.sizePreset,c.sourceSize,c.megapixels,c.hdrOutput,c.exr_storage,
       c.audioEnabled,c.steps,c.fast,c.twoStage,c.seed,c.random,c.prompt,endpoint(c.first),endpoint(c.last),
       endpoint(c.audio),c.custom_loras,c.wan_high_loras,c.wan_low_loras]));
@@ -88,7 +92,7 @@ export function studioGraphScope(ui,kind){
       image_intent:ui.imageIntent,operation:ui.imageOperation,references:ui.references,
       ripple_guide:ui.rippleImage?.request?.id,outpaint_guide:ui.outpaintGuide?.request?.id,
     };
-    return imageGraphScope(config)+(ui.imageArea?.dirty?':painting:'+ui.imageArea.revision:'');
+    return (ui.sharedImage?.active?'shared:':'')+imageGraphScope(config)+(ui.imageArea?.dirty?':painting:'+ui.imageArea.revision:'');
   }
   if(kind==='hdr'){
     const kind=ui.$('source-kind').value,asset=ui.getSource();
@@ -246,9 +250,12 @@ export async function inspectStudioGraph(owner){
     // Router produces a hosted video, with no local graph to inspect. Let the
     // workspace explain that before looking up any previous local queue ID.
     if(target.kind==='project'&&w.cloudViewport?.())return await w.graphView();
+    if(target.kind==='first_last'&&(w.sharedMode||w.job?.backend==='frames-shared-v1'))return await w.graph();
+    if(target.kind==='image'&&(w.sharedImage?.active||w.job?.backend==='image-shared-v1'))return await w.graph();
     if(target.kind==='director'&&isDeploymentJob(w.job)){
-      if(!graphEntry(w.job.graph))throw Error('The submitted deployment graph is unavailable. Check the original job receipt.');
-      return await openStudioGraph(studio,w.job.graph,'Director · Submitted deployment',target.kind,{exact:true});
+      if(!graphEntry(w.job.graph))throw Error('The source timeline is unavailable. Check the original job receipt.');
+      const title=isSharedJob(w.job)?'Director · Timeline source':'Director · Submitted deployment';
+      return await openStudioGraph(studio,w.job.graph,title,target.kind,{exact:true});
     }
     const current=studioGraphReceipt(w,target.kind,identity);
     const active=target.id||(!target.managed&&(w.job?.active_prompt_id||w.job?.id));
@@ -376,7 +383,7 @@ export async function prepareCloudWorkflow(owner){
   const mode=owner.mode,id=studioRouteId(owner);
   const route=STUDIO_RENDER_ROUTES[id]?.route;
   if(['browser','direct'].includes(route)||mode==='video'&&(studio.config?.engine==='seedance'||studio.cloudViewport?.())||
-     mode==='frames'&&owner.frames?.creditMode||mode==='director'&&owner.director?.creditMode)
+     mode==='frames'&&(owner.frames?.creditMode||owner.frames?.sharedMode)||mode==='image'&&owner.sharedImage?.active||mode==='director'&&owner.director?.creditMode)
     throw Error('Choose a local graph first. Provider sessions and hosted requests cannot be exported as local workflows.');
   if(route==='graph'||mode==='home'||!id)
     throw Error('Choose a workflow that produces an editable API graph first.');
@@ -401,7 +408,7 @@ export async function prepareCloudWorkflow(owner){
     if(active){
       const graph=isDeploymentJob(job)?job.graph:await readStudioPrompt(api,active);
       if(!graphEntry(graph))throw Error('The submitted graph is no longer available. Check ComfyUI history.');
-      snapshot={graph,title:target.title+' · Submitted graph',stage:target.kind};
+      snapshot={graph,title:target.title+(isSharedJob(job)?' · Timeline source':' · Submitted graph'),stage:target.kind};
     }else{
       if(job||studio.project?.phase==='working'&&target.kind==='project')
         throw Error('The current job has no exportable graph yet. Wait for this stage to finish.');

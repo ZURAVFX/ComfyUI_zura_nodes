@@ -54,6 +54,11 @@ test('the selected Director route cannot inherit Viewport, AE or stale deploymen
     director.deploymentStatus={configured:false};assert.equal(describe(c).label,'Deployment required');
     director.deploymentStatus={configured:true};assert.equal(describe(c).label,'Cloud deployment');
     assert.equal(describe({...c,studio:{...studio,aeSession:{}}}).label,'Deployment unavailable');
+    director.sharedMode=true;
+    assert.equal(describe(c).label,'Shared timeline');
+    director.deploymentStatus={configured:false};assert.equal(describe(c).label,'Check cloud setup');
+    director.deploymentStatus=null;assert.equal(describe(c).label,'Checking shared Cloud');
+    assert.equal(describe({...c,studio:{...studio,aeSession:{}}}).label,'Cloud unavailable');
     director.creditMode=false;director.deploymentMode=false;
     assert.equal(describe(c).label,'Local');
   }

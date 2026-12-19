@@ -19,6 +19,15 @@ def _director_module():
     return module
 
 
+def _check_input(media, filename):
+    # Some Director versions fall back to a basename in another input folder.
+    # An approved snapshot must never resolve to a different file.
+    path = media.resolve_input_path(filename)
+    if not path or (Path(filename).is_absolute() and Path(path).resolve() != Path(filename)):
+        raise ValueError("A Director source changed. Recheck the shot before uploading.")
+    return path
+
+
 def prepare_director_anchor(path: Path, dest: Path) -> Path:
     # The native timeline uses the first unrotated PIL frame and drops alpha.
     # Strip EXIF from this intermediate so the worker's LoadImage does the same.
@@ -49,13 +58,10 @@ def prepare_director_audio(inputs: dict, dest: Path) -> Path:
     # The native mixer skips unreadable tracks. Surface a bad source before the
     # workstation sends an unexpectedly silent soundtrack to a paid worker.
     timeline = json.loads(inputs["timeline_data"])
-    for filename in dict.fromkeys(segment["audioFile"] for segment in timeline.get("audioSegments", [])):
-        path = module.media.resolve_input_path(filename)
-        if not path:
-            raise ValueError("A Director audio source has been moved or deleted.")
-        with av.open(path) as source:
-            if not source.streams.audio or next(source.decode(audio=0), None) is None:
-                raise ValueError("A Director audio cue doesn't contain readable sound.")
+    for seg in timeline.get("audioSegments", []):
+        _check_input(module.media, seg["audioFile"])
+        if module.media.load_audio_segment(seg, inputs["frame_rate"]) is None:
+            raise ValueError("A Director sound cue has no audio at its selected trim. Check the source and trim.")
     mix = module.media.build_combined_audio(inputs["timeline_data"], inputs["start_frame"], duration,
                                           inputs["frame_rate"], override_audio=False)
     return _write_audio(mix, dest)
@@ -63,7 +69,10 @@ def prepare_director_audio(inputs: dict, dest: Path) -> Path:
 
 def prepare_director_reference_audio(seg: dict, fps: float, dest: Path) -> Path:
     """Crop an individual Ref2VA audio reference with the Director's native decoder."""
-    return _write_audio(_director_module().media.load_audio_segment(seg, fps), dest)
+    media = _director_module().media
+    if Path(seg.get("audioFile", "")).is_absolute():
+        _check_input(media, seg["audioFile"])
+    return _write_audio(media.load_audio_segment(seg, fps), dest)
 
 
 def prepare_director_reference_video(seg: dict, planner_output: dict, dest: Path) -> Path:
@@ -76,6 +85,8 @@ def prepare_director_reference_video(seg: dict, planner_output: dict, dest: Path
     trim = seg.get("trimStart", 0) + offset
     seconds = min(plan.REF_VIDEO_MAX_SEC, (seg["length"] - offset) / fps)
     edge = int(seg.get("refSize") or plan.REF_VIDEO_SHORT_EDGE)
+    if Path(seg["videoFile"]).is_absolute():
+        _check_input(director.media, seg["videoFile"])
     frames = director.media.load_video_tensor(
         seg["videoFile"], trim / fps, seconds, max_short_edge=edge,
         max_pixels=int(edge * edge * plan.REF_VIDEO_ASPECT_BUDGET),
