@@ -922,7 +922,7 @@ let browserState='disconnected';
 ui.fetch=async(path,body)=>{if(path.startsWith('/zura/browser_image_')){browserRequests.push({path,body});if(path.endsWith('_login')){browserState='connected';return {ok:true};}return {state:browserState,message:browserState==='connected'?'Connected':'Connect your Firefox account'};}return oldImageFetch(path,body);};
 ui.show('image');await ui.setImageOperation('create',{useCanvas:false});ui.$('model').value='chatgpt';ui.$('prompt').value='A graphite drawing';ui.imageLoras=[{name:'local.safetensors',strength:1}];ui.render();
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(ui.browserConnection.host.hidden,false);assert.equal(ui.browserConnection.select.closest('.zc-browser-controls'),ui.browserConnection.button.closest('.zc-browser-controls'),'Browser and sign-in remain adjacent');assert.equal(ui.$('generate').disabled,true,'Connection is required');
+assert.equal(ui.browserConnection.host.hidden,false);assert.equal(ui.browserConnection.host.querySelector('select'),null);assert.equal(ui.$('generate').disabled,true,'Connection is required');
 assert.equal(browserRequests.filter(r=>r.path.endsWith('_login')).length,0,'Selecting a provider never initiates account access');
 assert.equal(ui.$('image-lora-settings').hidden,true);assert.equal(ui.$('seed').closest('details').hidden,true);
 assert.deepEqual(ui.config().loras,[]);assert.match(ui.$('size').textContent,/website determines/);

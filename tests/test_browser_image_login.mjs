@@ -42,21 +42,19 @@ try {
     assert.equal(node.widgets[0].options.serialize, false);
     assert.match(node.widgets[0].name, /^Connected/);
     assert.deepEqual(node.widgets.filter(w => w.options.serialize !== false).map(w => w.value), ['keep this prompt']);
-    const browser = node.widgets.find(widget => widget.type === 'combo');
-    assert.deepEqual(browser.options.values, ['Chrome', 'Safari']);
-    browser.value = 'Safari'; await browser.callback();
-    assert.equal(calls.findLast(c => c.options?.method === 'POST').url, '/zura/browser_image_cancel');
+    assert.ok(!node.widgets.some(widget=>widget.type==='combo'));
     await node.widgets[0].callback();
-    assert.equal(calls.findLast(c => c.options?.method === 'POST').url, '/zura/browser_image_login');
-    assert.equal(JSON.parse(calls.findLast(c => c.options?.method === 'POST').options.body).browser, 'safari');
+    const action=calls.findLast(c=>c.options?.method==='POST');
+    assert.equal(action.url,'/zura/browser_image_login');
+    assert.deepEqual(JSON.parse(action.options.body),{provider:name==='ZuraChatGPTImage'?'chatgpt':'gemini'});
     node.onRemoved();
     statusReply = {state:'disconnected', browser:'', browsers:[{id:'firefox',name:'Firefox'},{id:'chrome',name:'Chrome'}]};
     const fresh = new Node();
     fresh.onNodeCreated();
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(fresh.widgets.find(w => w.type === 'combo').value, 'Firefox', 'A new connection uses the system-default browser returned first by the host');
+    assert.ok(!fresh.widgets.some(w=>w.type==='combo'));
     await fresh.widgets[0].callback();
-    assert.equal(JSON.parse(calls.findLast(c => c.options?.method === 'POST').options.body).browser, 'firefox');
+    assert.equal(JSON.parse(calls.findLast(c => c.options?.method === 'POST').options.body).browser, undefined);
     fresh.onRemoved();
     statusReply = { state: 'connected', message: 'Live session accepted', browser: 'chrome', browsers: [{id:'chrome',name:'Chrome'},{id:'safari',name:'Safari'}] };
   }

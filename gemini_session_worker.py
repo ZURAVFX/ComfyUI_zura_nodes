@@ -18,26 +18,28 @@ def safe_failure(exc, stage):
     kind = type(exc).__name__
     text = str(exc)
     if kind == 'AuthError' or isinstance(exc, SessionError) and stage == 'connecting':
-        return 'auth', 'Gemini did not accept your browser session. Open Gemini in your selected browser, then reconnect.'
+        return 'auth', 'Gemini did not accept your browser session. Open Gemini in your default browser, then reconnect.'
     if kind == 'UsageLimitExceededError':
         return 'quota', 'Gemini reports that this account has reached its usage limit. Wait for the account allowance to reset.'
     if kind == 'TemporarilyBlockedError':
         return 'limited', 'Google temporarily limited this connection. Wait before trying again; signing in again is not required.'
     if 'silently aborted' in text or 'polling timed out' in text:
         return 'aborted', 'Google ended the image request before a completed image could be recovered. Your sign-in was accepted. Check the Gemini conversation before retrying.'
+    if stage == 'connecting' and kind in ('TimeoutError', 'ReadTimeout', 'Timeout'):
+        return 'timeout', 'Gemini took too long to confirm sign-in. Check Gemini in your default browser and try again. No image was requested.'
     if kind in ('TimeoutError', 'ReadTimeout'):
         return 'timeout', f'Gemini timed out while {stage}. Check the conversation before retrying; it may still finish on Google’s side.'
     status = re.search(r'(?:Status: |status code )(\d{3})\b', text)
     if status:
         code = status.group(1)
         if code in ('401', '403'):
-            return 'access', f'Google rejected the {stage} request (HTTP {code}). Open Gemini in your selected browser to check account access, then reconnect if requested.'
-        return 'service', f'Google returned HTTP {code} while {stage}. Check Gemini in your selected browser before retrying.'
+            return 'access', f'Google rejected the {stage} request (HTTP {code}). Open Gemini in your default browser to check account access, then reconnect if requested.'
+        return 'service', f'Google returned HTTP {code} while {stage}. Check Gemini in your default browser before retrying.'
     if 'Failed to parse response' in text:
         return 'protocol', 'The Gemini client could not read Google’s response. The website format may have changed. Signing in again may not help.'
     if isinstance(exc, SessionError):
         return 'result', str(exc)
-    return 'request', f'Gemini failed while {stage} ({kind}). Check the conversation in your selected browser before retrying. This does not necessarily mean your sign-in expired.'
+    return 'request', f'Gemini failed while {stage} ({kind}). Check the conversation in your default browser before retrying. This does not necessarily mean your sign-in expired.'
 
 
 async def generated_asset(client, request, generated_type, progress):
@@ -103,7 +105,7 @@ async def run(request):
     logger.remove()
     cookies = request.get('cookies') or {}
     if not cookies.get('__Secure-1PSID'):
-        raise SessionError('Connect Gemini using the browser selector before generating.')
+        raise SessionError('Connect Gemini using the sign-in button before generating.')
     private_cache_names(cookies)
     client = GeminiClient(cookies['__Secure-1PSID'], cookies.get('__Secure-1PSIDTS'))
     def progress(stage):
@@ -113,11 +115,11 @@ async def run(request):
     try:
         progress('connecting')
         timeout = request.get('timeout', 300)
-        await client.init(timeout=timeout, watchdog_timeout=timeout, auto_close=False, auto_refresh=True, verbose=False)
+        await client.init(timeout=timeout, watchdog_timeout=timeout, auto_close=False, auto_refresh=request['action'] != 'connect', verbose=False)
         # Upstream can fall back to a guest session; that is not a connection.
         source = str(getattr(client, '_cookie_source', ''))
         if source.startswith('Guest'):
-            raise SessionError('Google did not accept the saved browser session. Sign in again in your selected browser.')
+            raise SessionError('Google did not accept the saved browser session. Sign in again in your default browser.')
         if request['action'] == 'connect':
             return {'ok':True}
         progress('generating')

@@ -211,7 +211,6 @@ export class PlateSurface{
    const disclosureKey=layer?.draft?'draft:'+key:key;
    details.open=this.layerDisclosureState.get(disclosureKey)??!!layer?.draft;details.ontoggle=()=>this.layerDisclosureState.set(disclosureKey,details.open);
    row.append(details);details.append(summary,adjustments);
-   for(const slider of adjustments.querySelectorAll('input[type=range]')){slider.ondblclick=()=>{if(slider.disabled)return;const def=slider.closest('.zp-editor-layer-opacity')?'100':'0';if(slider.value===def)return;slider.value=def;slider.oninput?.();slider.onchange?.();};}
    const order=this.root.ownerDocument.createElement('div');order.className='zpx-layer-order';order.append(...buttons.slice(0,2));const edit=menu.querySelector('[data-edit-plate-layer]');if(edit)details.append(edit);details.append(order);
    const remove=buttons.at(-1);remove.classList.add('zpx-layer-delete');menu.replaceWith(remove);
    if(layer?.file&&layer.layer_mask){

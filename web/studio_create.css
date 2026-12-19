@@ -383,8 +383,6 @@
 #genj-studio .zc-browser-connection strong{font-size:12px;font-weight:600}
 #genj-studio .zc-browser-connection small,#genj-studio .zc-browser-connection span{color:var(--gs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 #genj-studio .zc-browser-connection>button{flex:0 0 auto;min-height:36px;padding:8px 12px}
-#genj-studio .zc-browser-choice{display:grid;gap:5px;font-size:11px;color:var(--gs-muted);min-width:125px}
-#genj-studio .zc-browser-choice select{min-height:36px;max-width:180px;padding:6px 8px;border:1px solid var(--gs-line);border-radius:4px;background:var(--gs-bg,#17191b);color:var(--gs-text,#eee);font:inherit;font-size:12px}
 @media(max-width:600px){#genj-studio .zc-browser-connection{flex-wrap:wrap;gap:12px}}
 
 /* One model library, accessible without leaving the canvas. */
@@ -423,13 +421,16 @@
 #genj-studio .zc-image-source[hidden]{display:none}
 @media(max-width:600px){#genj-studio .zc-edit-main{padding-right:12px}#genj-studio .zc-reference-list.zc-edit-inputs{gap:12px}}
 
-/* Browser choice and account connection form one compact action group. */
+/* One action opens the website in the system browser. */
 #genj-studio .zc-browser-connection{justify-content:flex-start;gap:20px;flex-wrap:wrap;align-items:center;padding:12px 0}
 #genj-studio .zc-browser-connection>.zc-browser-info{flex:0 1 auto;max-width:480px;gap:4px}
 #genj-studio .zc-browser-connection>.zc-browser-controls{display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;min-width:0}
-#genj-studio .zc-browser-controls .zc-browser-choice{display:grid;gap:4px;font-size:11px;color:var(--gs-muted)}
-#genj-studio .zc-browser-controls select{width:140px;min-height:36px;font-size:13px}
-#genj-studio .zc-browser-controls button{min-height:36px;padding:8px 12px;border:1px solid var(--gs-line);border-radius:8px;white-space:nowrap}
+#genj-studio .zc-browser-connection .zc-browser-info small{color:var(--gs-text,#ededed);font-size:12px}
+#genj-studio .zc-browser-connection .zc-browser-info span{font-size:12px}
+#genj-studio .zc-browser-connection .zc-browser-controls button{min-height:36px;padding:8px 14px;border:1px solid var(--gs-line);border-radius:8px;white-space:nowrap;font-size:13px;font-weight:600;cursor:pointer}
+#genj-studio .zc-browser-connection .zc-browser-controls button[data-signin=ready]:enabled{color:#111!important;background:var(--gs-accent,#dafa38)!important;border-color:transparent}
+#genj-studio .zc-browser-connection .zc-browser-controls button:focus-visible{outline:2px solid var(--gs-accent);outline-offset:3px}
+#genj-studio .zc-browser-connection .zc-browser-controls button:disabled{cursor:default}
 @media(max-width:700px){#genj-studio .zc-browser-connection{gap:12px}#genj-studio .zc-browser-connection>.zc-browser-info{max-width:100%}}
 
 /* Environment tools use the existing image canvas and generation bar. */

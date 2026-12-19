@@ -46,7 +46,7 @@ def _state(provider, state, message, attempt=None):
 def login_status(provider):
     _provider(provider)
     with _state_lock:
-        result = dict(_states.get(provider, {'state': 'disconnected', 'message': 'Choose a browser, then connect your website account.'}))
+        result = dict(_states.get(provider, {'state': 'disconnected', 'message': 'Sign in using your default browser.'}))
         result['browser'] = _selected.get(provider, '')
     result['browsers'] = browsers.available_browsers()
     return result
@@ -83,7 +83,9 @@ def _worker(provider, request, *, interrupt=False):
             if interrupt:
                 _interrupt()
             if time.monotonic() >= deadline:
-                raise RuntimeError(f'{label} timed out. Check the conversation in your selected browser before retrying to avoid a duplicate generation.')
+                if request.get('action') == 'connect':
+                    raise ProviderError(f'{label} sign-in timed out. Check the page in your default browser and try again.', 'timeout')
+                raise RuntimeError(f'{label} timed out. Check the conversation before retrying to avoid a duplicate generation.')
             try:
                 output, _ = process.communicate(input=payload, timeout=0.25)
                 break
@@ -105,9 +107,12 @@ def _worker(provider, request, *, interrupt=False):
 def start_login(provider, browser=None):
     _provider(provider)
     choices = browsers.available_browsers()
-    browser = browser or _selected.get(provider) or (choices[0]['id'] if choices else '')
+    if browser is None:
+        browser = browsers.default_browser()
+        if not browser or browser not in {item['id'] for item in choices}:
+            raise ValueError('Your default browser is unavailable for website sign-in. Check the HTTPS default on the computer running ComfyUI.')
     if not isinstance(browser, str) or browser not in {item['id'] for item in choices}:
-        raise ValueError('Choose a browser installed on the computer running ComfyUI. Safari is available on macOS.')
+        raise ValueError('The requested browser is unavailable on this computer.')
     attempt = threading.Event()
     with _state_lock:
         old = _attempts.get(provider)
@@ -121,12 +126,13 @@ def start_login(provider, browser=None):
     def connect():
         label = _labels[provider]
         try:
-            if not _state(provider, 'setting_up', 'Preparing the session client. First connection may take a minute…', attempt):
+            if not _state(provider, 'setting_up', 'Opening the sign-in page…', attempt):
                 return
             _runtime(provider)
             if attempt.is_set():
                 return
             browsers.open_browser(provider, browser, _root)
+            _state(provider, 'signing_in', f'Finish signing in to {label} in {browsers.LABELS[browser]}. Studio will check automatically.', attempt)
             deadline = time.monotonic() + 600
             while time.monotonic() < deadline and not attempt.is_set():
                 try:
@@ -134,7 +140,8 @@ def start_login(provider, browser=None):
                     with _locks[provider]:
                         if attempt.is_set():
                             return
-                        _worker(provider, {'action': 'connect', 'cookies': cookies, 'timeout': 45})
+                        _state(provider, 'checking', f'Checking your {label} sign-in…', attempt)
+                        _worker(provider, {'action': 'connect', 'cookies': cookies, 'timeout': 120 if provider == 'gemini' else 45})
                     with _state_lock:
                         if _attempts.get(provider) is not attempt or attempt.is_set():
                             return
@@ -142,9 +149,12 @@ def start_login(provider, browser=None):
                         _states[provider] = {'state': 'connected', 'message': f'{label} connected through {browsers.LABELS[browser]}. You can close the sign-in window. Reconnect to change accounts.'}
                     return
                 except RuntimeError as exc:
+                    if isinstance(exc, ProviderError) and exc.code not in ('auth', 'access'):
+                        _state(provider, 'error', str(exc), attempt)
+                        return
                     _state(provider, 'signing_in', f'{browsers.LABELS[browser]}: {exc} Checking automatically.', attempt)
                     attempt.wait(5)
-            _state(provider, 'error', f'No usable {label} session found. Reconnect and sign in using the selected browser.', attempt)
+            _state(provider, 'error', f'No usable {label} session found. Sign in again using your default browser.', attempt)
         except RuntimeError as exc:
             _state(provider, 'error', str(exc), attempt)
         except Exception:
@@ -160,7 +170,7 @@ def cancel_login(provider):
         if attempt:
             attempt.set()
         _cookies.pop(provider, None)
-        _states[provider] = {'state': 'disconnected', 'message': 'Connection cancelled. Choose a browser and sign in when ready.'}
+        _states[provider] = {'state': 'disconnected', 'message': 'Connection cancelled. Sign in when ready.'}
 
 
 def generate_image(provider, prompt, paths, timeout):
@@ -171,7 +181,7 @@ def generate_image(provider, prompt, paths, timeout):
                 cookies = dict(_cookies.get(provider, {}))
                 attempt = _attempts.get(provider)
             if not cookies:
-                raise ProviderError(f'Connect {_labels[provider]} using the browser selector before generating.', 'auth')
+                raise ProviderError(f'Connect {_labels[provider]} using the sign-in button before generating.', 'auth')
             result = _worker(provider, {'action': 'generate', 'prompt': prompt, 'paths': paths,
                               'cookies': cookies, 'timeout': timeout, 'output_dir': directory}, interrupt=True)
             path = Path(result['path']).resolve()

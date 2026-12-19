@@ -44,9 +44,8 @@ export function providerSetup(model,creative) {
   const status=browser?.states?.[provider];
   if (!status || ['checking','setting_up','signing_in'].includes(status.state))
     return plan('unverified',status?.message || 'Checking the browser connection…');
-  if (status.state==='error') return plan('unverified',status.message || 'Check the browser connection, then try again.');
-  if (status?.browsers?.length===0) return plan('missing','No supported browser found on the computer running ComfyUI.');
-  return plan('missing','Connect your browser account beside the prompt. No API key or model download.','browser',()=>{
-    if (browser?.model?.id===id) browser.button.focus();
+  const reason=status.state==='error'?status.message:'Sign in using your default browser on the ComfyUI computer.';
+  return plan('missing',reason,'browser',()=>{
+    if (browser?.model?.id===id&&!browser.button.disabled) return browser.connect();
   });
 }

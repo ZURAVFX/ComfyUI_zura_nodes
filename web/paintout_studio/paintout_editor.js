@@ -1005,6 +1005,23 @@ export class PaintoutEditor{
       const remove=el('button');iconLabel(remove,'trash','Delete layer');remove.type='button';remove.disabled=busy||!!this.candidate||this.canRemoveLayer?.(layer.id)===false;remove.setAttribute('aria-label',`Delete paint layer ${index+1}`);remove.querySelector('span').hidden=true;remove.title=`Delete paint layer ${index+1}`;remove.onclick=()=>this.removePaintLayer(layer.id);
       const toggle=el('button',layer.enabled===false?'Show':'Hide');toggle.type='button';toggle.className='zp-layer-visibility';toggle.disabled=busy||!!this.candidate;toggle.setAttribute('aria-pressed',String(layer.enabled!==false));toggle.setAttribute('aria-label',`${layer.enabled===false?'Show':'Hide'} layer ${index+1}`);toggle.onclick=()=>this.adjustPaintLayer(layer.id,{enabled:layer.enabled===false});
       const opacity=el('label'),opacitySlider=el('input'),opacityValue=el('output',Math.round((layer.opacity??1)*100)+'%');opacity.className='zp-editor-layer-opacity';opacitySlider.type='range';opacitySlider.min=0;opacitySlider.max=100;opacitySlider.value=Math.round((layer.opacity??1)*100);opacitySlider.disabled=busy||!!this.candidate;opacitySlider.setAttribute('aria-label',`Opacity of layer ${index+1}`);opacitySlider.oninput=()=>{opacityValue.textContent=opacitySlider.value+'%';};opacitySlider.onchange=()=>this.adjustPaintLayer(layer.id,{opacity:Number(opacitySlider.value)/100});opacity.append(el('span','Opacity'),opacitySlider,opacityValue);adjustments.prepend(opacity);
+      for(const [control,input,neutral] of [[opacity,opacitySlider,'100'],[expansion,grow,'0'],[blend,slider,'0'],[brightness,light,'0']]){
+        const line=el('div'),reset=el('button');
+        line.className='zp-layer-control';reset.className='zp-layer-reset';reset.type='button';
+        const name=control.querySelector('span').textContent;
+        const value=input===opacitySlider?'100%':input===light?'0 EV':'0 px';
+        reset.title='Reset '+name.toLowerCase()+' to '+value;
+        reset.setAttribute('aria-label',reset.title+' for layer '+(index+1));
+        reset.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3v4h4"/><path d="M2.4 6.8a5.6 5.6 0 1 1 1.3 5.1"/></svg>';
+        const sync=()=>{reset.disabled=input.disabled||Number(input.value)===Number(neutral);};
+        const renderValue=input.oninput;
+        input.oninput=()=>{renderValue();sync();};
+        reset.onclick=input.ondblclick=()=>{
+          if(input.disabled||Number(input.value)===Number(neutral))return;
+          input.value=neutral;input.oninput();return input.onchange();
+        };
+        sync();control.replaceWith(line);line.append(control,reset);
+      }
       const up=el('button','Move up'),down=el('button','Move down');up.type=down.type='button';up.disabled=busy||!!this.candidate||index===layers.length-1;down.disabled=busy||!!this.candidate||index===0;up.onclick=()=>this.movePaintLayer(layer.id,1);down.onclick=()=>this.movePaintLayer(layer.id,-1);const edit=this.w.plate?.propagation?.()&&!this.draftFrame&&layer.method==='image'?el('button','Edit layer'):null;if(edit){edit.type='button';edit.dataset.editPlateLayer='';edit.disabled=busy||!!this.candidate;edit.onclick=()=>this.w.plate.editSavedLayer(layer);}const menu=actionMenu('⋯',[up,down,edit,remove]);menu.classList.add('zp-layer-menu');menu.querySelector('summary').setAttribute('aria-label',`Actions for layer ${index+1}`);
       row.classList.toggle('is-muted',layer.enabled===false);row.append(toggle,image,label,menu);list.append(row);
     });for(const thumb of list.querySelectorAll('li>img')){thumb.tabIndex=0;thumb.setAttribute('role','button');thumb.setAttribute('aria-label','Preview '+(thumb.closest('li').querySelector('strong')?.textContent||'layer'));}
