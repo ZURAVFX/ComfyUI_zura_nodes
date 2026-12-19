@@ -2,7 +2,7 @@
   "hostSchema": 1,
   "uiVersion": "1.4.9",
   "backendVersion": "1.4.9",
-  "sourceSha256": "08c6250b9a389fc4320d4464bf7f3daa31412844dd1924f33bb501531c8a2ebc",
+  "sourceSha256": "b1d3c0fbb5537945856dc060086ec0c2a550ef837d79c4bbce723a15355d7e8f",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
@@ -267,6 +267,7 @@
     "studio_upscale_recipes.js",
     "studio_viewport_credits.js",
     "studio_viewport_fit.css",
+    "studio_website_result.js",
     "studio_workflow_progress.css",
     "studio_workflow_progress.js",
     "switch_x_recipe.js",

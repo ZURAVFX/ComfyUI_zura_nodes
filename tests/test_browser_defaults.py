@@ -77,6 +77,16 @@ class DefaultBrowserTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'default browser'):
                     module.start_login(provider)
 
+    def test_provider_buttons_use_the_system_browser_without_a_picker(self):
+        module=session_module()
+        installed=[{'id':name} for name in browsers.LABELS]
+        with patch.object(browsers,'available_browsers',return_value=installed), patch.object(module.threading,'Thread'), patch.object(browsers,'default_browser') as default:
+            for provider in ('gemini','chatgpt'):
+                for name in ('chrome','edge','firefox','safari','brave','opera','chromium','vivaldi'):
+                    default.return_value=name
+                    module.start_login(provider)
+                    self.assertEqual(module.login_status(provider)['browser'],name)
+
     def test_windows_uses_the_default_handler_without_forcing_a_firefox_profile(self):
         with patch.object(browsers.sys,'platform','win32'), patch.object(browsers,'default_browser',return_value='firefox'), patch.object(browsers.os,'startfile',create=True) as launch, patch.object(browsers,'firefox_profile') as profile:
             for provider in ('chatgpt','gemini'):

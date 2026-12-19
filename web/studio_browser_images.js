@@ -1,3 +1,4 @@
+import {WebsiteResult} from './studio_website_result.js';
 /** Existing Zura website-session nodes, with an explicit account connection. */
 export class BrowserImageConnection {
   constructor(owner,host){
@@ -6,6 +7,7 @@ export class BrowserImageConnection {
     host.innerHTML='<div class="zc-browser-info"><strong>Browser sign-in · No API credits</strong><small role="status" aria-live="polite"></small><span>Uses your website account allowance. References are uploaded to the provider.</span></div><div class="zc-browser-controls"><button type="button" class="gs-quiet"></button></div>';
     this.button=host.querySelector('button');this.note=host.querySelector('small');
     this.button.onclick=()=>this.connect();
+    if(owner.imageLayers||owner.activateImageResult)this.website=new WebsiteResult(owner,host);
   }
   connected(model){
     const provider=model?.provider;
@@ -18,10 +20,11 @@ export class BrowserImageConnection {
     const status=this.states[provider]||{},pending=['checking','setting_up','signing_in'].includes(status.state),label=provider==='chatgpt'?'ChatGPT':'Gemini';
     const busy=!!this.owner.job||!!this.owner.pendingSubmission||!!this.owner.submitting||!!this.owner.uploading;
     const ready=this.connected(model);
+    this.website?.sync(model,status,busy);
     this.note.textContent=!model.ready?'Update Zura Nodes and restart ComfyUI to enable this image node.':
       !status.state||status.state==='disconnected'?'Opens '+label+' in your default browser.':status.message||'Checking your account…';
-    this.button.dataset.signin=pending?'pending':ready?'connected':'ready';
-    this.button.textContent=pending?'Cancel connection':ready?'Reconnect account':'Sign in to '+label;
+    this.button.dataset.signin=pending?'pending':ready?'connected':status.state==='error'?'retry':'ready';
+    this.button.textContent=pending?'Cancel connection':ready?'Reconnect account':status.state==='error'?'Retry sign-in':'Sign in to '+label;
     this.button.disabled=!model.ready||!!this.connecting||busy;
     this.button.title=pending?'Stop checking this sign-in.':(ready?'Reconnect to ':'Open ')+label+' in your default browser on the ComfyUI computer.';
   }

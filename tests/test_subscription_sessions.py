@@ -109,6 +109,47 @@ class SessionTests(unittest.TestCase):
 
 
 class GeminiStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gemini_connect_verifies_status_without_reentrant_startup_retries(self):
+        constants=types.ModuleType('gemini_webapi.constants')
+        constants.AccountStatus=types.SimpleNamespace(AVAILABLE=1,UNAUTHENTICATED=2)
+        class Client:
+            async def _batch_execute(self, **kwargs):
+                self.retry=kwargs.get('current_retry')
+            async def _fetch_user_status(self):
+                await self._batch_execute()
+                self.account_status=self.response
+            async def _init_rpc(self):
+                await self._fetch_user_status()
+                self.initialised=True
+        with patch.dict(sys.modules,{'gemini_webapi.constants':constants}):
+            for sign_in in (True,False):
+                client=gemini.studio_client(Client,sign_in=sign_in)()
+                client.response=1
+                await client._init_rpc()
+                self.assertEqual(client.retry,0)
+                self.assertEqual(hasattr(client,'initialised'),not sign_in)
+                await client._batch_execute()
+                self.assertIsNone(client.retry)
+                for status,error in [(None,gemini.ConnectionFailure),(2,gemini.SessionError),(3,gemini.ConnectionFailure)]:
+                    client.response=status
+                    with self.assertRaises(error):
+                        await client._init_rpc()
+                    self.assertFalse(client._starting)
+
+    async def test_private_worker_cache_is_ephemeral_and_isolated(self):
+        directories=[]
+        async def isolated(request):
+            directory=Path(os.environ['GEMINI_COOKIE_PATH'])
+            self.assertTrue(directory.is_dir())
+            directories.append(directory)
+            return {'ok':True}
+        with patch.object(gemini,'run_isolated',isolated),patch.dict(os.environ,{'GEMINI_COOKIE_PATH':'original'}):
+            for i in range(2):
+                await gemini.run({'action':'connect'})
+                self.assertEqual(os.environ['GEMINI_COOKIE_PATH'],'original')
+            self.assertNotEqual(*directories)
+            self.assertFalse(any(p.exists() for p in directories))
+
     async def test_uses_image_before_trailing_stream_error(self):
         class Asset:
             pass

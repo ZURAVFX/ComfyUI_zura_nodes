@@ -6,7 +6,9 @@
 
 This optional website connector uses your ChatGPT website allowance. It requires a [prepared client](docs/IMAGE_STUDIO.md) and a supported default browser. Opening sign-in does not generate an image.
 
-Supported browser connections:
+If the provider rejects the Studio connection, the Image workspace offers **Copy prompt** and **Import result**. Paste the prompt in the website tab and attach any references there. For an edit, **Save main image** downloads your current input. Drop a full-frame result with the same aspect ratio into the return panel to add it as a layer. Studio applies the active selection locally. Importing a result does not set your connection status to Connected.
+
+Supported browser connections
 
 Studio checks the operating system’s HTTPS browser preference each time you click Sign in or Reconnect.
 

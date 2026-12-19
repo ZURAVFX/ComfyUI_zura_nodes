@@ -5,6 +5,8 @@ import io
 import hashlib
 import importlib
 import json
+import os
+import tempfile
 import re
 import sys
 
@@ -13,10 +15,59 @@ class SessionError(RuntimeError):
     pass
 
 
+class ConnectionFailure(RuntimeError):
+    """Only use fixed messages here, never the provider response."""
+
+
+def studio_client(base, *, sign_in):
+    class StudioGeminiClient(base):
+        _starting = False
+
+        async def _batch_execute(self, *args, **kwargs):
+            # In 2.1.1 a failed startup RPC closes the client. Its automatic
+            # retry then re-enters init() while init still owns the same lock.
+            if self._starting:
+                kwargs["current_retry"] = 0
+            return await super()._batch_execute(*args, **kwargs)
+
+        async def _init_rpc(self):
+            from gemini_webapi.constants import AccountStatus
+            self._starting = True
+            try:
+                # AVAILABLE is the library constructor default. Require a fresh
+                # account response before Studio reports a successful connection.
+                self.account_status = None
+                if sign_in:
+                    await self._fetch_user_status()
+                else:
+                    await super()._init_rpc()
+                if self.account_status is None:
+                    raise ConnectionFailure("Gemini did not return an account status. Check the website and try again.")
+                if self.account_status == AccountStatus.UNAUTHENTICATED:
+                    raise SessionError("Gemini needs a new sign-in.")
+                if self.account_status != AccountStatus.AVAILABLE:
+                    raise ConnectionFailure("Google has not enabled Gemini for this session. Check the account in Gemini.")
+            finally:
+                self._starting = False
+
+    return StudioGeminiClient
+
+
 def safe_failure(exc, stage):
     """Describe recognised failures without exposing upstream payloads or cookies."""
+    if isinstance(exc, ConnectionFailure):
+        return 'access_check', str(exc)
     kind = type(exc).__name__
     text = str(exc)
+    if stage == 'connecting' and kind == 'APIError':
+        match = re.search(r'status code (\d{3})\b', text)
+        if match:
+            code = match.group(1)
+            if code == '401':
+                return 'service', 'Gemini could not verify the Studio connection (HTTP 401). You can still use the website.'
+            if code == '429':
+                return 'limited', 'Google temporarily limited sign-in checks. Wait a few minutes, then try again.'
+            return 'service', f'Gemini declined the account check (HTTP {code}). No image was requested.'
     if kind == 'AuthError' or isinstance(exc, SessionError) and stage == 'connecting':
         return 'auth', 'Gemini did not accept your browser session. Open Gemini in your default browser, then reconnect.'
     if kind == 'UsageLimitExceededError':
@@ -99,6 +150,22 @@ def private_cache_names(values):
 
 
 async def run(request):
+    # Each worker starts from the explicit Studio connection. The library
+    # otherwise prefers an older on-disk session, including after a 401.
+    # Limit its temporary cache to this task, including any internal refresh.
+    with tempfile.TemporaryDirectory(prefix='zura-gemini-') as cache:
+        previous = os.environ.get('GEMINI_COOKIE_PATH')
+        os.environ['GEMINI_COOKIE_PATH'] = cache
+        try:
+            return await run_isolated(request)
+        finally:
+            if previous is None:
+                os.environ.pop('GEMINI_COOKIE_PATH', None)
+            else:
+                os.environ['GEMINI_COOKIE_PATH'] = previous
+
+
+async def run_isolated(request):
     from gemini_webapi import GeminiClient
     from gemini_webapi.types import GeneratedImage
     from loguru import logger
@@ -107,7 +174,8 @@ async def run(request):
     if not cookies.get('__Secure-1PSID'):
         raise SessionError('Connect Gemini using the sign-in button before generating.')
     private_cache_names(cookies)
-    client = GeminiClient(cookies['__Secure-1PSID'], cookies.get('__Secure-1PSIDTS'))
+    sign_in = request['action'] == 'connect'
+    client = studio_client(GeminiClient, sign_in=sign_in)(cookies['__Secure-1PSID'], cookies.get('__Secure-1PSIDTS'))
     def progress(stage):
         request['_stage'] = stage
         if request.get('debug_progress'):
@@ -115,7 +183,12 @@ async def run(request):
     try:
         progress('connecting')
         timeout = request.get('timeout', 300)
-        await client.init(timeout=timeout, watchdog_timeout=timeout, auto_close=False, auto_refresh=request['action'] != 'connect', verbose=False)
+        init = client.init(timeout=timeout, watchdog_timeout=timeout, auto_close=False,
+                           auto_refresh=not sign_in, verbose=False)
+        if sign_in:
+            await asyncio.wait_for(init, timeout=min(20, timeout))
+        else:
+            await init
         # Upstream can fall back to a guest session; that is not a connection.
         source = str(getattr(client, '_cookie_source', ''))
         if source.startswith('Guest'):
