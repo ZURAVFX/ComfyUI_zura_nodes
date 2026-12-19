@@ -112,6 +112,7 @@ for(const engine of ['h3','ltx']){
     if(path.includes('/config?'))return {ok:true,json:async()=>({configured:true})};
     if(path.endsWith('/preflight')){payloads.push(JSON.parse(opts.body));return current;}
     assert.match(path,/^\/zura\/studio\/director\/shared\/jobs\//);
+    if(path.endsWith('/recover')){assert.deepEqual(JSON.parse(opts.body),{});return current;}
     if(opts.method==='POST'&&!path.endsWith('/cancel')){
       assert.equal(JSON.parse(ui.receipts.at(-1)).id,path.split('/').at(-1),'local tracking starts before upload');
       payloads.push(JSON.parse(opts.body));
@@ -194,10 +195,17 @@ for(const engine of ['h3','ltx']){
   assert.equal(resumed.$('speed').value,quality.speed);
   assert.equal(resumed.$('precision').disabled,true);
   const id=resumed.job.id;
+  current={ok:true,json:async()=>({id,status:'unknown',canRecover:true,message:'Check the original receipt'})};
+  await pollDeployment(resumed);
+  assert.equal(resumed.$('cloud-recover').hidden,false);
+  await resumed.$('cloud-recover').onclick();
+  assert.equal(paths.at(-1),'/zura/studio/director/shared/jobs/'+id+'/recover');
+  assert.equal(resumed.$('cloud-recover').hidden,true);
+  assert.equal(payloads.filter(body=>body.confirmSpend).length,1);
   current={ok:true,json:async()=>({id,status:'running',progress:0.5,message:'Halfway'})};
   await pollDeployment(resumed);
   assert.equal(resumed.$('bar').value,50);
-  assert.equal(paths.filter(path=>path.endsWith('/jobs/'+id)).length,2);
+  assert.equal(paths.filter(path=>path.endsWith('/jobs/'+id)).length,3);
   assert.equal(payloads.filter(body=>body.confirmSpend).length,1);
   let queueUrl;
   globalThis.open=url=>{queueUrl=url;};

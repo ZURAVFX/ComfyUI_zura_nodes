@@ -10,12 +10,12 @@ from secrets import token_hex
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, time
 
 from aiohttp import web
 from .director_cloud_api import CloudError
 from .director_cloud_graph import describe_graph, director_media, shot_fingerprint
-from .director_cloud_jobs import DirectorJobs, job_id, public
+from .director_cloud_jobs import DirectorJobs, TERMINAL, job_id, public
 from .director_cloud_routes import local_request
 from .director_shared_api import credentials, SharedClient, ORIGIN
 from .director_shared_graph import compile_shared_graph, bind_shared_media
@@ -29,16 +29,63 @@ def recipe(graph, quality):
     return hashlib.sha256(json.dumps([graph, quality], sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
+def _frames(graph):
+    return (
+        "director" not in graph
+        and isinstance(graph.get("first"), dict)
+        and graph["first"].get("class_type") == "LoadImage"
+    )
+
+
+def _describe(graph, root):
+    if _frames(graph):
+        from .shared_frames import describe_frames
+
+        return describe_frames(graph, root)
+    return describe_graph(graph, root)
+
+
+def _media(graph, root):
+    if _frames(graph):
+        from .shared_frames import frame_media
+
+        return frame_media(graph, root)
+    return director_media(graph, root)
+
+
+def _delivery(graph):
+    if _frames(graph):
+        from .shared_frames import frame_delivery
+
+        return frame_delivery(graph)
+    native = graph["director"]["inputs"]
+    resize = graph.get("restore_output", {}).get("inputs", {})
+    return {
+        "frames": delivery_frames(graph),
+        "fps": graph["video"]["inputs"]["fps"],
+        "width": resize.get("width", native["custom_width"]),
+        "height": resize.get("height", native["custom_height"]),
+        "silent": False,
+    }
+
+
 def compile_shot(graph, root, folder, quality):
-    report = describe_graph(graph, root)
-    delivery_frames(graph)
+    report = _describe(graph, root)
+    _delivery(graph)
     staged = folder / "source"
     staged.mkdir()
-    for name, path in director_media(graph, root).items():
+    for name, path in _media(graph, root).items():
         target = staged / name
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(path, target)
-    build = compile_shared_graph if report["engine"] == "h3" else compile_shared_ltx
+    if _frames(graph):
+        from .shared_frames import compile_frames
+
+        if quality:
+            raise ValueError("First & Last Frame uses its own sampling settings.")
+        build = compile_frames
+    else:
+        build = compile_shared_graph if report["engine"] == "h3" else compile_shared_ltx
     workflow, files = build(graph, staged, folder / "prepared")
     if quality:
         from .director_shared_quality import apply_quality
@@ -47,7 +94,7 @@ def compile_shot(graph, root, folder, quality):
     for path in files.values():
         if not path.resolve().is_relative_to(folder.resolve()) or not path.is_file():
             raise ValueError("A cue could not be staged safely.")
-    return workflow, files, shot_fingerprint(graph, director_media(graph, staged), ORIGIN)
+    return workflow, files, shot_fingerprint(graph, _media(graph, staged), ORIGIN)
 
 
 def verify_catalogue(workflow, info):
@@ -76,23 +123,23 @@ def verify_catalogue(workflow, info):
 
 def restore_master(raw, dest, record, mix):
     import av
-    from .hdr_prores import _ffmpeg
+    from .hdr_prores import _ffmpeg, inspect_prores4444
 
+    inspect_prores4444(raw)
     with av.open(str(raw)) as video:
         v = video.streams.video[0]
         if (
-            v.codec_context.name != "prores"
+            (v.width, v.height) != (record.get("width", v.width), record.get("height", v.height))
             or v.frames != record["frames"]
+            or not v.average_rate
             or abs(float(v.average_rate) - record["fps"]) > 0.001
         ):
-            raise ValueError(
-                "Shared result timing or codec differs from the reviewed shot. The download is retained."
-            )
+            raise ValueError("The downloaded size, frame count or rate differs from the reviewed shot.")
         if record.get("mix_required") and not mix.is_file():
             raise ValueError(
                 "The original cue mix is missing. Keep the downloaded video and restore the audio before delivery."
             )
-        if not mix.is_file() and not video.streams.audio:
+        if not record.get("silent") and not mix.is_file() and not video.streams.audio:
             raise ValueError("The downloaded shot has no soundtrack. Check Comfy Cloud history.")
     if not mix.is_file():
         os.replace(raw, dest)
@@ -166,7 +213,7 @@ class SharedJobs(DirectorJobs):
             review["temp"].cleanup()
 
     async def review(self, graph, quality):
-        report = await asyncio.to_thread(describe_graph, graph, self.inputs)
+        report = await asyncio.to_thread(_describe, graph, self.inputs)
         identity = recipe(graph, quality)
         if len(self.reviews) >= 12:
             self.expire(next(iter(self.reviews)))
@@ -180,7 +227,8 @@ class SharedJobs(DirectorJobs):
                 )
                 info = await client._json("GET", "/api/object_info")
                 verify_catalogue(workflow, info)
-                await prepare_shared_models(workflow, client)
+                if not _frames(graph):
+                    await prepare_shared_models(workflow, client)
                 digest = await asyncio.to_thread(shot_fingerprint, workflow, files, principal)
             if len(self.reviews) >= 12:
                 self.expire(next(iter(self.reviews)))
@@ -222,16 +270,13 @@ class SharedJobs(DirectorJobs):
                 raise ValueError("This shot changed. Check the timeline again.")
             if (self.root / (identity + ".json")).exists():
                 raise ValueError("This shot already has a receipt. Check history.")
-            video = graph["video"]["inputs"]
-            frames = delivery_frames(graph)
             record = self.persist(
                 dict(
                     id=identity,
                     approved=review["digest"],
                     endpoint=ORIGIN,
                     principal=review["principal"],
-                    frames=frames,
-                    fps=video["fps"],
+                    **_delivery(graph),
                     mix_required=bool(
                         {"prepared:cloud_mix.wav", "prepared:ltx_mix.wav"} & review["files"].keys()
                     ),
@@ -251,7 +296,7 @@ class SharedJobs(DirectorJobs):
         try:
             if record["endpoint"] != ORIGIN:
                 raise CloudError("This job belongs to another render service.")
-            async with await self.client(not record.get("attempted")) as client:
+            async with await self.client(not record.get("attempted") or record.get("manualRecovery")) as client:
                 if await client.principal() != record["principal"]:
                     raise CloudError("Reconnect the original Comfy workspace before continuing.")
                 yield client
@@ -265,7 +310,7 @@ class SharedJobs(DirectorJobs):
             raise CloudError("The server restarted before submission. Review your timeline again.")
         review, graph = self.staged[identity]
         workflow, files = review["workflow"], review["files"]
-        original = await asyncio.to_thread(shot_fingerprint, graph, director_media(graph, self.inputs), ORIGIN)
+        original = await asyncio.to_thread(shot_fingerprint, graph, _media(graph, self.inputs), ORIGIN)
         digest = await asyncio.to_thread(shot_fingerprint, workflow, files, record["principal"])
         if original != review["source"] or digest != record["approved"]:
             raise ValueError("The timeline or its media changed. Review the shot again.")
@@ -279,17 +324,86 @@ class SharedJobs(DirectorJobs):
             handles[key] = await client.upload(path, f"{identity}-{index}{path.suffix.lower()}")
         return bind_shared_media(workflow, handles)
 
+    def schedule(self, record):
+        # Polling the local receipt must not repeatedly fetch a broken file or
+        # scan the user's cloud job history after an ambiguous submission.
+        if record.get("canRecover") or time() < record.get("retryAt", 0):
+            return
+        super().schedule(record)
+
+    def recovery_error(self, identity, message):
+        record = self.read(identity)
+        failures = record.get("recoveryFailures", 0) + 1
+        paused = failures >= 4 or record.get("manualRecovery", False)
+        delay = (0, 5, 20, 60)[min(failures - 1, 3)]
+        if paused:
+            message += " Automatic checks paused. Retry recovery for this job without a new render."
+        self.change(
+            identity,
+            status="unknown",
+            message=message,
+            recoveryFailures=failures,
+            retryAt=time() + delay,
+            canRecover=paused,
+            manualRecovery=False,
+        )
+
+    def recover(self, identity):
+        record = self.read(identity)
+        if (
+            not record.get("attempted")
+            or not record.get("canRecover")
+            or record["status"] in TERMINAL
+            or identity in self.tasks
+        ):
+            raise ValueError("This receipt is not waiting for recovery.")
+        # The persisted attempted flag forces the read-only find/status path.
+        record = self.change(
+            identity,
+            status="unknown",
+            canRecover=False,
+            retryAt=0,
+            manualRecovery=True,
+            message="Recovering the original result without a new render.",
+        )
+        self.schedule(record)
+        return public(record)
+
     async def save_master(self, client, master, path, identity):
         if path.is_file():
             return
         raw = path.with_name("shared.mov")
-        if not raw.is_file():
+        record = self.read(identity)
+        if not raw.is_file() or record.get("redownload"):
             await client.download(master, raw)
         mix = self.root / (identity + ".wav")
-        await asyncio.to_thread(restore_master, raw, path, self.read(identity), mix)
+        try:
+            await asyncio.to_thread(restore_master, raw, path, record, mix)
+        except (ValueError, OSError, TypeError, AttributeError, IndexError, subprocess.SubprocessError) as exc:
+            # The cloud job is already paid. Retain both the download and
+            # the cue mix, and wait for an explicit user action.
+            reason = (
+                str(exc) if type(exc) is ValueError else "Check free disk space, the file format and FFmpeg."
+            )
+            self.change(
+                identity,
+                status="unknown",
+                canRecover=True,
+                manualRecovery=False,
+                redownload=isinstance(exc, ValueError) and (not record.get("mix_required") or mix.is_file()),
+                message="Cloud rendering finished, but the local master could not be saved. "
+                + reason
+                + " Retry recovery without a new render.",
+            )
+            return False
         mix.unlink(missing_ok=True)
 
     def change(self, identity, **values):
+        if values.get("status") == "canceling" and values.get("cancel_requested"):
+            # An explicit cancellation must still reach an earlier uncertain submission.
+            values.update(retryAt=0, canRecover=False, manualRecovery=True)
+        if values.get("status") in TERMINAL | {"queued", "running"}:
+            values.update(retryAt=0, recoveryFailures=0, canRecover=False, manualRecovery=False)
         result = super().change(identity, **values)
         if result["status"] in ("failed", "canceled"):
             (self.root / (identity + ".wav")).unlink(missing_ok=True)
@@ -297,6 +411,11 @@ class SharedJobs(DirectorJobs):
 
 
 def register(routes):
+    register_shared_routes(routes, SharedJobs, "/zura/studio/director/shared", "director_shared_v1", _describe)
+
+
+def register_shared_routes(routes, job_class, base, folder, describe):
+    """Register one local-only queue with its own approval tickets and job storage."""
     manager = None
 
     def jobs():
@@ -304,14 +423,12 @@ def register(routes):
         if manager is None:
             import folder_paths
 
-            manager = SharedJobs(
-                Path(folder_paths.get_user_directory()) / "default/zura_studio/director_shared_v1",
+            manager = job_class(
+                Path(folder_paths.get_user_directory()) / "default/zura_studio" / folder,
                 folder_paths.get_input_directory(),
                 folder_paths.get_output_directory(),
             )
         return manager
-
-    base = "/zura/studio/director/shared"
 
     def route(method, path):
         def decorate(fn):
@@ -322,12 +439,12 @@ def register(routes):
                     result = await fn(request)
                     return web.json_response(result, headers={"Cache-Control": "no-store"})
                 except KeyError:
-                    return web.json_response({"error": "No matching shared Director receipt."}, status=404)
+                    return web.json_response({"error": "No matching shared cloud receipt."}, status=404)
                 except (ValueError, CloudError) as exc:
                     return web.json_response({"error": str(exc)}, status=400)
                 except (OSError, TypeError, RuntimeError, RecursionError):
                     return web.json_response(
-                        {"error": "Check the Director inputs and local extensions."}, status=400
+                        {"error": "Check the workflow inputs and local extensions."}, status=400
                     )
 
             return handle
@@ -340,17 +457,17 @@ def register(routes):
             or not request.content_length
             or request.content_length > 8 * 1024 * 1024
         ):
-            raise ValueError("Send a Director graph under 8 MB.")
+            raise ValueError("Send a workflow under 8 MB.")
         data = await request.json()
         if not isinstance(data, dict) or not isinstance(data.get("graph"), dict):
-            raise ValueError("A Director graph is required.")
+            raise ValueError("A workflow graph is required.")
         return data
 
     @route("GET", "/config")
     async def config(request):
         try:
             await jobs().client()
-            return dict(configured=True, reason="Check the shot against your shared Comfy workspace.")
+            return dict(configured=True, reason="Check the workflow against your shared Comfy workspace.")
         except CloudError as exc:
             return dict(configured=False, reason=str(exc))
 
@@ -361,7 +478,7 @@ def register(routes):
             return await jobs().review(body["graph"], body.get("quality", {}))
         except CloudError as exc:
             return dict(
-                describe_graph(body["graph"], jobs().inputs),
+                await asyncio.to_thread(describe, body["graph"], jobs().inputs),
                 configured=False,
                 reason=str(exc),
                 fingerprint="0" * 64,
@@ -374,6 +491,10 @@ def register(routes):
     @route("GET", "/jobs/{identity}")
     async def status(request):
         return jobs().status(request.match_info["identity"])
+
+    @route("POST", "/jobs/{identity}/recover")
+    async def recover(request):
+        return jobs().recover(request.match_info["identity"])
 
     @route("POST", "/jobs/{identity}/cancel")
     async def cancel(request):

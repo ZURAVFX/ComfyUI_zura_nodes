@@ -1,3 +1,4 @@
+import {bindSharedFrames,sharedFramePlan,submitSharedFrames,pollSharedFrames,cancelSharedFrames,isSharedFrameJob} from './studio_frames_shared.js';
 import {canOpenSharedDirector,openSharedDirector} from './studio_frames_director.js';
 import {DirectorWorkspace} from './studio_director.js';
 import {takeTiming} from './studio_take_timing.js';
@@ -43,7 +44,7 @@ export class FrameVideoWorkspace{
       <div class="zf-viewer">
         <div id="zf-empty"><h3>Bring your image to life</h3><p>Add a first frame and describe the movement. Add a last frame if you want to guide the ending.</p></div>
         <div id="zf-image-slot" hidden></div><video id="zf-result" controls playsinline hidden></video><span id="zf-delivered" role="status" hidden></span>
-        <div id="zf-progress" hidden><strong id="zf-progress-title">Queued</strong><button id="zf-cancel" type="button">Cancel run</button><button id="zf-receipt" type="button" hidden>Clear tracking</button><progress id="zf-bar" max="100" aria-label="Video generation progress"></progress><span id="zf-progress-detail"></span></div>
+        <div id="zf-progress" hidden><strong id="zf-progress-title">Queued</strong><button id="zf-cancel" type="button">Cancel run</button><button id="zf-recover" type="button" hidden>Retry recovery</button><button id="zf-receipt" type="button" hidden>Clear tracking</button><progress id="zf-bar" max="100" aria-label="Video generation progress"></progress><span id="zf-progress-detail"></span></div>
         <p id="zf-message" role="status" hidden></p>
       </div>
       <form class="zf-composer zc-prompt-card">
@@ -110,8 +111,9 @@ export class FrameVideoWorkspace{
     this.$('engine').onchange=()=>{
       const cap=this.recipe(),previous=endpointRecipe(this.previousEngine);
       if(this.creditMode&&cap.id==='wan'){
-        this.creditMode=false;this.frameCreditToken=null;this.creditSession=null;
-        this.message('Wan 2.2 runs locally. No cloud request has been sent.');
+        this.$('engine').value=previous.id;
+        this.message('For Wan 2.2 choose Local or Shared cloud first. Your hosted shot is unchanged.');
+        return;
       }
       if(previous.id==='h3')this.h3Steps=this.$('steps').value;
       if(previous.supportsAudioReference)this.audioPreferred=this.$('audio-enabled').checked;
@@ -122,6 +124,7 @@ export class FrameVideoWorkspace{
       this.$('audio-enabled').checked=cap.supportsAudioReference&&this.audioPreferred;
       this.applyResolutionChoice();this.selectAvailability();this.save();this.render();
       if(this.creditMode)void this.checkCreditSession();
+      if(this.sharedMode)void this.checkSharedConnection();
     };
     this.$('clear').onclick=()=>{this.items=[];this.selectedResult=null;this.showHDRDownloads([]);this.$('convert-hdr').hidden=true;this.renderHistory();this.$('result').pause();this.$('result').hidden=true;this.$('result').removeAttribute('src');this.preview();this.save();};
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();this.generate();};
@@ -165,6 +168,7 @@ export class FrameVideoWorkspace{
     this.api.addEventListener?.('progress',e=>{const d=e.detail;if(this.hdrOutput?.busy){this.hdrProgress(d);return;}if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!Number.isFinite(d.value)||!(d.max>0))return;const node=d.node||this.job.currentNode||'sample',sampling=node==='sample'||node.endsWith('_sample')||/^sample(?:_|\d)/.test(node),label=this.job.stages?.[node]||(sampling?'Generating video':'Processing video');this.$('bar').value=Math.max(0,Math.min(100,100*d.value/d.max));this.$('progress-title').textContent=`${label} · ${sampling?'Step':'Progress'} ${d.value} of ${d.max}`;this.$('progress-detail').textContent=sampling?this.elapsed(d.value,d.max):this.elapsed();});
     installOwnedExecuting(this.api,e=>{const d=e.detail;if(this.hdrOutput?.busy){this.hdrProgress(d);return;}if(!this.job||this.job.cancelPending||d?.prompt_id!==this.job.id||!d.node)return;this.job.currentNode=d.node;this.sampleStarted=null;this.$('bar').removeAttribute('value');this.$('progress-title').textContent=this.job.stages?.[d.node]||({text:'Loading text encoder',endpoints:'Reading first and last frames',audio_ref:'Loading audio reference',audio_guide:'Encoding audio reference',model:`Loading ${endpointRecipe(this.job.config.engine).label}`,turbo:'Preparing Turbo adapter',sample:'Generating video',upscale_model:'Loading spatial upscaler',upscale:'Upscaling video',crop_output:'Fitting video',restore_output:'Restoring output dimensions',decode:'Decoding video',decode_audio:'Decoding audio',save:'Saving video'})[d.node]||'Preparing video';});
     bindFrameCredits(this,draft);
+    bindSharedFrames(this);
     this.render();this.renderHistory();this.preview();
   }
   $(id){return this.page.querySelector('#zf-'+id);}
@@ -229,7 +233,7 @@ export class FrameVideoWorkspace{
     try{await this.nativeHDR.refresh();if(hasHDREndpoint(this.assets))this.applyResolutionChoice();const types=[...new Set([...ENDPOINT_RECIPES.flatMap(r=>r.nodeTypes),...LTX_FRAME_VIDEO_FAST_NODES])],parts=await Promise.allSettled(types.map(t=>this.fetch('/object_info/'+t)));const available=parts.filter(p=>p.status==='fulfilled').map(p=>p.value);if(!available.length)throw new Error('ComfyUI did not return model information.');this.modelInfo=Object.assign({},...available);this.selectAvailability();}
     catch(e){this.modelError='Could not check installed models. Open generation settings and refresh installed models.';this.message(e.message);}finally{this.loading=false;this.render();}
   }
-  open(){this.closed=false;if(this.creditMode&&!this.busy())void this.checkCreditSession();this.modelDownloads?.resume();this.hdrOutput.resume();attachWorkspaceSamplePreview(this);if(!this.availability)this.loadModels();if(this.job||this.pendingSubmission)this.startPolling();}
+  open(){this.closed=false;if(this.sharedMode&&!this.busy())void this.checkSharedConnection();if(this.creditMode&&!this.busy())void this.checkCreditSession();this.modelDownloads?.resume();this.hdrOutput.resume();attachWorkspaceSamplePreview(this);if(!this.availability)this.loadModels();if(this.job||this.pendingSubmission)this.startPolling();}
   removeFrame(slot){
     if(this.busy())return;
     delete this.assets[slot];this.pasteTarget=slot;this.applyResolutionChoice();this.selectAvailability();this.save();this.render();
@@ -287,23 +291,24 @@ export class FrameVideoWorkspace{
     if(!error&&!setup&&c.hdrOutput!=='sdr'){this.$('note').textContent+=hasHDREndpoint(c)?' \u00b7 Native HDR: two passes with an SDR viewing preview.':' · HDR adds a conversion pass; SDR is retained. Longer HDR delivery is a preview.';}this.$('note').hidden=!error&&!setup&&!this.dimensionNotice&&!longClip&&c.hdrOutput==='sdr';
     renderFrameCredits(this,c,busy);
     const toDirector=this.$('shared-director');
-    toDirector.hidden=!canOpenSharedDirector(this,c);
+    toDirector.hidden=this.sharedMode||!canOpenSharedDirector(this,c);
     toDirector.disabled=busy||!!this.reviewing;
     this.owner.sharedSetup?.sync();
   }
-  renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${item.config.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · ':''}${escape(takeTiming(item.file,item.config))}</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}
+  renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${item.config.sharedCloud?'Shared cloud · ':item.config.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · ':''}${escape(takeTiming(item.file,item.config))}</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}
   showResult(file){this.attachmentPreview?.close();this.selectedResult=file;const take=this.items.find(item=>item.file===file||item.file?.filename===file?.filename&&item.file?.subfolder===file?.subfolder&&item.file?.type===file?.type);const convert=this.$('convert-hdr');if(convert)convert.hidden=!!take?.hdrFiles||take?.config?.engine!=='ltx'||typeof this.owner.openHDR!=='function';this.showHDRDownloads?.(take?.hdrFiles||[]);this.nativeSamplePreview?.clear();this.$('empty').hidden=true;this.$('image-slot').hidden=true;this.$('result').hidden=false;this.$('result').src=view(this.api,playbackFile(file));this.previewZoom?.update(this.$('result').src);this.$('history').open=false;
     if(!this.masterDownload){this.masterDownload=this.page.ownerDocument.createElement('a');this.masterDownload.className='zc-tool';this.masterDownload.textContent='Download master';this.page.querySelector('.zf-heading').append(this.masterDownload);}
     const timing=this.$('delivered');
     if(timing){
-      timing.textContent=take?.config?.comfyCredits?takeTiming(file,take.config):'';
+      timing.textContent=take?.config?.comfyCredits||take?.config?.sharedCloud?takeTiming(file,take.config):'';
       timing.hidden=!timing.textContent;
     }
     this.masterDownload.hidden=!!take?.hdrFiles;this.masterDownload.href=view(this.api,file);this.masterDownload.download=file.filename;
   }
   elapsed(step,max){const elapsed=Math.floor((Date.now()-this.job.started)/1000);const sampleElapsed=this.sampleStarted?(Date.now()-this.sampleStarted)/1000:0;if(!this.sampleStarted&&step)this.sampleStarted=Date.now();return step>1&&sampleElapsed>0?`About ${Math.ceil(sampleElapsed/(step-1)*(max-step))}s left in sampling · ${elapsed}s elapsed`:`${elapsed}s elapsed`;}
   async generate(){if(this.creditMode)return submitFrameCredits(this);if(this.$('size-preset').value==='custom'&&['width','height'].some(k=>this.$(k).commitDimension?.()===false)){this.message('Enter a whole number for width and height.');return;}
-    if(this.busy())return;this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message('');this.render();
+    if(this.sharedMode)return submitSharedFrames(this);
+    if(this.busy()||this.reviewing)return;this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message('');this.render();
     try{if(!this.availability?.ready)throw new Error(`Install the required ${this.recipe().label} models and refresh.`);const config=this.config();if(!hasHDREndpoint(config))await this.hdrOutput.preflight(config);if(config.random)config.seed=crypto.getRandomValues(new Uint32Array(1))[0];const graph=await this.buildGraph(config),previewMethod=await nativePreviewMethod(this.api,config.engine);await submitOwnedGraph(this,graph,config,previewMethod,{zura_first_last:true});}
     catch(e){this.message(e.message);}finally{if(this.submitAttempt===attempt){this.submitting=false;this.submitAttempt=null;this.render();}}
   }
@@ -335,6 +340,7 @@ export class FrameVideoWorkspace{
   }
   startPolling(){if(this.timer)return;this.timer=setInterval(()=>this.poll(),1500);this.poll();}
   async poll(){
+    if(isSharedFrameJob(this.job))return pollSharedFrames(this);
     if(this.pendingSubmission?.config?.comfyCredits&&!this.job)return recoverFrameCredits(this);
     if(this.pendingSubmission&&!this.job)return recoverOwnedSubmission(this);
     if(!this.job||this.polling)return;const job=this.job;this.polling=true;
@@ -354,10 +360,14 @@ export class FrameVideoWorkspace{
       }else this.$('progress-detail').textContent=queue.queue_running.length?'Waiting for the current ComfyUI render to finish.':'Waiting for ComfyUI to start this render.';}
     }catch{this.connectionLost=true;this.message('Connection interrupted. Reconnecting to your saved run…');}finally{this.polling=false;}
   }
-  async cancel(){if(this.job?.config?.comfyCredits&&!globalThis.confirm('Cancel the queued task? An active cloud render may continue and use credits.'))return;if(this.hdrOutput?.busy){await this.hdrOutput.cancel();return;}await cancelOwnedJob(this);}
+  async cancel(){if(isSharedFrameJob(this.job))return cancelSharedFrames(this);if(this.job?.config?.comfyCredits&&!globalThis.confirm('Cancel the queued task? An active cloud render may continue and use credits.'))return;if(this.hdrOutput?.busy){await this.hdrOutput.cancel();return;}await cancelOwnedJob(this);}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
-  close(){this.closed=true;this.frameCreditToken=null;this.save();this.stopPolling();this.hdrOutput?.close();this.previewZoom?.stopDraw();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.modelDownloads?.close();}
+  close(){this.closed=true;this.frameCreditToken=null;this.sharedCheck=null;this.save();this.stopPolling();this.hdrOutput?.close();this.previewZoom?.stopDraw();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.modelDownloads?.close();}
   async graph(){
+    if(this.sharedMode||isSharedFrameJob(this.job)){
+      const {graph}=sharedFramePlan(isSharedFrameJob(this.job)?this.job.config:this.config());
+      return openStudioGraph(this.studio,graph,'First and last frame · Shared cloud source','first_last',{exact:true});
+    }
     if(this.creditMode){
       const plan=frameCreditPlan(this.creditConfig(),this.creditNodes);
       if(!globalThis.confirm('Open this paid cloud workflow? Running it in ComfyUI sends your prompt and frames and uses credits.'))return;

@@ -22,6 +22,20 @@ function currentBusy(creative){
     (typeof page?.busy === 'function' ? page.busy() : page?.busy === true));
 }
 function selectSetup(creative){
+  if(creative.mode==='frames'&&creative.frames?.sharedMode){
+    const f=creative.frames;
+    return {id:'frames_shared_'+f.recipe().id,name:'First and last frame · Shared Cloud',
+      packId:null,packIds:[],credits:true,shared:true,missingNodes:[],
+      refresh:()=>f.checkSharedConnection(),...f.sharedStatus()};
+  }
+  if(creative.mode==='image'&&creative.sharedImage?.active){
+    const shared=creative.sharedImage,issue=shared.reason(),status=shared.status;
+    const ready=!!status?.configured&&!issue;
+    return {id:'image_shared_'+creative.$('model').value,name:'Image · Shared Cloud',
+      packId:null,packIds:[],credits:true,shared:true,missingNodes:[],
+      state:ready?'ready':issue||status?'missing':'unverified',
+      reason:issue||status?.reason||'Checking shared Comfy Cloud…',refresh:()=>shared.check()};
+  }
   if (creative.mode === 'image'){
     const id = creative.$('model').value;
     const recipe = (creative.allImageModels || creative.models || []).find(m=>m.id === id);
@@ -235,7 +249,8 @@ export function mountStudioSetup(creative) {
     const canExport=!!creative.studio?.graph?.available && !creative.studio?.aeSession &&
       ['adapter','candidate'].includes(STUDIO_RENDER_ROUTES[chosen.id]?.deployment)&&
       !(creative.mode==='video'&&(creative.studio?.cloudViewport?.()||creative.studio?.config?.engine==='seedance'))&&
-      !(creative.mode==='frames'&&creative.frames?.creditMode)&&
+      !(creative.mode==='frames'&&(creative.frames?.creditMode||creative.frames?.sharedMode))&&
+      !(creative.mode==='image'&&creative.sharedImage?.active)&&
       !(creative.mode==='director'&&creative.director?.creditMode);
     const next=[chosen.id,chosen.label,canExport].join('/');
     if(next!==scope){scope=next;routes.open=false;result.textContent='';download.disabled=false;}

@@ -95,7 +95,7 @@ function review(ui,config,report,shared,quality){
   if(ready){
     const count=shared?report.sharedMediaCount:report.mediaCount, bytes=shared?report.sharedBytes:report.bytes;
     const destination=shared?'shared Comfy Cloud':'the configured private worker';
-    const media=count?' and '+count+' media file'+(count===1?'':'s')+' ('+(bytes/1048576).toFixed(1)+' MB)':'';
+    const media=count?' and '+count+' media file'+(count===1?'':'s')+' ('+(bytes<1048576?Math.ceil(bytes/1024)+' KB':(bytes/1048576).toFixed(1)+' MB')+')':'';
     add('p','This sends your workflow'+(count?', prompt':' and prompt')+media+' to '+destination+'.'+
       (count?' Original files may be uploaded in full, even if you trimmed them.':''));
     add('small',shared?
@@ -216,8 +216,10 @@ export async function pollDeployment(ui){
     }
     if(Number.isFinite(data.progress))ui.$('bar').value=Math.min(1,Math.max(0,data.progress))*100;
     else ui.$('bar').removeAttribute('value');
+    job.canRecover=isSharedJob(job)&&data.canRecover===true;
+    ui.$('cloud-recover').hidden=!job.canRecover;
     job.remoteRunning=isSharedJob(job)&&data.status==='running';
-    ui.$('cancel').disabled=data.status==='canceling';
+    ui.$('cancel').disabled=job.canRecover||data.status==='canceling';
     ui.$('cancel').textContent=job.remoteRunning?'Open Cloud queue':'Cancel run';
     ui.$('cancel').title=job.remoteRunning?'Open the Comfy Cloud queue to stop this running job.':'';
     ui.$('progress-title').textContent=({preparing:'Preparing media',queued:'Queued on Comfy Cloud',running:'Rendering full timeline',canceling:'Cancelling…'})[data.status]||'Checking the original request';
@@ -226,6 +228,21 @@ export async function pollDeployment(ui){
   }catch{
     if(ui.job===job){ui.$('cloud-tracking').hidden=false;ui.message('Cloud receipt unavailable. Check Comfy usage before retrying.',true);}
   }finally{ui.polling=false;}
+}
+
+export async function recoverSharedJob(ui){
+  const job=ui.job,button=ui.$('cloud-recover');
+  if(!isSharedJob(job)||!job.canRecover||button.disabled||ui.submitting)return;
+  button.disabled=true;
+  try{
+    await request(ui,true,'/jobs/'+encodeURIComponent(job.id)+'/recover',{});
+    if(ui.job!==job||ui.closed)return;
+    job.canRecover=false;button.hidden=true;
+    ui.message('Checking the original job. No new render will be submitted.');
+    ui.startPolling();
+  }catch{
+    if(ui.job===job)ui.message('Could not recover this job yet. Check Comfy Cloud history before retrying.',true);
+  }finally{button.disabled=false;}
 }
 
 export async function cancelDeployment(ui){

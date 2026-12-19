@@ -519,6 +519,12 @@ class SharedEngineTests(unittest.TestCase):
                          "director/cloud/jobs/{identity}", "director/cloud/jobs/{identity}/cancel"),
             }.items():
                 current_only.update((method, "/genj/studio/" + path) for path in paths)
+            for mode in ("director", "image"):
+                prefix = f"/genj/studio/{mode}/shared/"
+                current_only.update(("GET",prefix+part) for part in ("config","jobs/{identity}"))
+                current_only.update(("POST",prefix+part) for part in (
+                    "preflight","jobs/{identity}","jobs/{identity}/cancel","jobs/{identity}/recover"))
+            self.assertTrue(current_only.isdisjoint(legacy))
             self.assertEqual(branded-current_only, legacy)
             self.assertTrue(current_only <= branded)
             self.assertGreaterEqual(len(branded), 14)

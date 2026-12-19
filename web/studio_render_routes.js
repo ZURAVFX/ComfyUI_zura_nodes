@@ -151,6 +151,10 @@ export function studioRenderRoute(creative) {
     return describe('Local','This saved H3 removal keeps its original engine and timeline.');
   if(route==='selection')return describe('Workflow',detail);
   const localHost=studio?.host?.kind==='comfy'&&!studio.aeSession;
+  if((id==='video:frames'&&creative.frames?.sharedMode)||(id.startsWith('image:')&&creative.sharedImage?.active)){
+    if(!localHost)return describe('Cloud unavailable','Open this workflow in local ComfyUI.');
+    return describe('Shared Cloud','Review this workflow before sending it to Comfy Cloud. Each job uses credits. No private worker is needed.');
+  }
   if(id==='video:frames'&&creative.frames?.creditMode){
     const engine=creative.frames.recipe?.()?.id;
     if(!localHost||!['ltx','h3'].includes(engine))

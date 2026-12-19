@@ -79,7 +79,7 @@ export class DirectorWorkspace{
         <div class="zdir-result-meta" id="zdir-result-meta" hidden><span id="zdir-result-name"></span><a id="zdir-download" download hidden>${icons.download}Download</a></div>
         <div class="zdir-history" id="zdir-history" role="dialog" aria-label="Director history" hidden></div>
         <div class="zdir-progress" id="zdir-progress" hidden><strong id="zdir-progress-title">Preparing your shot</strong><span id="zdir-progress-detail"></span><progress id="zdir-bar" max="100" aria-label="Generation progress"></progress><button type="button" class="zdir-tool" id="zdir-cancel">Cancel run</button>
-          <div id="zdir-cloud-tracking" hidden><span>This render may still be running and using credits. Check your <a href="https://cloud.comfy.org/" target="_blank" rel="noopener noreferrer">Comfy Cloud queue</a> before submitting again.</span><button type="button" class="zdir-tool" id="zdir-cloud-dismiss">Stop tracking locally</button></div></div>
+          <div id="zdir-cloud-tracking" hidden><span>This render may still be running and using credits. Check your <a href="https://cloud.comfy.org/" target="_blank" rel="noopener noreferrer">Comfy Cloud queue</a> before submitting again.</span><button type="button" class="zdir-tool" id="zdir-cloud-recover" hidden>Retry recovery</button><button type="button" class="zdir-tool" id="zdir-cloud-dismiss">Stop tracking locally</button></div></div>
       </div>
       <section class="zdir-timeline" aria-label="Director timeline">
         <div class="zdir-timeline-head">

@@ -58,7 +58,7 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-**1.4.9** keeps the selected duration in SDR Frame Extension and includes the fractional-rate ProRes export fix. It includes the Paint VFX setup and SwitchLight graph fixes. It includes the first-click fix for edited video prompts. The 1.4 series adds [LTX Viewport cloud rendering](docs/STUDIO_CLOUD_ROUTES.md) for a layout clip and a finished first frame. Compatible Director endpoint shots can run on hosted H3 or LTX after review. Full timelines use the selected worker’s model inventory. Director can use [separate H3 and LTX deployments](docs/DEPLOY_DIRECTOR.md) or one shared worker. The 1.4 series includes shared Setup, better timeline editing, clearer image sizes and optional cloud rendering. Local remains the default. See [what can run in the cloud](docs/STUDIO_CLOUD_ROUTES.md) and the [release notes](CHANGELOG.md).
+**1.5.0** adds [Shared Cloud](docs/DIRECTOR_COMFY_CLOUD.md) for Director timelines, First & Last Frame, Z-Image Turbo and FLUX.2 Klein 9B BF16 generation. Choose Local or review a paid job against your signed-in Comfy Cloud workspace. Shared jobs need no private deployment. Local remains the default. [See supported inputs and limits](docs/STUDIO_CLOUD_ROUTES.md) or [install the update](INSTALL_STUDIO.md).
 
 Zura Studio remains free to open and use normally, without a ComfyLink licence. The separate native ComfyLink After Effects plug-in is optional and is not bundled here. Existing [Relight](docs/RELIGHT_MODELS.md), [Director](docs/DIRECTOR_STUDIO.md), [Paintout](PAINTOUT.md), [alpha extraction](docs/LTX_ALPHA.md), [Ripple editing](docs/RIPPLE_STUDIO.md) and [painted image edits](docs/IMAGE_EDIT_AREA.md) remain available.
 

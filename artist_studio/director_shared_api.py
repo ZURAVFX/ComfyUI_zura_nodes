@@ -112,11 +112,22 @@ class SharedClient(DirectorCloudAPI):
 
     async def find(self, local_id):
         page = await self._json("GET", "/api/jobs", params={"limit": "12"})
-        for row in page.get("jobs", []):
-            remote = _resource_id(row.get("id"))
-            job = await self._json("GET", "/api/jobs/" + remote)
-            extra = (job.get("workflow") or {}).get("extra_data") or {}
-            if extra.get("zura_job") == local_id:
+        rows = page.get("jobs")
+        if not isinstance(rows, list):
+            raise CloudError("Comfy Cloud returned an unreadable job list.")
+        for row in rows[:12]:
+            if not isinstance(row, dict) or not row.get("id"):
+                continue
+            remote = _resource_id(row["id"])
+            try:
+                job = await self._json("GET", "/api/jobs/" + remote)
+            except CloudError as exc:
+                if exc.status == 404:
+                    continue  # An unrelated job may have expired since listing.
+                raise
+            workflow = job.get("workflow")
+            extra = workflow.get("extra_data") if isinstance(workflow, dict) else None
+            if isinstance(extra, dict) and extra.get("zura_job") == local_id:
                 return remote
         return None
 

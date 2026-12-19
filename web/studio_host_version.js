@@ -1,1 +1,1 @@
-export const STUDIO_UI_VERSION="1.4.9";
+export const STUDIO_UI_VERSION="1.5.0";

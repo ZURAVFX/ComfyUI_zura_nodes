@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.5.0 - 19 December 2026
+
+- Render H3 and LTX 2.5 Director shots on shared Comfy Cloud with timed stills, direction, motion guides and audio. The standard queue uses Comfy Credits per job. A private deployment is optional.
+- Run standard SDR First & Last Frame recipes on shared Cloud with H3, LTX 2.5 or Wan 2.2. Use the same prompt, endpoint stills, seed and timing as Local. Wan delivers silent video.
+- Added shared text-to-image for Z-Image Turbo and FLUX.2 Klein 9B BF16. References, edits and custom LoRAs still require a compatible local workflow.
+- Review the upload and spend before submitting. Recover a stalled result using its original receipt. A retry does not start another paid render.
+- H3 Director changes from 8 to 20 steps when Turbo is off. Shared options include H3 FP16 video decoding and LTX BF16 transformer and text encoding.
+- Reset each layer slider separately. Fixed image layer checks on ComfyUI servers that prefix requests with /api.
+- Website sign-in uses the system browser. Gemini account checks now stop on rejection. When a website refuses its connector, Studio offers a manual result import.
+
 ## 1.4.9 - 17 December 2026
 
 - Frame Extension keeps the selected frame count and rate in SDR renders. Expanded canvases, black-area fills, exported graphs and joined sections no longer append duplicate end frames. Model padding stays inside the generation step.

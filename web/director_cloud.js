@@ -1,5 +1,5 @@
 import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes,ltxSizeForShot,nearestLtxSeconds} from './director_ltx_credits.js';
-import {checkDeployment,isDeploymentJob,isSharedJob,cueCount,sharedQuality,qualityDescription} from './director_deployment.js';
+import {recoverSharedJob,checkDeployment,isDeploymentJob,isSharedJob,cueCount,sharedQuality,qualityDescription} from './director_deployment.js';
 import {hasCreditSession,requireCreditSession,queueCreditPrompt} from './studio_credit_session.js';
 
 // A native Comfy partner graph, never a retry or a second queue.
@@ -214,6 +214,7 @@ export function bindDirectorCloud(ui){
     if(!ui.creditMode)select('hosted');
   };
   ui.$('cloud-size').onchange=()=>{ui.cloudSizes[ui.draft.engine]=ui.$('cloud-size').value;ui.renderReadiness();ui.owner?.sharedSetup?.sync();};
+  ui.$('cloud-recover').onclick=()=>recoverSharedJob(ui);
   ui.$('cloud-dismiss').onclick=()=>{
     if((!ui.pendingSubmission?.config?.comfyCredits&&!isDeploymentJob(ui.job))||ui.submitting)return;
     if(!globalThis.confirm('Stop checking this receipt? This does not cancel the render or any charge. Check Comfy history before submitting again.'))return;
@@ -292,7 +293,8 @@ export function renderDirectorCloud(ui){
   if(fit)ui.$('fit').textContent='Use '+fit.seconds+'s hosted';
   const signIn=ui.creditSession===false&&!!ui.owner?.sharedSetup?.signInToComfy;
   ui.$('recheck').hidden=!credits||busy||signIn||ui.creditSession!==false;
-  ui.$('cloud-tracking').hidden=!ui.pendingSubmission?.config?.comfyCredits||ui.submitting;
+  ui.$('cloud-recover').hidden=!isSharedJob(ui.job)||!ui.job.canRecover;
+  ui.$('cloud-tracking').hidden=(!ui.pendingSubmission?.config?.comfyCredits&&!ui.job?.canRecover)||ui.submitting;
   ui.$('model-downloads').hidden=cloud||ui.availability?.ready!==false;
   hint.hidden=busy||!enabled||!credits||ui.creditSession===true;
   hint.textContent=hint.hidden?'':ui.creditSession===false?

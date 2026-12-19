@@ -20,14 +20,14 @@ def job_id(value):
     try:
         parsed = UUID(value)
     except (TypeError, ValueError, AttributeError):
-        raise ValueError("Invalid Director cloud job ID.") from None
+        raise ValueError("Invalid cloud job ID.") from None
     if parsed.version != 4 or str(parsed) != value:
-        raise ValueError("Invalid Director cloud job ID.")
+        raise ValueError("Invalid cloud job ID.")
     return value
 
 
 def public(record):
-    return {key: record[key] for key in ("id", "status", "message", "progress", "file") if key in record}
+    return {key: record[key] for key in ("id", "status", "message", "progress", "file", "canRecover") if key in record}
 
 
 class DirectorJobs:
@@ -149,10 +149,13 @@ class DirectorJobs:
             workflow = bind_director_media(graph, handles)
         return workflow
 
+    def recovery_error(self, identity, message):
+        self.change(identity, status="unknown", message=message)
+
     async def advance(self, identity):
         record = self.read(identity)
         if not record.get("approved") or not record.get("endpoint"):
-            self.change(identity, status="failed", message="This older receipt cannot authorise a new deployment render.")
+            self.change(identity, status="failed", message="This older receipt cannot authorise a new cloud render.")
             return
         try:
             async with self.connection(record) as client:
@@ -165,12 +168,12 @@ class DirectorJobs:
                             return
                         # Commit the payload and key before the one chargeable operation.
                         self.change(identity, workflow=workflow, graph=None, attempted=time(),
-                                    message="Submitting the Director shot.")
+                                    message="Submitting to Comfy Cloud.")
                         remote = await client.submit(workflow, identity)
                     else:
                         remote = await client.find(identity)
                         if not remote:
-                            self.change(identity, status="unknown", message="Checking the cloud queue for the original job. No second render has been submitted.")
+                            self.recovery_error(identity, "Checking the cloud queue for the original job. No second render has been submitted.")
                             return
                     record = self.change(identity, remote=remote, workflow=None, status="queued",
                                          message="Waiting for a Comfy Cloud worker.")
@@ -189,12 +192,12 @@ class DirectorJobs:
                 if isinstance(exc, CloudError) and exc.status == 404:
                     self.change(identity, status="failed", message="The cloud job or its output is no longer available in this workspace.")
                 else:
-                    self.change(identity, message=f"Could not update this cloud job. {message}")
+                    self.recovery_error(identity, f"Could not update this cloud job. {message}")
             elif state.get("attempted") and (
                 not isinstance(exc, CloudError) or exc.ambiguous or state["status"] == "unknown"
                 or state.get("cancel_requested") or record.get("attempted")
             ):
-                self.change(identity, status="unknown", message=f"Checking whether Comfy accepted this shot. {message}")
+                self.recovery_error(identity, f"Checking whether Comfy accepted this shot. {message}")
             elif state.get("cancel_requested"):
                 self.change(identity, status="canceled", message="Cloud render cancelled before submission.")
             else:
@@ -203,12 +206,12 @@ class DirectorJobs:
             # Media decoders and the upstream timeline planner can raise runtime-specific errors.
             # Preserve uncertain submissions and avoid wedging the UI on a preparation error.
             import logging
-            logging.getLogger(__name__).exception("Could not process Director job %s", identity)
+            logging.getLogger(__name__).exception("Could not process cloud job %s", identity)
             state = self.read(identity)
             if state.get("remote") or state.get("attempted"):
-                self.change(identity, status="unknown", message="Could not update the cloud job. Check Comfy Cloud job history.")
+                self.recovery_error(identity, "Could not update the cloud job. Check Comfy Cloud job history.")
             else:
-                self.change(identity, status="failed", message="Could not prepare this timeline. Check the local ComfyUI log.")
+                self.change(identity, status="failed", message="Could not prepare this workflow. Check the local ComfyUI log.")
 
     async def save_master(self, client, master, path, identity):
         if not path.is_file():
@@ -224,7 +227,7 @@ class DirectorJobs:
             master = next((out for out in result.get("outputs", []) if out.get("node_id") == "save"
                            and str(out.get("name", "")).lower().endswith(".mov")), None)
             if not master:
-                self.change(identity, status="failed", message="Comfy Cloud finished without a Director ProRes master.")
+                self.change(identity, status="failed", message="Comfy Cloud finished without a ProRes master. Check the original job in Cloud history.")
                 return
             self.change(identity, message="Saving the cloud master to your local output folder.")
             subfolder = "director_cloud/" + identity
@@ -233,16 +236,17 @@ class DirectorJobs:
                 raise ValueError("Invalid Director output folder.")
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / "director.mov"
-            await self.save_master(client, master, path, identity)
+            if await self.save_master(client, master, path, identity) is False:
+                return
             file = {"filename": path.name, "subfolder": subfolder, "type": "output"}
             from .hdr_prores import make_sdr_preview
             try:
                 preview = await asyncio.to_thread(make_sdr_preview, path)
             except Exception:
-                message = "Director master saved. Local playback preview is unavailable."
+                message = "Master saved. Local playback preview is unavailable."
             else:
                 file["preview"] = {**file, "filename": preview.name}
-                message = "Director cloud render complete."
+                message = "Cloud render complete."
             self.change(identity, status="succeeded", file=file, progress=1, message=message)
         elif status in {"queued", "running", "canceling"}:
             progress = (result.get("progress") or {}).get("value")
@@ -251,7 +255,7 @@ class DirectorJobs:
                 self.change(identity,status="running",progress=progress,message="Already running. Stop this job in Comfy Cloud. Credits may still be used.")
                 return
             self.change(identity, status=state, progress=progress, message={
-                "queued": "Waiting for a Comfy Cloud worker.", "running": "Rendering Director on Comfy Cloud.",
+                "queued": "Waiting for a Comfy Cloud worker.", "running": "Rendering on Comfy Cloud.",
                 "canceling": "Cancelling the cloud render."}[state])
         else:
             raise CloudError("Comfy returned an unrecognised job state.")

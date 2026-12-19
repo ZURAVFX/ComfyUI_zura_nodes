@@ -591,3 +591,17 @@
 #genj-studio .zc-website-return :is(button,a){background:var(--gs-input);border:1px solid var(--gs-line);color:var(--gs-text);font-size:12px;line-height:18px;font-weight:550;padding:7px 12px;min-height:34px;border-radius:7px;text-decoration:none;box-sizing:border-box;cursor:pointer}
 #genj-studio .zc-website-return button:last-of-type:enabled{background:var(--gs-accent,#dafa38);color:#111}
 #genj-studio .zc-browser-connection .zc-website-return small{color:var(--gs-text)}
+
+/* Keep the location next to the action, including in the narrow Studio dock. */
+#genj-studio .zc-image-composer .zc-composer-bottom:has(#zc-image-target:not([hidden])){flex-wrap:wrap;align-items:center;gap:8px}
+#genj-studio .zc-image-composer #zc-image-target{margin-left:auto;max-width:100%;order:20}
+#genj-studio .zc-image-composer #zc-image-target:not([hidden])~#zc-generate{margin-left:0;order:21}
+#genj-studio .zc-shared-image-review .zc-shared-image-prompt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;background:var(--gs-bg);padding:12px;border-radius:8px}
+#genj-studio .zc-progress .zc-shared-image-recovery[hidden]{display:none}
+#genj-studio .zc-progress .zc-shared-image-recovery{flex-wrap:wrap;gap:8px;justify-content:flex-start}
+#genj-studio .zc-progress .zc-shared-image-recovery button{border:1px solid var(--gs-line);border-radius:7px;color:var(--zc-text);min-height:34px}
+#genj-studio .zc-progress .zc-shared-image-recovery button:first-child{color:var(--gs-accent-soft)}
+@media(max-width:700px){
+  #genj-studio .zc-image-composer #zc-image-target{margin-left:0}
+  #genj-studio .zc-image-composer #zc-image-target:not([hidden])~#zc-generate{margin-left:auto;flex:1 1 auto}
+}
