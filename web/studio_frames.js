@@ -1,3 +1,5 @@
+import {canOpenSharedDirector,openSharedDirector} from './studio_frames_director.js';
+import {DirectorWorkspace} from './studio_director.js';
 import {takeTiming} from './studio_take_timing.js';
 import {frameCreditControls,frameCreditOptions,bindFrameCredits,renderFrameCredits,frameCreditConfig,frameCreditPlan,frameCreditStatus,checkFrameCredits,submitFrameCredits,recoverFrameCredits} from './studio_frames_credits.js';
 import {openStudioGraph} from './studio_graph_view.js';
@@ -33,6 +35,7 @@ export class FrameVideoWorkspace{
     this.page.innerHTML=`
       <div class="zf-heading">
         <h2>First & last frame</h2>
+        <button type="button" id="zf-shared-director" class="zc-tool" hidden title="Copy the stills and timing locally, then choose shared cloud quality in Director">Open in Shared Director</button>
         <button type="button" id="zf-convert-hdr" class="zc-tool" hidden>Convert result to HDR</button>
         <span id="zf-hdr-downloads" hidden></span>
         <details id="zf-history"><summary>History</summary><div class="zc-tool-panel zc-takes-panel"><div id="zf-takes"></div><button type="button" id="zf-clear">Clear history</button></div></details>
@@ -83,7 +86,7 @@ export class FrameVideoWorkspace{
     // adapter with the other without an explicit selection.
     this.wanHighLoras=new LTXLoras(this.page.querySelector('.zc-prompt-tools'),(path,body)=>this.fetch(path,body),()=>this.busy(),()=>this.$('engine').value==='wan'?'wan22_high':null,true,'High-noise LoRAs');
     this.wanLowLoras=new LTXLoras(this.page.querySelector('.zc-prompt-tools'),(path,body)=>this.fetch(path,body),()=>this.busy(),()=>this.$('engine').value==='wan'?'wan22_low':null,true,'Low-noise LoRAs');
-    for(const control of [this.loras,this.wanHighLoras,this.wanLowLoras])control.onchange=()=>{this.save();if(this.creditMode)this.render();};
+    for(const control of [this.loras,this.wanHighLoras,this.wanLowLoras])control.onchange=()=>{this.save();this.render();};
     this.previewZoom=new PreviewZoom(this.page.querySelector('.zf-viewer'),()=>!this.$('result').hidden?this.$('result'):!this.$('image-slot').hidden?this.$('image-slot').querySelector('img'):null);
     const draft=saved.draft||{};this.$('engine').value=endpointRecipe(draft.engine).id;
     this.previousEngine=this.recipe().id;
@@ -101,6 +104,7 @@ export class FrameVideoWorkspace{
     this.$('size-preset').value=draft.sizePreset==='source'||!draft.sizePreset?(this.sourceSize?'source_size':'source'):FRAME_SIZE_PRESETS.some(p=>p.id===draft.sizePreset)?draft.sizePreset:draft.sizePreset==='custom'?'custom':FRAME_SIZE_PRESETS.find(p=>p.width===width&&p.height===height||FRAME_MEGAPIXELS.some(mp=>{const s=endpointPresetSize(this.recipe().id,p.id,mp);return s.width===width&&s.height===height;}))?.id||'custom';
     const initialMegapixels=Number(draft.megapixels)>=.25&&Number(draft.megapixels)<=megapixelMaximum(this.recipe())?draft.megapixels:FRAME_MEGAPIXELS.reduce((best,mp)=>Math.abs(mp-width*height/1e6)<Math.abs(best-width*height/1e6)?mp:best,1);
     this.$('two-stage').checked=(draft.twoStageLtx??draft.twoStage)===true;this.$('fast').checked=!this.$('two-stage').checked&&(draft.fastLtx===true||draft.fast===true);this.$('audio-enabled').checked=this.recipe().supportsAudioReference&&this.audioPreferred;this.$('random').checked=draft.random!==false;
+    this.$('shared-director').onclick=()=>openSharedDirector(this,DirectorWorkspace);
     this.$('refresh').onclick=()=>this.refreshSetup();
     this.$('convert-hdr').onclick=()=>this.owner.openHDR();
     this.$('engine').onchange=()=>{
@@ -216,7 +220,7 @@ export class FrameVideoWorkspace{
   config(){return {exr_storage:selectedEXRStorage(this.owner.outputSettings,this.$('output').value),twoStage:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('two-stage').checked,fast:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('fast').checked,engine:this.$('engine').value,first:this.assets.first,last:this.assets.last,audio:this.assets.audio,audioEnabled:this.$('audio-enabled').checked,prompt:this.$('prompt').value,width:Number(this.$('width').value),height:Number(this.$('height').value),...(this.sourceResolution()||{}),sourceSize:this.sourceSize,sizePreset:this.$('size-preset').value==='source_size'?'source':this.$('size-preset').value,megapixels:Number(this.$('megapixels').value),frames:Number(this.$('length').value),steps:Number(''+this.$('steps').value),seed:Number(this.$('seed').value),random:this.$('random').checked,hdrOutput:this.$('engine').value==='ltx'?this.$('output').value:'sdr',custom_loras:this.loras.value(),wan_high_loras:this.wanHighLoras.value(),wan_low_loras:this.wanLowLoras.value()};}
   async patchLoras(graph,config){if(config.engine==='wan'){graph=await this.wanHighLoras.patch(graph,config.wan_high_loras||[]);return this.wanLowLoras.patch(graph,config.wan_low_loras||[]);}return this.loras.patch(graph,config.custom_loras||[]);}
   save(){const c=this.config();try{this.storage.setItem(KEY,JSON.stringify({assets:this.assets,draft:{...c,creditDraft:this.creditDraft,fastLtx:this.$('fast').checked,twoStageLtx:this.$('two-stage').checked,hdrOutput:this.$('output').value,h3Steps:this.h3Steps,audioPreferred:this.recipe().supportsAudioReference?c.audioEnabled:this.audioPreferred,preferredFrames:this.preferredFrames,length:c.frames},job:this.job,pendingSubmission:this.pendingSubmission,items:this.items}));return true;}catch{this.message('Browser storage is full. Outputs still save in ComfyUI/output/zura/first_last.');return false;}}
-  busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.uploading||this.hdrOutput?.busy);}
+  busy(){return !!(this.importingDirector||this.job||this.pendingSubmission||this.submitting||this.uploading||this.hdrOutput?.busy);}
   message(text){this.$('message').hidden=!text;this.$('message').textContent=text;}
   async fetch(path,body){return this.owner.fetch(path,body);}
   async refreshSetup(){await this.loadModels();const config=this.config();if(this.hdrSetup&&config.engine==='ltx'&&config.hdrOutput!=='sdr'&&!hasHDREndpoint(config)){try{await this.hdrOutput.preflight(config);}catch{ /* Setup panel reports missing files or connectivity. */ }}}
@@ -282,6 +286,9 @@ export class FrameVideoWorkspace{
     if(!error&&!setup&&!this.dimensionNotice&&longClip)this.$('note').textContent=`${(c.frames/cap.fps).toFixed(2)}s · ${c.frames} frames at ${cap.fps} fps. Longer clips use more memory; try 0.25 MP first on a 16 GB GPU.`;
     if(!error&&!setup&&c.hdrOutput!=='sdr'){this.$('note').textContent+=hasHDREndpoint(c)?' \u00b7 Native HDR: two passes with an SDR viewing preview.':' · HDR adds a conversion pass; SDR is retained. Longer HDR delivery is a preview.';}this.$('note').hidden=!error&&!setup&&!this.dimensionNotice&&!longClip&&c.hdrOutput==='sdr';
     renderFrameCredits(this,c,busy);
+    const toDirector=this.$('shared-director');
+    toDirector.hidden=!canOpenSharedDirector(this,c);
+    toDirector.disabled=busy||!!this.reviewing;
     this.owner.sharedSetup?.sync();
   }
   renderHistory(){this.$('takes').innerHTML=this.items.map((item,i)=>`<button type="button" data-take="${i}">${escape(item.config.prompt.slice(0,60))} · ${item.config.comfyCredits?'Cloud · '+escape(item.config.cloudResolution)+' · ':''}${escape(takeTiming(item.file,item.config))}</button>`).join('');this.$('takes').onclick=e=>{const button=e.target.closest('[data-take]');if(button)this.showResult(this.items[Number(button.dataset.take)].file);};if(this.items[0])this.showResult(this.items[0].file);}

@@ -76,8 +76,11 @@ class DirectorCloudAPI:
         value = re.sub(r"(?i)https?://\S+|\bcomfyui-[\w-]+|\bBearer\s+\S+", "[redacted]", value)
         return " ".join(value.split())[:500]
 
+    def _headers(self):
+        return {"Authorization": "Bearer " + self._key}
+
     async def _json(self, method, path, *, submit=False, headers=None, **options):
-        auth = {"Authorization": "Bearer " + self._key, **(headers or {})}
+        auth = {**self._headers(), **(headers or {})}
         try:
             async with self._session.request(method, self.endpoint + path, headers=auth,
                                              allow_redirects=False, **options) as response:
@@ -155,11 +158,14 @@ class DirectorCloudAPI:
     async def cancel(self, job_id):
         return await self._json("POST", "/api/v2/jobs/" + _resource_id(job_id) + "/cancel")
 
+    def _download_url(self, output):
+        return self.endpoint + "/api/v2/assets/" + _output_id(output.get("id")) + "/content"
+
     async def download(self, output, destination):
         # Mint a fresh signed URL for this asset. The reported output URL can expire.
-        url = self.endpoint + "/api/v2/assets/" + _output_id(output.get("id")) + "/content"
+        url = self._download_url(output)
         destination = Path(destination)
-        headers = {"Authorization": "Bearer " + self._key}
+        headers = self._headers()
         expected_size = output.get("size_bytes")
         temp = None
         try:

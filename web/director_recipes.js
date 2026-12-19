@@ -195,7 +195,7 @@ function encodeDirector(c,info,engine){
   const frames=directorFrameCount(engine.id,c.frames),startFrame=Number(c.startFrame??0);
   const canvas=directorCanvas(c,engine),output=frameOutputSize(c);
   const steps=Number(c.steps??engine.defaultSteps),seed=Number(c.seed??42),fps=Number(c.fps??engine.fps);
-  if(!Number.isInteger(steps)||steps<engine.minSteps||steps>engine.maxSteps)throw new Error(`Sampling steps must be between ${engine.minSteps} and ${engine.maxSteps}.`);
+  if(!(engine.id==='h3'&&c.turbo===false&&steps===20)&&(!Number.isInteger(steps)||steps<engine.minSteps||steps>engine.maxSteps))throw new Error(`Sampling steps must be between ${engine.minSteps} and ${engine.maxSteps}.`);
   if(!Number.isSafeInteger(seed)||seed<0)throw new Error('Seed must be a positive whole number or zero.');
   if(fps!==engine.fps)throw new Error(`${engine.label} renders at ${engine.fps} fps.`);
   return {frames,startFrame,canvas,output,steps,seed,fps,...timelineSegments(c,engine,frames,startFrame)};
@@ -228,8 +228,9 @@ function buildH3(c,info,engine){
   const hasAudio=d.timeline.audioSegments.length>0;
   const g={},node=(id,class_type,inputs,title)=>{g[id]={class_type,inputs,_meta:{title:title||class_type}};};
   node('model','UNETLoader',{unet_name:reference?REFERENCE_VIDEO_MODELS.ref2va:FRAME_VIDEO_MODELS.model,weight_dtype:'default'},reference?'Load MiniMax H3 Ref2VA':'Load MiniMax H3 FL2VA');
-  node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:reference?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora,strength_model:1},'Apply H3 Turbo 8-step');
-  node('attention','ModelAttentionBackend',{model:ref('turbo'),attention:'comfy kitchen attention'},'Comfy Kitchen attention');
+  if(c.turbo===false&&d.steps!==20)throw Error('H3 Director with Turbo off requires 20 steps.');
+  if(c.turbo!==false)node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:reference?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora,strength_model:1},'Apply H3 Turbo 8-step');
+  node('attention','ModelAttentionBackend',{model:ref(c.turbo===false?'model':'turbo'),attention:'comfy kitchen attention'},'Comfy Kitchen attention');
   node('text','CLIPLoader',{clip_name:FRAME_VIDEO_MODELS.text,type:'minimax',device:'default'},'Load H3 text encoder');
   node('video_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.videoVae},'Load H3 video VAE');
   node('audio_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.audioVae},'Load H3 audio VAE');
@@ -413,7 +414,7 @@ const LTX_NODES=['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','LTXDire
   'LTXVCropGuides','VAEDecodeTiled',...COMMON_NODES];
 
 export function directorAvailability(info={},c={}){
-  const engine=engineFor(c.engine??'ltx'),required=engine.id==='h3'?H3_NODES:LTX_NODES;
+  const engine=engineFor(c.engine??'ltx'),required=engine.id==='h3'?H3_NODES.filter(n=>c.turbo!==false||n!=='LoraLoaderModelOnly'):LTX_NODES;
   const reference=usesH3MotionReferences(c);
   const audioNodes=c.clips?.some(clip=>clip.kind==='audio')?['TrimAudioDuration',...(engine.id==='h3'?(reference?[]:['MiniMaxH3AddGuide']):['LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'])]:[engine.id==='h3'?'VAEDecodeAudio':'LTXVAudioVAEDecode'];
   const locked=c.clips?.filter(originalClip)||[];
@@ -444,7 +445,7 @@ export function directorAvailability(info={},c={}){
     for(const [node,key,file] of [
       ['UNETLoader','unet_name',reference?REFERENCE_VIDEO_MODELS.ref2va:FRAME_VIDEO_MODELS.model],
       ['CLIPLoader','clip_name',FRAME_VIDEO_MODELS.text],
-      ['LoraLoaderModelOnly','lora_name',reference?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora],
+      ...(c.turbo===false?[]:[['LoraLoaderModelOnly','lora_name',reference?REFERENCE_VIDEO_MODELS.turbo:FRAME_VIDEO_MODELS.lora]]),
     ])if(!modelPresent(nodeOptions(info,node,key),file))missingFiles.push(file);
     for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]){
       if(!modelPresent(nodeOptions(info,'VAELoader','vae_name'),file))missingFiles.push(file);

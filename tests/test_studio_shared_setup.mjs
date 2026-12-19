@@ -106,6 +106,25 @@ test('Director requires both an active session and a compatible shot',async()=>{
  assert.equal(chip.textContent,'Ready to start');
 });
 
+test('Shared Director checks the CLI connection separately for each engine',async()=>{
+  for(const engine of ['h3','ltx']){
+    const director={draft:{engine},sharedMode:true,deploymentMode:true,checkDeployment(){
+      this.deploymentStatus={configured:true};
+    }};
+    const owner={mode:'director',director};
+    const initial=getH3Setup(owner);
+    assert.equal(initial.id,'director_shared_'+engine);
+    assert.equal(initial.packId,null);
+    assert.equal(initial.signIn,undefined);
+    director.deploymentStatus={configured:false,reason:'Run comfy cloud login on this computer.'};
+    assert.match(getH3Setup(owner).reason,/comfy cloud login/);
+    await initial.refresh();
+    assert.equal(getH3Setup(owner).state,'ready');
+    director.sharedMode=false;
+    assert.equal(getH3Setup(owner).id,'director_deployment_'+engine);
+  }
+});
+
 test('Viewport never mounts local downloads in Credits, even when the previous local pack is ready',async()=>{
  let cloud=true, release;
  const studio={

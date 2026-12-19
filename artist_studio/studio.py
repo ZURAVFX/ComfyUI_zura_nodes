@@ -2893,6 +2893,8 @@ def register():
     register_h3_cloud(studio, routes, response)
     from .director_cloud_routes import register as register_director_cloud
     register_director_cloud(routes)
+    from .director_shared_jobs import register as register_shared_director
+    register_shared_director(routes)
     from .display_view_routes import register as register_display_views
     register_display_views(studio, routes, response, check_asset)
     from .model_view import register as register_model_views

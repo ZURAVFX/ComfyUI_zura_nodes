@@ -2,7 +2,7 @@
   "hostSchema": 1,
   "uiVersion": "1.4.9",
   "backendVersion": "1.4.9",
-  "sourceSha256": "35959734f75e7b8628c0b12f280b10f1f5cbff0eb51d9f02b2e21d57ade10d25",
+  "sourceSha256": "f4512c2118a7c1a55cb8c04b6ee8da6afa312067878b61031a8f771fc9da5c23",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
@@ -155,6 +155,7 @@
     "studio_face_fix_recipe.js",
     "studio_frames.js",
     "studio_frames_credits.js",
+    "studio_frames_director.js",
     "studio_graph_view.js",
     "studio_h3_cloud.js",
     "studio_hdr.js",

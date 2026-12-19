@@ -4,7 +4,7 @@ Studio can run a locally assembled workflow, call a specific hosted model, or pr
 
 ## Choosing a route
 
-- **Director, full timeline**. Keep Local for frame-specific video, image, direction and sound cues. Use a configured deployment only after the worker checks pass. The worker needs the exact models, custom nodes, media handling and codecs used in the graph. A successful local check still needs a real cloud render and an output comparison.
+- **Director, full timeline**. Use [Shared timeline](DIRECTOR_COMFY_CLOUD.md) for supported H3 and LTX 2.5 image, motion, direction and sound cues. Review the files and credit use before submission. A private worker is optional.
 - **Director, simpler shots**. H3 and LTX 2.5 each have their own hosted text and still-image inputs. Review the selected model, duration, rate, frame size and cost before sending anything. A standalone audio-to-video node cannot represent a timeline containing several timed audio edits.
 - **First and last frame**. H3 and LTX 2.5 can send compatible endpoint stills through Comfy Credits after review. This path needs no custom deployment. Keep Wan on Local. Check the model-specific frame size and duration before rendering.
 - **Viewport to Render** supports direct H3 reference shots and LTX Layout to Render through Comfy Router. Use Local for H3 depth and clay guides. The hosted LTX route can use a clay layout with a finished look.
@@ -27,7 +27,7 @@ The review catalogue tracks **55 release IDs**, including parent workflows and t
 
 | Coverage | Count | Review status |
 | --- | ---: | --- |
-| Director variants | 2 | H3 and LTX 2.5 have native partner graph adapters. Full timeline deployment requires a matching worker. |
+| Director variants | 2 | H3 and LTX 2.5 have native partner graph adapters. Shared timeline uses native Cloud nodes. Private workers need a matching deployment. |
 | Viewport H3 and LTX | 2 | Router adapters for direct H3 shots and LTX Layout to Render. |
 | First and last frame | 1 | H3 and LTX 2.5 have native partner adapters. Wan remains local. |
 | Potential partner mappings | 16 | Related API classes registered. Studio has no verified same-recipe Credits mapping for these entries. |

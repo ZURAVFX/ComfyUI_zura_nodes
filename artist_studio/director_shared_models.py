@@ -15,7 +15,11 @@ _CATALOGUE_HASH = "c39cda318c209ce87b550b7c3f0009cbc70522b66b4e642bee308a067dcd5
 
 
 def _exact_loader_path(asset):
-    metadata = asset.get("metadata") or {}
+    if not isinstance(asset, dict):
+        return None
+    metadata = asset.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     pinned_source = (metadata.get("repo_id"), metadata.get("revision"), metadata.get("filepath"))
     if asset.get("size") != _SIZE or (asset.get("hash") != _CATALOGUE_HASH and
                                       pinned_source != (_REPO, _REVISION, _NAME)):
@@ -40,11 +44,11 @@ async def prepare_shared_models(workflow, client):
         return
 
     offset = 0
-    while True:
+    for _ in range(10):
         result = await client._json("GET", "/api/assets", params={
             "include_tags": "models,loras", "name_contains": _NAME, "limit": 100, "offset": offset,
         })
-        assets = result.get("assets")
+        assets = result.get("assets") if isinstance(result, dict) else None
         if not isinstance(assets, list):
             raise CloudError("Comfy Cloud returned an unreadable model library.")
         for asset in assets:
@@ -56,5 +60,7 @@ async def prepare_shared_models(workflow, client):
         if not assets or not result.get("has_more"):
             break
         offset += len(assets)
+    else:
+        raise CloudError("The Comfy Cloud model library did not finish listing H3 adapters. Check the model library and retry.")
     raise CloudError("For H3 motion references, import the eight-step Ref2VA LoRA in the Comfy "
                      f"Cloud Model Library, choose the loras folder, then retry. Model link: {_SOURCE}")

@@ -1,4 +1,4 @@
-import {isDeploymentJob} from './director_deployment.js';
+import {isDeploymentJob,isSharedJob,sharedQuality} from './director_deployment.js';
 import {verifyCloudWorkflow} from './studio_cloud_build.js';
 import {studioRouteId,STUDIO_RENDER_ROUTES} from './studio_render_routes.js';
 import {buildRippleStudioGraph} from './studio_ripple_recipes.js';
@@ -60,6 +60,10 @@ export function studioGraphScope(ui,kind){
     const scope=directorScope(ui.draft);
     // Keep existing local receipts valid. The same timeline on Credits is a
     // distinct paid graph and must never reuse a local history entry.
+    if(ui.sharedMode||isSharedJob(ui.job)){
+      const {precision,speed}=sharedQuality(ui);
+      return scope+':shared:'+precision+':'+speed;
+    }
     if(ui.deploymentMode||isDeploymentJob(ui.job))return scope+':deployment';
     // The LTX size field contains both the hosted tier and resolution.
     return ui.creditMode?scope+':credits:'+ui.$?.('cloud-size')?.value:scope;
@@ -247,8 +251,9 @@ export async function inspectStudioGraph(owner){
     // workspace explain that before looking up any previous local queue ID.
     if(target.kind==='project'&&w.cloudViewport?.())return await w.graphView();
     if(target.kind==='director'&&isDeploymentJob(w.job)){
-      if(!graphEntry(w.job.graph))throw Error('The submitted deployment graph is unavailable. Check the original job receipt.');
-      return await openStudioGraph(studio,w.job.graph,'Director · Submitted deployment',target.kind,{exact:true});
+      if(!graphEntry(w.job.graph))throw Error('The source timeline is unavailable. Check the original job receipt.');
+      const title=isSharedJob(w.job)?'Director · Timeline source':'Director · Submitted deployment';
+      return await openStudioGraph(studio,w.job.graph,title,target.kind,{exact:true});
     }
     const current=studioGraphReceipt(w,target.kind,identity);
     const active=target.id||(!target.managed&&(w.job?.active_prompt_id||w.job?.id));
@@ -401,7 +406,7 @@ export async function prepareCloudWorkflow(owner){
     if(active){
       const graph=isDeploymentJob(job)?job.graph:await readStudioPrompt(api,active);
       if(!graphEntry(graph))throw Error('The submitted graph is no longer available. Check ComfyUI history.');
-      snapshot={graph,title:target.title+' · Submitted graph',stage:target.kind};
+      snapshot={graph,title:target.title+(isSharedJob(job)?' · Timeline source':' · Submitted graph'),stage:target.kind};
     }else{
       if(job||studio.project?.phase==='working'&&target.kind==='project')
         throw Error('The current job has no exportable graph yet. Wait for this stage to finish.');
