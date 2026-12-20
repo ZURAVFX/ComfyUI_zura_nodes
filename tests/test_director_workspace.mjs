@@ -79,6 +79,13 @@ const audioEncoder=info.LTXVAudioVAEEncode;delete info.LTXVAudioVAEEncode;
 ui.audioMetadata=async()=>({duration:1.25});uploadName='voice.wav';await ui.upload('audio',new File(['audio'],'Voice over.wav',{type:'audio/wav'}));assert.equal(ui.clip().asset.name,'Voice over.wav');assert.equal(ui.clip().asset.file,'zura_director/voice.wav');assert.equal(ui.clip().endFrame,42);assert.equal(ui.clip().audioDurationFrames,30);
 assert.equal(ui.$('generate').disabled,true,'Adding sound immediately checks its extra encoder');
 assert.ok(ui.availability.missing.includes('LTXVAudioVAEEncode'));
+// Top Graph View presents a dialog rather than silently returning.
+ui.studio.graphViewCheck=()=>true;
+await assert.rejects(ui.graph(),/Not loaded.*LTXVAudioVAEEncode.*Check Setup/);
+ui.studio.graphViewCheck=null;
+await ui.graph();
+assert.match(ui.$('note').textContent,/LTXVAudioVAEEncode.*Check Setup/);
+
 info.LTXVAudioVAEEncode=audioEncoder;ui.updateModelRequirements();ui.render();
 // Real gesture handlers: all tracks move/resize, frame-snap, persist and cancel.
 const originalClips=structuredClone(ui.draft.clips);

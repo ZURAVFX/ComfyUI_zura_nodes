@@ -805,14 +805,14 @@ export class DirectorWorkspace{
       }
       if(!this.modelInfo||this.draft.engine==='h3')await this.loadModels();
       if(!this.availability?.ready){
-        if(this.draft.engine!=='h3')return;
+        if(this.draft.engine==='ltx')throw Error(this.availability?.error||directorBlocker(this.availability||{}));
         const missing=this.availability?.missing||[];
         const detail=missing.slice(0,3).join(', ')+(missing.length>3?' and '+(missing.length-3)+' more':'');
         throw Error(this.availability?.error||'H3 Director needs local setup'+(detail?': '+detail:'')+'. Open Setup details, then refresh models.');
       }
       await openStudioGraph(this.studio,localDirectorGraph(this.config(),this.modelInfo),'Director · Current settings','director');
     }catch(error){
-      // The top Graph view already has a dialog. Do not swallow its H3 errors
+      // The top Graph view already has a dialog. Do not swallow its setup errors
       // below the fold, or throw from the separate inline Graph button.
       if(this.studio?.graphViewCheck)throw error;
       this.message(error.message,true);
