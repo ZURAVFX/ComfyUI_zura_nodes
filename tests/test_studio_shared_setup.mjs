@@ -335,3 +335,16 @@ test('A busy scan retries only while its own Setup is open and never starts a do
    ui.stop();
  }finally{global.setTimeout=prev;global.clearTimeout=clear;}
 });
+
+test('local FLUX Setup and Generate agree for restored attached references',()=>{
+  let references=[];
+  const model={id:'flux3',name:'Flux 3 Klein',ready:true,missing:[],missingReferenceNodes:['BatchImagesNode']};
+  const {ui,chip}=mount({mode:'image',$:()=>({value:model.id}),config:()=>({references}),setupScanOK:true,allImageModels:[model]});
+  assert.equal(chip.textContent,'Ready to start');
+  references=[{file:'retained.png'}];ui.sync();
+  assert.equal(chip.textContent,'Check reference tools');
+  assert.equal(references[0].file,'retained.png');
+  references=[];ui.sync();
+  assert.equal(chip.textContent,'Ready to start');
+  ui.stop();
+});

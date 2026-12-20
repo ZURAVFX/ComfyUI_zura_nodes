@@ -50,6 +50,19 @@ class HDRAlphaDeliveryTests(unittest.TestCase):
                         self.assertEqual(str(spec.format),'float')
                         np.testing.assert_array_equal(rgba[...,3].view(np.uint32),values.view(np.uint32));np.testing.assert_allclose(rgba[...,:3],np.broadcast_to([-.003,.18,2.0],rgba[...,:3].shape),atol=1e-5)
                         self.assertGreater(float(rgba[1,0,2]),1,'Hidden RGB under zero alpha is retained')
+                        # Geometry alone cannot catch changed transmittance on a glass edge.
+                        actual_alpha=rgba[...,3:4]
+                        expected_alpha=values[...,None]
+                        foreground=np.array([-.003,.18,2.0],dtype=np.float32)
+                        def composite(background):
+                            return rgba[...,:3]*actual_alpha + background*(1-actual_alpha)
+                        black=composite(np.zeros(3,dtype=np.float32))
+                        white=composite(np.ones(3,dtype=np.float32))
+                        np.testing.assert_allclose(white-black,np.broadcast_to(1-expected_alpha,white.shape),atol=1e-5)
+                        for background in (np.zeros(3,dtype=np.float32),np.ones(3,dtype=np.float32),np.array([0,1,0],dtype=np.float32)):
+                            expected=foreground*expected_alpha+background*(1-expected_alpha)
+                            np.testing.assert_allclose(composite(background),expected,atol=1e-5)
+
                     finally:image.close()
                 self.assertFalse(any(name.endswith('.exr.json') for name in archive.namelist()))
             self.assertNotEqual(values[0,0],np.float32(round(float(values[0,0])*65535)/65535),'The test matte is not on the PNG16 grid')

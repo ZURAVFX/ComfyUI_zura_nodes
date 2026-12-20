@@ -1,3 +1,4 @@
+import {paintoutRangeFix as editorRangeFix} from '../web/paintout_studio/paintout_recipes.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {buildPaintoutGraph,paintoutValidation,paintoutAvailability,PAINTOUT_MODELS,paintoutRangeFix} from '../web/paintout_recipes.js';
@@ -117,5 +118,12 @@ assert.match(paintoutValidation({...config,resolutionMode:'source',sourceWidth:8
 
 assert.deepEqual(paintoutRangeFix({...config,frameCount:127,anchors:[{file:'Z:/clean.png',frame:127}]},690,301).patch,{startFrame:0,frameCount:128});
 assert.equal(paintoutRangeFix({...config,anchors:[{file:'Z:/clean.png',frame:700}]},690,301),null,'Never silently move an unavailable painted frame');
+const lastAndExplicit={...config,startFrame:0,frameCount:9,anchors:[{file:'Z:/last.png',frame:-1},{file:'Z:/frame-nine.png',frame:9}]};
+assert.equal(paintoutRangeFix(lastAndExplicit,10,10),null,'An extended range cannot collapse two guides onto the same last frame');
+const validLast={...lastAndExplicit,startFrame:2,frameCount:7,anchors:[{file:'Z:/last.png',frame:-1},{file:'Z:/first.png',frame:1}]};
+assert.deepEqual(paintoutRangeFix(validLast,10,10).patch,{startFrame:1,frameCount:8},'Distinct first and last anchors are retained');
 assert.deepEqual(paintoutRangeFix({...config,startFrame:20,frameCount:301,anchors:[{file:'Z:/clean.png',frame:28}]},690,301).patch,{startFrame:20,frameCount:281});
 assert.equal(paintoutRangeFix({...config,frameCount:994,anchors:[{file:'Z:/clean.png',frame:993}]},1500,1500),null,'A correction must not discard a painted guide or exceed the shot limit');
+
+assert.equal(editorRangeFix(lastAndExplicit,10,10),null,'Editor and Studio both refuse the duplicated last frame');
+assert.deepEqual(editorRangeFix(validLast,10,10).patch,{startFrame:1,frameCount:8});

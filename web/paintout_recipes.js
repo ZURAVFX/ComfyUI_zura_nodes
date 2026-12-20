@@ -1,3 +1,4 @@
+import {correctPaintoutRange} from './paintout_range.js';
 // Native paintout recipes from Zura Nodes 1.3.30. These whole-shot graphs use
 // source-frame anchors, not character references or first/last-frame prompts.
 export const PAINTOUT_MODELS={
@@ -76,14 +77,7 @@ export function paintoutValidation(config={}){
 
 /** Offer an explicit range correction without moving painted source-frame IDs. */
 export function paintoutRangeFix(config,sourceFrames,maskFrames){
-  const c=normalise(config),start=Number(c.startFrame),count=Number(c.frameCount);
-  if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1)return null;
-  const anchors=c.mode==='targeted'?(c.anchors||[]).filter(a=>a.enabled!==false&&Number(a.frame)>=0).map(a=>Number(a.frame)):[];
-  if(!anchors.every(Number.isInteger))return null;
-  const available=Math.min(Number.isInteger(sourceFrames)?sourceFrames:Infinity,c.mode==='targeted'&&maskFrames>1?maskFrames:Infinity);
-  const first=Math.min(start,...anchors),end=Math.min(Math.max(start+count,...anchors.map(n=>n+1)),available,first+993);
-  if(end<=first||anchors.some(n=>n<first||n>=end)||first===start&&end-first===count)return null;
-  return {patch:{startFrame:first,frameCount:end-first},label:`Use frames ${first}–${end-1} (${end-first} frames)`};
+  return correctPaintoutRange(normalise(config),sourceFrames,maskFrames);
 }
 
 export function buildPaintoutGraph(config={}){

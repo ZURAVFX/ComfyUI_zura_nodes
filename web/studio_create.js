@@ -16,7 +16,7 @@ import {IMAGE_AREA_NODE_TYPES,smartCropCapabilities} from './studio_image_area_g
 import {StudioModelDownloads} from './studio_model_download.js';
 import {ModelAccess,importModelFile} from './studio_model_access.js';
 import {resolutionSize,editableDimension} from './studio_resolution.js';
-import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageSetupTypes,imageAvailability,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
+import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageSetupTypes,imageAvailability,activeImageReferenceNodes,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
 import {modelRasterOptions} from './source_model_resolution.js';
 import {isStudioOpenAI,OPENAI_QUALITIES,studioOpenAIBackgroundField,studioAPIChoice} from './studio_openai.js';
 import {VideoComposer,composerIcons} from "./studio_composer.js";
@@ -814,7 +814,7 @@ export class CreativeWorkspace {
     const shared=this.sharedImage?.sync(c,busy);
     this.hasImagePrompt=!!c.prompt.trim();
     const areaMissing=c.edit_area?.enabled?(this.imageAreaCapabilities?.missing||[]):[];
-    const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing])];
+    const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing,...activeImageReferenceNodes(m,c.references)])];
     if(m&&!shared&&(!m.provider||areaMissing.length)){
       this.imageModelSetup?.setMissingContext('image',imageMissing,m.name);
       if(this.mode==='image')this.studio.modelDownloads?.setMissingContext('image',imageMissing,m.name);

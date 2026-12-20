@@ -5,6 +5,7 @@ import {providerSetup,imagePackId} from './studio_provider_setup.js';
 import {getH3Setup} from './studio_setup_h3.js';
 import {getFinishSetup} from './studio_setup_finish.js';
 import {getLtxSetup} from './studio_setup_ltx.js';
+import {activeImageReferenceNodes} from './image_recipes.js';
 
 const fv4 = 'https://huggingface.co/GaboxR67/MelBandRoformers/blob/d80e1b4/melbandroformers/vocals/voc_fv4.ckpt';
 const allowedPack = (id,key) => {
@@ -39,7 +40,9 @@ function selectSetup(creative){
   if (creative.mode === 'image'){
     const id = creative.$('model').value;
     const recipe = (creative.allImageModels || creative.models || []).find(m=>m.id === id);
-    const crop=recipe && creative.config().edit_area?.enabled;
+    const config=recipe ? creative.config() : null;
+    const crop=config?.edit_area?.enabled;
+    const referenceNodes=activeImageReferenceNodes(recipe,config?.references);
     const needsCrop=crop && !creative.imageAreaCapabilities?.available;
     const extra=needsCrop ? creative.imageAreaCapabilities?.missing || [] : [];
     if (recipe?.provider) {
@@ -53,13 +56,13 @@ function selectSetup(creative){
     if (!packId) return null;
     const checking=creative.loading || !recipe || !creative.setupScanOK;
     return {id,packId,name:recipe?.name || 'Image model',refresh:()=>creative.loadModels(),
-      state:checking ? 'unverified' : recipe.ready===true && !needsCrop ? 'ready' : 'missing',
-      label:needsCrop?'Check crop tools':recipe?.variants?.length?'Check model files':null,
+      state:checking ? 'unverified' : recipe.ready===true && !needsCrop && !referenceNodes.length ? 'ready' : 'missing',
+      label:needsCrop?'Check crop tools':referenceNodes.length?'Check reference tools':recipe?.variants?.length?'Check model files':null,
       reason:creative.loading?'Checking image models…':checking?'Check the ComfyUI connection.':
         needsCrop?'Enable Smart Image Crop and Stitch in ComfyUI or choose Whole image.':
-        'Check your model folders and restart ComfyUI.',
+        referenceNodes.length?'The attached references need additional nodes in this ComfyUI session.':'Check your model folders and restart ComfyUI.',
       expected:[recipe?.model,recipe?.text,recipe?.vae,recipe?.upsampler,recipe?.lora].filter(Boolean),
-      missingNodes:[...(recipe?.missing||[]),...extra]};
+      missingNodes:[...new Set([...(recipe?.missing||[]),...extra,...referenceNodes])]};
   }
   const h3 = getH3Setup(creative);
   if (h3) return h3;

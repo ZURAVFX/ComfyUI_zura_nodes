@@ -299,6 +299,10 @@ export function imageSetupTypes(model, withReferences=Boolean(model.minReference
   const references=withReferences?[{file:"availability-check.png",width:1024,height:1024}]:[];
   return [...new Set(Object.values(buildImageGraph({model:model.id,prompt:"Availability check",references})).map(n=>n.class_type))];
 }
+// Text-only Create remains available on a seat without optional reference nodes.
+export function activeImageReferenceNodes(model,references) {
+  return references?.length ? (model?.missingReferenceNodes || []) : [];
+}
 export function imageAvailability(info, {openAIEnabled=true}={}){
   const files=(type,key)=>{const field=info[type]?.input?.required?.[key];return field?.[0]==="COMBO"?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
   return IMAGE_MODELS.filter(model=>!model.apiModel||openAIEnabled).map(model=>{
