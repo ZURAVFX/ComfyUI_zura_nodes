@@ -27,6 +27,8 @@ try{
  assert.equal(surface.methodLabel.hidden,false,'Scope is visible before importing anything');
  assert.equal(workspace.$('empty').querySelector('.zps-start-mode').hidden,true,'No duplicate scope controls');
  assert.equal(scope('targeted').getAttribute('aria-pressed'),'true');
+ assert.equal(scope('targeted').querySelector('small').textContent,'Keeps the original outside the mask. Check the fill through the whole shot.');
+ assert.equal(scope('full').querySelector('small').textContent,'No mask. Rebuilds the whole shot, so the background can change.');
  assert.deepEqual([...surface.$('model').options].map(o=>o.value),['remove'],'Unified/Classic new Remove is refined LTX only');
  await plate.chooseVideoModel('h3_fill');
  assert.equal(workspace.state.plateRemoveEngine,undefined,'Reject even a manually dispatched H3 selector');

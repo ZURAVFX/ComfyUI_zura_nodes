@@ -53,7 +53,7 @@ export class PlateSurface{
   };
   this.root.querySelector('.zpx-properties').append(w.$('resolution'),w.$('render-settings'));this.root.querySelector('.zpx-stage').append(w.$('progress'));
   this.methodLabel=d.createElement('fieldset');this.methodLabel.className='zpx-clean-scope';this.methodLabel.hidden=true;
-  this.methodLabel.innerHTML='<legend>Choose what to clean</legend><div><button type="button" data-clean-scope="targeted"><strong>Masked area</strong><small>Remove only the selected area.</small></button><button type="button" data-clean-scope="full"><strong>Full clean plate</strong><small>No mask. Rebuilds the whole shot.</small></button></div>';
+  this.methodLabel.innerHTML='<legend>Choose what to clean</legend><div><button type="button" data-clean-scope="targeted"><strong>Masked area</strong><small>Keeps the original outside the mask. Check the fill through the whole shot.</small></button><button type="button" data-clean-scope="full"><strong>Full clean plate</strong><small>No mask. Rebuilds the whole shot, so the background can change.</small></button></div>';
   this.methodButtons=[...this.methodLabel.querySelectorAll('[data-clean-scope]')];
   for(const button of this.methodButtons)button.onclick=()=>plate.chooseRemovalScope(button.dataset.cleanScope);
   this.$('removal-flow').before(this.methodLabel);

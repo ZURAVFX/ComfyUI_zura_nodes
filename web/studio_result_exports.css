@@ -7,3 +7,4 @@
 #genj-studio .zc-result-exports>span{margin-left:auto;min-width:0;color:var(--gs-muted);font-size:11px}
 #genj-studio .zpx-stage>.zc-result-exports{padding:8px 12px;margin:0;border-top:1px solid var(--gs-line);background:var(--gs-panel)}
 @media(max-width:700px){#genj-studio .zc-result-exports a{min-height:36px}#genj-studio .zc-result-exports>span{flex:1 0 100%;margin:0}}
+#genj-studio .zc-result-exports>.zc-result-export-warning{flex:1 0 100%;margin:0;color:var(--zc-text)}
