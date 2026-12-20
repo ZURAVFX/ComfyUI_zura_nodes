@@ -1,13 +1,13 @@
 {
   "hostSchema": 1,
-  "uiVersion": "1.5.0",
-  "backendVersion": "1.5.0",
-  "sourceSha256": "ade24a32b4a7416ce654ef043ddb477036d85607f19e5a4e0623ada9bd46a41a",
+  "uiVersion": "1.5.1",
+  "backendVersion": "1.5.1",
+  "sourceSha256": "76954171084b8f4b4728ab95284eedc47791bda510c7df5b6f28a01092222e08",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
     "studio_ae_entry.js": "174d86da26972d7be55df19c729a953277c91417a5987a2557ff06ce043ac2c4",
-    "studio_host_version.js": "5dc59bd2511bb840ada42a448d5a49127347c64cb2c3a99e061f2d26dbebc890"
+    "studio_host_version.js": "b2e7b8c17b8ab9ec7dc2daa279af02f68c3f3ad716c08f964d37a08ea20d9ea6"
   },
   "assetSha256": {
     "assets/fonts/Geist-Variable.woff2": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1",
@@ -61,6 +61,7 @@
     "multicam_angle_gallery.js",
     "openai_image.js",
     "paintout.js",
+    "paintout_range.js",
     "paintout_recipes.js",
     "paintout_studio/artist_graph.js",
     "paintout_studio/inpaint_recipes.js",
@@ -196,6 +197,7 @@
     "studio_node_setup.js",
     "studio_openai.js",
     "studio_opening_loras.js",
+    "studio_openjutsu_guidance.js",
     "studio_outpaint.css",
     "studio_outpaint.js",
     "studio_outpaint_first_frame.js",

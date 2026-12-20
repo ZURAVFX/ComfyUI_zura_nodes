@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.5.1 (unreleased)
+
+- Start new Studio profiles at Home without changing saved projects and drafts.
+- Refresh model setup after saving a search location. Model folder changes from different tabs no longer overwrite one another.
+- Fix inaccurate setup status, recover clean-frame and face-fix state, and preserve Director cues on frame-rate changes.
+- Preserve the final frame of 29.97 fps relight selections at the 30-second boundary.
+- Include the current UI modules in the After Effects host asset manifest.
+
 ## 1.5.0 - 19 December 2026
 
 - Render H3 and LTX 2.5 Director shots on shared Comfy Cloud with timed stills, direction, motion guides and audio. The standard queue uses Comfy Credits per job. A private deployment is optional.

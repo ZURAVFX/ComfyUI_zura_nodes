@@ -89,9 +89,10 @@ class ModelFolders:
         self._lock = threading.RLock()
 
     def info(self):
-        default = default_models_dir(self.folders, [(category, path) for category, path, previous in self._added if previous is None])
-        return {'external': self.root, 'folders': list(self.roots), 'default': default,
-                'download_to': self.root or default}
+        with self._lock:
+            default = default_models_dir(self.folders, [(category, path) for category, path, previous in self._added if previous is None])
+            return {'external': self.root, 'folders': list(self.roots), 'default': default,
+                    'download_to': self.root or default}
 
     def _apply(self, roots, target):
         registry = self.folders.folder_names_and_paths
@@ -140,6 +141,24 @@ class ModelFolders:
     def set(self, value):
         root = self._normalise(value)
         return self.configure([root] if root else [], root)
+
+    def change(self, operation, value):
+        # Apply UI edits to the current server state, not the last list a tab
+        # happened to see. The same lock covers validation and persistence.
+        with self._lock:
+            if operation == 'add':
+                root = self._normalise(value)
+                if not root:
+                    raise ValueError('Enter an existing models folder.')
+                return self.configure(list(dict.fromkeys([*self.roots, root])), root)
+            if operation == 'remove':
+                if not isinstance(value, str) or value not in self.roots:
+                    raise ValueError('The saved folders changed. Refresh and try again.')
+                return self.configure([root for root in self.roots if root != value],
+                                      '' if self.root == value else self.root)
+            if operation == 'destination':
+                return self.configure(self.roots, value)
+            raise ValueError('Choose a model storage action.')
 
     def configure(self, values, download_to):
         if not isinstance(values, list) or len(values) > 32:
@@ -204,10 +223,15 @@ def register(routes, response):
     async def save(request):
         require_local(request)
         data = await request.json()
-        if not isinstance(data, dict) or set(data) not in ({'path'}, {'folders', 'download_to'}):
+        if not isinstance(data, dict) or set(data) not in ({'path'}, {'folders', 'download_to'}, {'operation', 'value'}):
             raise ValueError('Choose a models folder.')
         try:
-            result = await asyncio.to_thread(store.set, data['path']) if 'path' in data else await asyncio.to_thread(store.configure, data['folders'], data['download_to'])
+            if 'operation' in data:
+                result = await asyncio.to_thread(store.change, data['operation'], data['value'])
+            elif 'path' in data:
+                result = await asyncio.to_thread(store.set, data['path'])
+            else:
+                result = await asyncio.to_thread(store.configure, data['folders'], data['download_to'])
             return web.json_response(result, headers={'Cache-Control': 'no-store'})
         except (ValueError, OSError) as error:
             return web.json_response({'error': str(error) if isinstance(error, ValueError) else 'Cannot save model storage. Check folder permissions.'}, status=400)

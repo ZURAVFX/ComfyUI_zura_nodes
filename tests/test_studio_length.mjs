@@ -52,6 +52,9 @@ assert.equal(clipLength(relight,15).invalid,false);
 assert.equal(clipLength({...relight,length_mode:'original'},45).maximum,null,'Full-source relight is not limited by the custom-selection cap');
 assert.equal(clipLength({...relight,length_mode:'original'},45).invalid,false);
 assert.equal(clipLength({...relight,duration:31},45).invalid,true,'Custom durations beyond the backend limit are rejected before submission');
+assert.equal(clipLength({...relight,duration:30},45,30000/1001).frames,900);
+assert.equal(clipLength({...relight,duration:30},45,30000/1001).invalid,false,'29.97 fps may round the 30-second selection up to the last frame');
+assert.equal(clipLength({...relight,duration:30.001},45,30000/1001).invalid,true,'Frame rounding does not allow a selection past 30 seconds');
 assert.equal(clipLength({...relight,relight_engine:'h3'},15).invalid,false,'Saved legacy relight choices migrate to the Wan 2.1 route before generation');
 assert.equal(clipLength({...relight,engine:'wan2',workflow_mode:'motion',duration:4},15).invalid,true,'Wan Animate 2 retains its real 81-frame limit');
 

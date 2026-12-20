@@ -281,7 +281,7 @@ export function mountStudioSetup(creative) {
     catch { return fallbackSetup(creative); }
   };
   const selected = () => route()?.id;
-  let model, epoch = 0, timer, login, mountedPanel, scanState;
+  let model, epoch = 0, timer, login, connecting=false, mountedPanel, scanState;
   function showStatus(check) {
     if(chip.textContent!==check.label)chip.textContent=check.label;
     chip.dataset.state=check.kind;
@@ -323,6 +323,7 @@ export function mountStudioSetup(creative) {
     epoch++;
     const pending = login;
     login = null;
+    connecting=false;
     if (pending) void request('/model-access',{action:'browser_cancel',id:pending.id}).catch(()=>{});
     note.replaceChildren();
     actions.replaceChildren();
@@ -661,6 +662,7 @@ export function mountStudioSetup(creative) {
     }
   }
   async function connect(resume, token){
+    connecting=true;
     view('Preparing sign-in…','',true);
     try{
       const session = await request('/model-access',{action:'browser_start',remember:false});
@@ -682,7 +684,8 @@ export function mountStudioSetup(creative) {
         }
       };
       timer=setTimeout(check,Math.max(5,session.interval || 5)*1000);
-    }catch{ if (token === epoch) retry('Couldn’t start browser sign-in.'); }
+    }catch{ if (token === epoch) retry("Couldn't start browser sign-in."); }
+    finally{if(token===epoch)connecting=false;}
   }
   async function poll(job,token){
     const path = '/model-downloads/'+encodeURIComponent(job);
@@ -717,7 +720,7 @@ export function mountStudioSetup(creative) {
     void scan();
   };
   dialog.addEventListener('zura-model-folders-saved',event=>{
-    if(dialog.open && mountedPanel?.panel.contains(event.target) && !busy()) void scan();
+    if(dialog.open && !login && !connecting && mountedPanel?.panel.contains(event.target) && !busy()) void scan();
   });
   root.addEventListener('change',()=>{if(!dialog.open)scanState=null;queueMicrotask(sync);});
   root.addEventListener('click',()=>{if (!dialog.open) queueMicrotask(sync);});

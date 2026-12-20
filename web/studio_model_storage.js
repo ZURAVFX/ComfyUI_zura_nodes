@@ -7,7 +7,7 @@ export class ModelStorage {
     host.append(this.root);this.$=key=>this.root.querySelector(`[data-storage-${key}]`);
     this.root.ontoggle=()=>{if(this.root.open)void this.load();};
     this.$('save').onclick=()=>this.add();
-    this.$('target').onchange=()=>this.save(this.folders,this.$('target').value);
+    this.$('target').onchange=()=>this.save('destination',this.$('target').value);
     this.$('path').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void this.add();}});
     if(!document.querySelector('[data-zura-model-setup-style]')){const style=document.createElement('link');style.rel='stylesheet';style.href=new URL('./studio_model_setup.css',import.meta.url).href;style.dataset.zuraModelSetupStyle='';(document.head||host).append(style);}
   }
@@ -24,7 +24,7 @@ export class ModelStorage {
     this.$('folders').replaceChildren(...this.folders.map(path=>{
       const row=document.createElement('li'),label=document.createElement('span'),remove=document.createElement('button');
       label.textContent=path;remove.type='button';remove.textContent='Remove';remove.setAttribute('aria-label',`Remove model folder ${path}`);
-      remove.onclick=()=>this.save(this.folders.filter(value=>value!==path),this.target===path?'':this.target);
+      remove.onclick=()=>this.save('remove',path);
       row.append(label,remove);return row;
     }));
     this.$('folders').hidden=!this.folders.length;
@@ -32,13 +32,12 @@ export class ModelStorage {
   }
   async add(){
     const path=this.$('path').value.trim();if(!path){this.$('status').textContent='Enter a full models folder path first.';return;}
-    if(!this.loaded)await this.load();if(!this.loaded)return;
-    if(await this.save([...new Set([...this.folders,path])],path))this.$('path').value='';
+    if(await this.save('add',path))this.$('path').value='';
   }
-  async save(folders,download_to){
+  async save(operation,value){
     if(this.busy)return false;this.busy=true;++this.revision;this.controls(true);this.$('status').textContent='Checking folders and refreshing models…';
     try{
-      const info=await this.request('/model-folders',{folders,download_to});this.show(info);
+      const info=await this.request('/model-folders',{operation,value});this.show(info);
       try{await this.onChange?.();}
       catch{this.$('status').textContent='Folder saved. Model status could not refresh; choose Check setup to try again.';}
       this.root.dispatchEvent(new this.root.ownerDocument.defaultView.Event('zura-model-folders-saved',{bubbles:true}));

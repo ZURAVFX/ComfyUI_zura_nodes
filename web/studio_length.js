@@ -9,7 +9,8 @@ export function clipLength(config,sourceDuration,sourceFps=24) {
   const chainedRelight=config.workflow_mode==="relight";
   const modelMaximum=chainedRelight?null:config.engine==="wan2"?81/24:config.engine==="h3"?(viewport?3592/24:5):config.engine==="local"&&scene?(viewport?15:5):config.engine==="wan"&&config.audio_id&&config.lip_sync?30:null;
   const maximum=original?modelMaximum:Math.min(modelMaximum??30,viewport&&config.engine==="h3"?3592/24:30);
-  const invalid=Number.isFinite(source)&&source>0&&(seconds<=0 || (!original&&Number(config.duration)>(viewport&&config.engine==="h3"?3592/24:30)) || (!chainedRelight&&["h3","wan2"].includes(config.engine)&&frames<(viewport&&config.engine==="h3"?1:5)) || (maximum!==null&&frames>maximum*fps));
+  const maximumFrames=maximum===null?null:Math.ceil(maximum*fps-1e-6);
+  const invalid=Number.isFinite(source)&&source>0&&(seconds<=0 || (!original&&Number(config.duration)>(viewport&&config.engine==="h3"?3592/24:30)) || (!chainedRelight&&["h3","wan2"].includes(config.engine)&&frames<(viewport&&config.engine==="h3"?1:5)) || (maximumFrames!==null&&frames>maximumFrames));
   const h3Padded=config.engine==="h3"&&!chainedRelight;
   const stride=chainedRelight||config.engine==="wan2"||config.engine==="wan"?4:h3Padded?17:config.engine==="local"?8:0, remainder=stride===17?5:1;
   const deliveryFrames=!(viewport&&h3Padded)&&!chainedRelight&&stride&&Number.isFinite(frames)?frames+(remainder-frames%stride+stride)%stride:frames;
