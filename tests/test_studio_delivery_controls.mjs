@@ -39,6 +39,17 @@ function fixture(storage=memoryStorage()){
 }
 {
   const f=fixture();await Promise.resolve();
+  f.controls.output='hdr';f.controls.save();
+  const saved=f.c.storage.getItem('zura-studio-colour-delivery-v1');
+  f.c.show('audio');
+  assert.equal(f.controls.outputChoice.hidden,true,'WAV stems do not use SDR/HDR colour delivery');
+  f.c.show('image');
+  assert.equal(f.controls.outputChoice.hidden,false,'Returning to Image restores its delivery control');
+  assert.equal(f.controls.output,'hdr');assert.equal(f.c.storage.getItem('zura-studio-colour-delivery-v1'),saved);
+  f.close();
+}
+{
+  const f=fixture();await Promise.resolve();
   const master=filename=>({filename,type:'output'});
   const completed=[];
   const workspace=f.c.switchX={environment:true,deferHDRSelection:true,
