@@ -294,17 +294,23 @@ export function buildImageGraph(config={}){
   }
   return graph;
 }
+// Discover the graph actually queued, including optional FLUX reference branches.
+export function imageSetupTypes(model, withReferences=Boolean(model.minReferences)){
+  const references=withReferences?[{file:"availability-check.png",width:1024,height:1024}]:[];
+  return [...new Set(Object.values(buildImageGraph({model:model.id,prompt:"Availability check",references})).map(n=>n.class_type))];
+}
 export function imageAvailability(info, {openAIEnabled=true}={}){
   const files=(type,key)=>{const field=info[type]?.input?.required?.[key];return field?.[0]==="COMBO"?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
   return IMAGE_MODELS.filter(model=>!model.apiModel||openAIEnabled).map(model=>{
-    const graph=buildImageGraph({model:model.id,prompt:"Availability check",references:model.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]});
-    const missing=Object.values(graph).map(n=>n.class_type).filter(type=>!info[type]);
+    const missing=imageSetupTypes(model).filter(type=>!info[type]);
+    const fluxReferenceTypes=["flux2","flux3"].includes(model.type)?imageSetupTypes(model,true):null;
+    const missingReferenceNodes=fluxReferenceTypes?.filter(type=>!info[type])||[];
     if(!model.provider){
       for(const [type,key,file] of [["UNETLoader","unet_name",model.model],["CLIPLoader","clip_name",model.text],["VAELoader","vae_name",model.vae]])if(!files(type,key).includes(file))missing.push(file);
       if(!files("CLIPLoader","type").includes(model.type))missing.push(model.type+" text support");
     }
     if(model.upsampler&&!files("CLIPLoader","clip_name").includes(model.upsampler))missing.push(model.upsampler);
     if(model.lora&&!files(model.id==="ph3edit"?"LoraLoaderBypassModelOnly":"LoraLoaderModelOnly","lora_name").includes(model.lora))missing.push(model.lora);
-    return {...model,referenceReady:!!info.LoadImage&&(model.provider?!!info[model.node]:model.id==="qwen2511"?!!info.TextEncodeQwenImageEditPlus:model.id==="qwen21edit"?!!info.TextEncodeQwenImage21:model.id==="ph3edit"?!!info.PH3ImageConditioning:!!info.ReferenceMultiLatent),ready:!missing.length,missing:[...new Set(missing)]};
+    return {...model,missingReferenceNodes,referenceReady:fluxReferenceTypes?!missingReferenceNodes.length:!!info.LoadImage&&(model.provider?!!info[model.node]:model.id==="qwen2511"?!!info.TextEncodeQwenImageEditPlus:model.id==="qwen21edit"?!!info.TextEncodeQwenImage21:model.id==="ph3edit"?!!info.PH3ImageConditioning:!!info.ReferenceMultiLatent),ready:!missing.length,missing:[...new Set(missing)]};
   });
 }

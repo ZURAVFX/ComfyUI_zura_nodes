@@ -16,7 +16,7 @@ import {IMAGE_AREA_NODE_TYPES,smartCropCapabilities} from './studio_image_area_g
 import {StudioModelDownloads} from './studio_model_download.js';
 import {ModelAccess,importModelFile} from './studio_model_access.js';
 import {resolutionSize,editableDimension} from './studio_resolution.js';
-import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageAvailability,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
+import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageSetupTypes,imageAvailability,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
 import {modelRasterOptions} from './source_model_resolution.js';
 import {isStudioOpenAI,OPENAI_QUALITIES,studioOpenAIBackgroundField,studioAPIChoice} from './studio_openai.js';
 import {VideoComposer,composerIcons} from "./studio_composer.js";
@@ -710,7 +710,7 @@ export class CreativeWorkspace {
     if(this.loading){await this.modelsReady;return;}this.loading=true;let modelsFinished;this.modelsReady=new Promise(resolve=>{modelsFinished=resolve;});
     this.setupScanOK=true;
     try{
-      const types=[...new Set(IMAGE_MODELS.flatMap(m=>Object.values(buildImageGraph({model:m.id,prompt:"check",references:m.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]})).map(n=>n.class_type)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
+      const types=[...new Set(IMAGE_MODELS.flatMap(m=>["flux2","flux3"].includes(m.type)?[...imageSetupTypes(m),...imageSetupTypes(m,true)]:imageSetupTypes(m)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
       const parts=await Promise.all(types.map(t=>this.fetch("/object_info/"+t).catch(error=>{if(error.status===404)return {};throw error;})));
       const nodeInfo=Object.assign({},...parts);this.imageAreaCapabilities=smartCropCapabilities(nodeInfo);this.allImageModels=imageAvailability(nodeInfo);
       const catalogueRequest=this.fetch('/zura/studio/model-downloads').catch(()=>null);
@@ -890,7 +890,7 @@ export class CreativeWorkspace {
     const max=m?.maxReferences||0;
     this.$("add-references").disabled=busy||!max||!m?.referenceReady||this.references.length>=max;
     this.$("clear-references").hidden=!this.references.length;this.$("clear-references").disabled=busy;
-    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!m?.referenceReady?"Update ComfyUI for reference image support.":`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
+    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!m?.referenceReady?(m?.missingReferenceNodes?.length?"Reference images need: "+m.missingReferenceNodes.join(", ")+".":"Update ComfyUI for reference image support."):`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
     if(this.imageOperation==='edit'&&m?.referenceReady&&!this.uploading)this.$('reference-hint').textContent=`${this.references.length} / ${max} · Image 1: source to edit. Extra images: references. Drop or Ctrl+V.`;
     if(this.references.length>max)this.$("reference-hint").textContent=`This model accepts ${max} references. Remove some or choose another model.`;
     const keepReferencesOpen=this.imageOperation==='edit'&&this.$('reference-list').querySelector('.zi-references')?.open;
