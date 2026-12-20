@@ -867,7 +867,7 @@ export class CreativeWorkspace {
     else if(!this.browserConnection.connected(m))reason='Connect your browser account to use '+m.name+'.';
     else if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))reason='Add the main image you want to edit.';
     else if(c.references.length>m.maxReferences)reason=m.maxReferences?`Keep up to ${m.maxReferences} reference images for ${m.name}.`:`Remove the references or choose a model with image support.`;
-    else if(c.references.length&&!m.referenceReady)reason='Choose a model with reference support or update its required nodes.';
+    else if(c.references.length&&!m.referenceReady)reason=m.missingReferenceNodes?.length?'Reference images need: '+m.missingReferenceNodes.join(', ')+(m.edit?'.':'. Remove references to create from text only.'):'Choose a model with reference support or update its required nodes.';
     else if(c.references.length<(m.minReferences||0))reason='Add the required reference image.';
     else if(c.edit_area?.enabled&&!this.imageAreaCapabilities?.available)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup to check Smart Image Crop and Stitch, or choose Whole image.':'Set up Smart Image Crop and Stitch in Models or choose Whole image.';
     else if(error)reason=error;
@@ -1053,7 +1053,8 @@ export class CreativeWorkspace {
   }
   attachPreparedImageReference(ref,{main=false}={}){
     const model=this.models.find(value=>value.id===this.config().model),replace=this.imageOperation==='edit'&&(main||this.editMainMissing);
-    if(!model?.referenceReady||this.references.length+(replace&&!this.editMainMissing&&this.references.length?0:1)>model.maxReferences)throw Error('This model has no room for another reference. Your previous images are retained.');
+    if(!model?.referenceReady)throw Error(model?.missingReferenceNodes?.length?'Reference images need: '+model.missingReferenceNodes.join(', ')+'. Your previous images are retained.':'This model cannot accept reference images. Your previous images are retained.');
+    if(this.references.length+(replace&&!this.editMainMissing&&this.references.length?0:1)>model.maxReferences)throw Error('This model has no room for another reference. Your previous images are retained.');
     if(replace){if(this.editMainMissing||!this.references.length)this.references.unshift(ref);else this.references[0]=ref;this.editMainMissing=false;}else this.references.push(ref);
     this.save();this.message('Original retained. The model uses a separate 8-bit sRGB input.');this.render();
   }
