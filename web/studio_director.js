@@ -626,7 +626,8 @@ export class DirectorWorkspace{
     const progress=100*this.draft.playhead/this.timelineFrames();
     this.$('playhead').style.left='calc('+progress+'% + '+(14-28*progress/100)+'px)';
     this.$('playhead-frame').value=this.draft.playhead;
-    this.$('time-readout').textContent=(this.draft.playhead/this.draft.fps).toFixed(2)+'s · '+this.draft.playhead+'f';
+    const {playhead,frames,fps}=this.draft;
+    this.$('time-readout').textContent='Position '+(playhead/fps).toFixed(2)+'s / '+(frames/fps).toFixed(2)+'s · '+playhead+'f';
     const play=this.$('play');
     const label=this.playingTimeline?'Pause':'Play';
     if(play.getAttribute('aria-pressed')!==String(!!this.playingTimeline)){

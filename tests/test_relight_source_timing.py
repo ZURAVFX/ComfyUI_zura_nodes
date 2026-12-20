@@ -102,7 +102,7 @@ class RelightTimingTests(unittest.TestCase):
 
     def test_wan_clock_keeps_all_indices_then_restores_precise_rate_and_raster(self):
         import torch
-        for rate in (Fraction(30), Fraction(30000,1001), Fraction(60000,1001),
+        for rate in (Fraction(25), Fraction(24000,1001), Fraction(30), Fraction(30000,1001), Fraction(60000,1001),
                      Fraction(496125000,16537483)):
             with self.subTest(rate=rate), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder)

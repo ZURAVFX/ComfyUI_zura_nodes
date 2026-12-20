@@ -116,7 +116,7 @@
 .zdir-transport[aria-pressed=true]::before{clip-path:polygon(0 0,32% 0,32% 100%,68% 100%,68% 0,100% 0,100% 100%,0 100%);color:var(--gs-accent)}
 #genj-studio .zdir-timeline-head .zdir-rate{display:flex;align-items:center;gap:6px;color:var(--gs-muted);font-size:12px}
 #genj-studio .zdir-page .zdir-timeline-head .zdir-rate select{appearance:auto;box-sizing:border-box;width:64px;padding:0 8px;cursor:pointer}
-.zdir-timeline-head .zdir-frame-readout{min-width:12ch;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
+.zdir-timeline-head .zdir-frame-readout{min-width:24ch;color:var(--zc-text);text-align:center;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
 #genj-studio .zdir-page .zdir-timeline-head :is(button,select):hover:not(:disabled){background:var(--zc-hover);border-color:var(--gs-line)}
 #genj-studio .zdir-page .zdir-timeline-head :is(button,select):focus-visible{outline:2px solid var(--gs-focus);outline-offset:1px}
 #genj-studio .zdir-page .zdir-timeline-head :is(button,select):disabled{opacity:1;color:color-mix(in srgb,var(--gs-muted) 76%,var(--gs-panel));cursor:default}

@@ -27,6 +27,9 @@ function emit(type,detail){for(const handler of listeners.get(type)||[])handler(
 const owner={api,app:{},studio:{close(){}},root:document.body,async fetch(path,body){calls.push({path,body});if(path==='/object_info')return info;if(path.includes('model-downloads'))return{models:[]};if(path==='/prompt'){queue.queue_pending=[[0,'director-own']];return{prompt_id:'director-own'};}if(path.startsWith('/history'))return history;if(path==='/queue'&&body?.delete){queue={queue_running:[],queue_pending:[]};return{};}if(path==='/queue')return queue;return{};}};
 const ui=new DirectorWorkspace(owner);await ui.loadModels();
 assert.deepEqual([...ui.page.querySelectorAll('[data-track]')].map(el=>el.dataset.track),['shot','audio']);
+assert.match(ui.$('time-readout').textContent,/^Position 0\.00s \/ 2\.04s/);
+assert.match(ui.$('time-readout').textContent,/0f$/);
+assert.equal(ui.$('time-readout').hasAttribute('aria-live'),false);
 assert.equal(ui.draft.frames,49);assert.equal(ui.defaults({engine:'h3'}).frames,73);
 assert.equal(ui.defaults({seed:0}).seed,0);
 assert.equal(ui.defaults({sizePreset:'custom'}).sizePreset,'custom');
