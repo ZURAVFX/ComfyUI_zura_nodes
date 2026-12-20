@@ -507,12 +507,9 @@ export class UpscaleWorkspace{
       this.modelInfo=info;
       if(!this.extending){
         const option=this.$('model').querySelector(`option[value="${H3_IC_REFINE}"]`);
-        if(option)option.hidden=!upscaleAvailability(this.modelInfo,H3_IC_REFINE).ready;
-        if(option?.hidden&&this.model===H3_IC_REFINE&&!this.busy()){
-          this.model=DEFAULT_UPSCALE_MODEL;
-          this.$('model').value=this.model;
-          this.save();
-        }
+        // Keep the artist's saved model visible when this seat lacks its nodes.
+        // The normal availability check explains setup and blocks generating.
+        if(option)option.hidden=this.model!==H3_IC_REFINE&&!upscaleAvailability(info,H3_IC_REFINE).ready;
       }
       this.updateAvailability();
       this.render();

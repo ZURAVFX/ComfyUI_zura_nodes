@@ -153,6 +153,11 @@ export function studioRenderRoute(creative) {
   const localHost=studio?.host?.kind==='comfy'&&!studio.aeSession;
   if((id==='video:frames'&&creative.frames?.sharedMode)||(id.startsWith('image:')&&creative.sharedImage?.active)){
     if(!localHost)return describe('Cloud unavailable','Open this workflow in local ComfyUI.');
+    if(id==='video:frames'){
+      const status=creative.frames.sharedStatus?.();
+      if(!status||status.state==='unverified')return describe('Checking shared Cloud',status?.reason||'Checking shared Comfy Cloud sign-in.');
+      if(status.state!=='ready')return describe(status.label,status.reason);
+    }
     return describe('Shared Cloud','Review this workflow before sending it to Comfy Cloud. Each job uses credits. No private worker is needed.');
   }
   if(id==='video:frames'&&creative.frames?.creditMode){

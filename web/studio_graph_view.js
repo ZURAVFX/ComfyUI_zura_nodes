@@ -66,7 +66,8 @@ export function studioGraphScope(ui,kind){
     }
     if(ui.deploymentMode||isDeploymentJob(ui.job))return scope+':deployment';
     // The LTX size field contains both the hosted tier and resolution.
-    return ui.creditMode?scope+':credits:'+ui.$?.('cloud-size')?.value:scope;
+    if(ui.creditMode)return scope+':credits:'+ui.$?.('cloud-size')?.value;
+    return ui.draft.engine==='h3'&&ui.localTurboOff?scope+':turbo-off':scope;
   }
   if(kind==='first_last'){
     // Discard any previous route's receipt when the shot, model, endpoints or

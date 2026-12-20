@@ -55,3 +55,6 @@ await inspectStudioGraph(owner);
 assert.equal(opened.length,0,'Ignore stale graph returned during timeline edits');
 assert.equal(studioGraphScope({source:{path:'test.mov'}},'alpha'),'["alpha","test.mov",null]');
 console.log('PASS Director receipt identity: '+changes.length+' draft edits, seek/reorder/reload, undo, active legacy history, race protection and non-Director scope.');
+
+// Local H3 changes the submitted sampler configuration from draft steps to 20.
+assert.notEqual(studioGraphScope({draft:first},'director'),studioGraphScope({draft:first,localTurboOff:true},'director'));

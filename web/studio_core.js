@@ -1,3 +1,4 @@
+import {openJutsuSetupGuidance} from './studio_openjutsu_guidance.js';
 import {viewportRequirements} from './studio_setup_h3.js';
 import {aeFrameConfig,assertAEFrameConfig} from './studio_ae_frame_contract.js';
 import {navigateStudioMode} from './studio_mode_adapters.js';
@@ -2031,7 +2032,7 @@ export class ArtistStudio {
     if(unsupportedViewport && !working){label="Choose H3";note="H3 is the approved viewport option. Character performance offers Wan, H3 and LTX.";}
     if(unsupportedSubject && !working){label="Start a new shot";note=verifiedNotice;}
     const openjutsuUnavailable=this.openjutsu() && !!this.modelStatus && !this.modelStatus.engine_ready?.openjutsu;
-    if(openjutsuUnavailable && !working && !this.busy){label="OpenJutsu setup needed";note="Install the optional OpenJutsu node pack and weights, or choose Legacy H3 in Settings. Check Model guide & setup.";}
+    if(openjutsuUnavailable && !working && !this.busy){label="OpenJutsu setup needed";note=openJutsuSetupGuidance(this.modelStatus.openjutsu);}
     this.$("trim-start").hidden=!!still || this.config.length_mode==="original";
     const recoverLength=invalidLength && !working && !this.busy;
     if(this.hdrSourceLook && !p?.opening_input && !working){label=p?.phase==="review"?"Use HDR source frame":"Review HDR source";note=p?.phase==="review"?"Check the source movement, then use its HDR frame.":"Prepare and review the source before choosing its HDR appearance.";}

@@ -66,6 +66,23 @@ test('the selected Director route cannot inherit Viewport, AE or stale deploymen
   assert.equal(describe({mode:'director',studio,director}).label,'Workflow');
 });
 
+test('Frames setup reflects the existing shared render guard without submitting',()=>{
+  const frames={sharedMode:true}, c={mode:'frames',frames,studio};
+  assert.equal(describe(c).label,'Checking shared Cloud');
+  for(const [state,label,reason,expected] of [
+    ['unverified','Checking.','Checking sign-in','Checking shared Cloud'],
+    ['missing','Check cloud setup','Sign in first','Check cloud setup'],
+    ['missing','Check shot','Use Local for HDR','Check shot'],
+    ['ready','','Ready','Shared Cloud'],
+  ]){
+    frames.sharedStatus=()=>({state,label,reason});
+    const view=describe(c);assert.equal(view.label,expected);
+    if(state!=='ready')assert.equal(view.detail,reason);
+  }
+  assert.equal(describe({...c,studio:{...studio,aeSession:{}}}).label,'Cloud unavailable');
+  frames.sharedMode=false;assert.equal(describe(c).label,'Local');
+});
+
 test('viewport, relight, legacy camera and replacement modes follow the selected engine',()=>{
   const c={...owner,studio:{...studio,config:{workflow_mode:'viewport',engine:'local'},cloudViewport:()=>true}};
   assert.equal(id(c),'viewport:ltx');assert.equal(describe(c).label,'Local');
