@@ -1,12 +1,14 @@
 # Release notes
 
-## 1.5.1 (unreleased)
+## 1.5.1 release candidate 1 - 20 December 2026
 
 - Start new Studio profiles at Home without changing saved projects and drafts.
 - Refresh model setup after saving a search location. Model folder changes from different tabs no longer overwrite one another.
 - Fix inaccurate setup status, recover clean-frame and face-fix state, and preserve Director cues on frame-rate changes.
 - Preserve the final frame of 29.97 fps relight selections at the 30-second boundary.
 - Include the current UI modules in the After Effects host asset manifest.
+
+This is a GitHub test release, not a Registry update. H3 Extend can shift product geometry or fine lettering at the join; review the native frames before using generated extensions on branded hero shots. Local setup and selected render paths are verified. Full After Effects handoff and paid cloud rendering are not signed off.
 
 ## 1.5.0 - 19 December 2026
 
