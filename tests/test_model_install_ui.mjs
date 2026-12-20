@@ -34,10 +34,15 @@ setup.dispose();
 const requests=[];let updates=0;
 let folders=['/external/models'],target=folders[0];
 const storage=new ModelStorage(document.body,async(path,body)=>{requests.push([path,body]);if(body){folders=body.folders;target=body.download_to;}return {folders,external:target,default:'/comfy/models',download_to:target||'/comfy/models'};},()=>updates++);
+const savedAfterRefresh=[];
+document.body.addEventListener('zura-model-folders-saved',event=>{
+ if(event.target===storage.root)savedAfterRefresh.push(updates);
+});
 assert.equal(requests.length,0,'Storage discovery is passive until opened');
 await storage.load();assert.equal(storage.$('target').value,'/external/models');
 storage.$('path').value='/shared/models';await storage.$('save').onclick();
 assert.deepEqual(requests.at(-1),['/model-folders',{folders:['/external/models','/shared/models'],download_to:'/shared/models'}]);assert.equal(updates,1);
+assert.deepEqual(savedAfterRefresh,[1],'An open Setup dialog can rescan after its model catalogue refreshes');
 storage.$('target').value='/external/models';await storage.$('target').onchange();
 assert.deepEqual(requests.at(-1),['/model-folders',{folders:['/external/models','/shared/models'],download_to:'/external/models'}]);assert.equal(updates,2);
 storage.$('target').value='';await storage.$('target').onchange();

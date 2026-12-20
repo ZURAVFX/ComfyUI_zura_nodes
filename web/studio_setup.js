@@ -713,6 +713,9 @@ export function mountStudioSetup(creative) {
     movePackages(spec);
     void scan();
   };
+  dialog.addEventListener('zura-model-folders-saved',event=>{
+    if(dialog.open && mountedPanel?.panel.contains(event.target) && !busy()) void scan();
+  });
   root.addEventListener('change',()=>{if(!dialog.open)scanState=null;queueMicrotask(sync);});
   root.addEventListener('click',()=>{if (!dialog.open) queueMicrotask(sync);});
   sync();

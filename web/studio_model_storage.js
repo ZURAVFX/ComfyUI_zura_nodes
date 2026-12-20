@@ -37,7 +37,13 @@ export class ModelStorage {
   }
   async save(folders,download_to){
     if(this.busy)return false;this.busy=true;++this.revision;this.controls(true);this.$('status').textContent='Checking folders and refreshing models…';
-    try{const info=await this.request('/model-folders',{folders,download_to});this.show(info);try{await this.onChange?.();}catch{this.$('status').textContent='Folder saved. Model status could not refresh; choose Check setup to try again.';}return true;}
+    try{
+      const info=await this.request('/model-folders',{folders,download_to});this.show(info);
+      try{await this.onChange?.();}
+      catch{this.$('status').textContent='Folder saved. Model status could not refresh; choose Check setup to try again.';}
+      this.root.dispatchEvent(new this.root.ownerDocument.defaultView.Event('zura-model-folders-saved',{bubbles:true}));
+      return true;
+    }
     catch(error){this.$('target').value=this.target;this.$('status').textContent=error.message||'Could not save model folders. Check their paths and permissions.';return false;}
     finally{this.busy=false;this.controls(false);}
   }
