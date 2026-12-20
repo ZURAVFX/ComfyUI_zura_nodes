@@ -45,7 +45,7 @@ export class StemWorkspace{
         <progress data-stem="bar" aria-label="Audio separation progress"></progress>
         <button data-stem="cancel" type="button">Cancel</button></div>
       <p data-stem="message" role="status" aria-live="polite"></p>
-      <div data-stem="result" class="zstem-results" hidden>${roles.map(role=>`<section><h3>${role[0].toUpperCase()+role.slice(1)}</h3><audio controls preload="none" aria-label="Preview ${role}"></audio><a>Download WAV</a></section>`).join('')}</div>
+      <div data-stem="result" class="zstem-results" hidden>${roles.map(role=>`<section><h3>${role[0].toUpperCase()+role.slice(1)}</h3><audio controls preload="none" aria-label="Preview ${role}"></audio><a aria-label="Download ${role} WAV">Download WAV</a></section>`).join('')}</div>
     </div>`;
     owner.root.append(this.page);
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();void this.generate();};

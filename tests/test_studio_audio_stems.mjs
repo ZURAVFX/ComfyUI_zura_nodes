@@ -22,6 +22,7 @@ assert.equal(await resetStudioWorkspace(owner),false,'Start over cannot discard 
 await ui.poll();
 assert.equal(ui.result,files,'An accepted cancellation can race a successful result');
 assert.equal(ui.resultPromptId,'audio-job');
+assert.deepEqual([...ui.$('result').querySelectorAll('a')].map(link=>link.getAttribute('aria-label')),['Download vocals WAV','Download instrumental WAV']);
 const opened=[];
 owner.studio={graph:{available:true,openApiGraph:async({graph})=>opened.push(graph)},showComfyGraph(){}};
 owner.api.fetchApi=async path=>({ok:true,json:async()=>path==='/history/audio-job'?{'audio-job':{prompt:[0,'audio-job',graph]}}:{}});
