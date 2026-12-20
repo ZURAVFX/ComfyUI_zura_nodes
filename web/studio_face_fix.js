@@ -30,16 +30,28 @@ export class FaceFixWorkspace extends AlphaWorkspace {
   }
   async uploadPortrait(file){
     if(this.busy()||this.disposed)return;
-    const revision=++this.revision,controller=new AbortController();
-    this.uploadController=controller;this.picking=true;this.message('');this.render();
+    // Portrait changes must not invalidate an in-flight restore of the saved video.
+    const controller=new AbortController();
+    const current=()=>this.uploadController===controller&&!this.disposed;
+    this.portraitController=this.uploadController=controller;
+    this.picking=true;this.message('');this.render();
     try{
       const body=new FormData();body.append('file',file,file.name);
       const response=await this.api.fetchApi('/zura/studio/upload?kind=image',{method:'POST',body,signal:controller.signal,timeoutMs:null});
       const asset=await response.json();if(!response.ok||!asset.file)throw Error(asset.error||'Could not load the portrait.');
-      if(revision!==this.revision||this.disposed)return;
+      if(!current())return;
       this.state.portrait={file:asset.file,name:file.name};this.save();
-    }catch(error){if(revision===this.revision&&!this.disposed)this.message(error.message);}
-    finally{if(revision===this.revision&&!this.disposed){this.picking=false;this.uploadController=null;this.render();}}
+    }catch(error){if(current())this.message(error.message);}
+    finally{
+      if(this.portraitController===controller)this.portraitController=null;
+      if(current()){this.picking=false;this.uploadController=null;this.render();}
+    }
+  }
+  async cancel(){
+    if(!this.portraitController||this.uploadController!==this.portraitController)return super.cancel();
+    this.portraitController.abort();
+    this.portraitController=this.uploadController=null;this.picking=false;
+    this.message('Portrait upload cancelled.');this.render();
   }
   fullClip(){
     if(this.source?.frames>FACE_FIX_MAX_FRAMES){this.message('Trim the clip to 120 frames or fewer.');return;}

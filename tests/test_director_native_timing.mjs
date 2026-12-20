@@ -52,6 +52,28 @@ for (const fps of DIRECTOR_RATES){
   assert(shots.every(([,sample],i)=>!i||sample>shots[i-1][1]));
 }
 assert.throws(()=>buildDirectorGraph(fromWorkspace(60,[image('one',0),image('two',1)]),{}),/share one H3 sample/);
+// A one-frame closing still can round to the exclusive shot boundary on an FPS change.
+{
+  const ui=Object.create(DirectorWorkspace.prototype);
+  const draft=()=>ui.defaults({engine:'h3',prompt:'Opening and closing stills',fps:24,frames:72,
+    clips:[image('open',0),image('close',71)]});
+  Object.assign(ui,{draft:draft(),stopTimeline(){},save(){},render(){}});
+  ui.changeRate(12);
+  assert.equal(ui.draft.frames,36);
+  assert.deepEqual(ui.draft.clips.map(c=>[c.startFrame,c.endFrame]),[[0,1],[35,36]]);
+  assert.deepEqual(chain(buildDirectorGraph(ui.config(),{})).map(([file,frame])=>[file,frame]),
+    [['open.png',0],['close.png',70]]);
+
+  ui.draft=draft();
+  ui.draft.clips.splice(1,0,image('previous',70));
+  const before=structuredClone(ui.draft);
+  const select={};let warning='';
+  ui.$=()=>select;ui.message=text=>{warning=text;};
+  ui.changeRate(12);
+  assert.match(warning,/share a frame/);
+  assert.deepEqual(ui.draft,before,'Reject a collision without moving or dropping either still');
+  assert.equal(select.value,'24');
+}
 // Keep the non-timeline recipe available to callers that explicitly use it.
 const reference=buildDirectorGraph({...original,timedGuides:false},{});
 assert.equal(reference.director.inputs.use_custom_motion,true);

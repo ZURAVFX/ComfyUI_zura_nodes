@@ -67,8 +67,11 @@ UPSCALE_MODELS.ltx25_hdr_refine_x2 = {
   nodes:[...UPSCALE_MODELS.ltx25_tiled_x2.nodes
     .filter(node=>!['GetImageSize','GenjHoldToModelLength'].includes(node)),
     'LTXVLatentUpsampler','LTXVVAEForceFloat32','ImageCrop','ZuraHDRLoadNativeSource',
-    'ZuraHDRNativePrepare','ZuraHDRSaveProRes4444','ZuraHDRLoadAudioRange',
-    'ZuraHDRPackageACEScct','ZuraHDRSDRPreview','ZuraHDRSaveExactRate'],
+    'ZuraHDRNativePrepare','ZuraHDRLoadAudioRange','ZuraHDRSDRPreview'],
+  deliveryNodes:{
+    hdr:['ZuraHDRSaveProRes4444','ZuraHDRPackageACEScct','ZuraHDRSaveExactRate'],
+    sdr:['ZuraSaveProRes4444'],
+  },
 };
 export const DEFAULT_UPSCALE_MODEL = 'relayvsr_x2';
 const REQUIRED = ['LoadVideo','Video Slice','GetVideoComponents','CreateVideo','ZuraSaveProRes4444'];
@@ -87,10 +90,11 @@ function installedWeights(info,recipe){
   return weightRequirements(recipe).map(([node,key,file,alias])=>
     installedModel(info,node,key,file)||(alias&&installedModel(info,node,key,alias)));
 }
-export function upscaleAvailability(info,model=DEFAULT_UPSCALE_MODEL){
+export function upscaleAvailability(info,model=DEFAULT_UPSCALE_MODEL,refineOutput='hdr'){
   const recipe=UPSCALE_MODELS[model];
   const nodes=model===RTX_UPSCALE?[]:recipe.weights?recipe.weights.map(([node])=>node):[recipe.loader||'UNETLoader','KSampler'];
   if(recipe.vae)nodes.push('VAELoader');
+  if(recipe.hdr)nodes.push(...recipe.deliveryNodes[refineOutput==='sdr'?'sdr':'hdr']);
   const common=model===H3_IC_REFINE?['LoadVideo','Video Slice']:recipe.hdr?['VAELoader','CreateVideo']:REQUIRED;
   const missing=[...new Set([...common,...recipe.nodes,...nodes])].filter(type=>!info[type]);
   const weights=installedWeights(info,recipe);

@@ -84,4 +84,14 @@ for(const mode of ['inpaint','ripple']){
   assert.equal(draft.mode,'targeted');assert.equal(draft.source,state.source);assert.equal(draft.mask,state.mask);assert.deepEqual(draft.anchors,state.anchors);
   assert.equal(paintoutDraft({mode}).mode,mode,'Dedicated legacy editors retain their own explicit mode');
 }
+// A restored job can outlive its guide. A replacement at the same frame is unrelated.
+const retained=structuredClone(state.anchors);
+editor.toolJob=state.editorJob={id:'job',source:state.source,kind:'frame',frame:50,anchor:'removed-guide'};
+completedFrame={file:'orphan.exr',layer_mask:'old-area'};
+assert.equal(editor.busy(),true);
+await editor.poll();
+assert.match(editor.message,/guide card was removed/);
+assert.deepEqual(state.anchors,retained);
+assert.equal(editor.busy(),false,'Completed orphan jobs must release the editor');
+assert.equal(state.editorJob,null,'Reopening the draft must not resume a completed job');
 console.log('Paintout retries, new areas and persistence snapshots passed');

@@ -87,10 +87,16 @@ export class StudioImageLayers{
   const result=await this.request(next,next.layers);next.conditioningInput=await this.conditioning(result);if(result.source_sha256)next.source_sha256=result.source_sha256;
   return {...config,file:result.preview,master:result.master,preview:result.preview,hasAlpha:result.hasAlpha,canonicalMaster:result.canonicalMaster||result.master,canonicalPreview:result.canonicalPreview||result.preview,colour:result.colour,width:result.width,height:result.height,image_layers:next};
  }
- selectInput(item){
-  const stack=item?.image_layers;if(!stack?.conditioningInput||(item.outpaint_guide||null)!==(this.owner.outpaintGuide?.request?.id||null))return;const o=this.owner,oldKey=imageAreaSourceKey(o.references?.[0]),input=stack.conditioningInput;
-  o.references=[{...input,file:input.file||[input.subfolder,input.filename].filter(Boolean).join('/'),name:'Current image composite',width:stack.width,height:stack.height,colour:{encoding:'srgb_display',sceneLinear:false},resolved_colour:'srgb_display',hasAlpha:!!item.hasAlpha,precision:{storageBitDepth:8,sampleType:'uint'}},...o.references.slice(1)];
+ selectInput(item,previous=item?.image_layer_base){
+  const stack=item?.image_layers;if(!stack?.conditioningInput||(item.outpaint_guide||null)!==(this.owner.outpaintGuide?.request?.id||null))return;
+  const o=this.owner,main=o.editMainMissing?null:o.references[0],oldKey=imageAreaSourceKey(main),input=stack.conditioningInput;
+  // Only carry painted selections between versions of the same source canvas.
+  const belongsToStack=version=>stack.id&&version?.id===stack.id&&identity(version.conditioningInput)===identity(main);
+  const sameCanvas=main&&(identity(main)===identity(stack.source)||belongsToStack(previous)||o.items.some(entry=>belongsToStack(entry.image_layers)));
+  o.references=[{...input,file:input.file||[input.subfolder,input.filename].filter(Boolean).join('/'),name:'Current image composite',width:stack.width,height:stack.height,colour:{encoding:'srgb_display',sceneLinear:false},resolved_colour:'srgb_display',hasAlpha:!!item.hasAlpha,precision:{storageBitDepth:8,sampleType:'uint'}},...o.references.slice(o.editMainMissing?0:1)];
+  o.editMainMissing=false;
   const newKey=imageAreaSourceKey(o.references[0]);
+  if(!sameCanvas){o.imageArea?.reset();return;}
   if(newKey!==oldKey)o.imageArea?.disposeViewer();
   if(o.imageArea?.state?.source_key===oldKey)o.imageArea.state.source_key=newKey;
  }
@@ -101,7 +107,7 @@ export class StudioImageLayers{
    const result=await this.request(stack,layers);
    if(this.epoch!==epoch)return;
    const input=await this.conditioning(result);
-   if(this.epoch!==epoch||this.current()!==item||item.image_layers!==stack||identity(this.owner.references[0])!==referenceKey)throw Error('The image changed. Your previous result is retained.');item.image_layers={...stack,layers:copy(layers),conditioningInput:input};item.file=result.preview;item.master=result.master;item.preview=result.preview;item.hasAlpha=result.hasAlpha;delete item.alpha;delete item.alphaAssociation;item.canonicalMaster=result.canonicalMaster||result.master;item.canonicalPreview=result.canonicalPreview||result.preview;item.width=result.width;item.height=result.height;item.colour=result.colour;this.selectInput(item);this.owner.save();this.owner.renderGallery();this.owner.render();this.owner.message('');}
+   if(this.epoch!==epoch||this.current()!==item||item.image_layers!==stack||identity(this.owner.references[0])!==referenceKey)throw Error('The image changed. Your previous result is retained.');item.image_layers={...stack,layers:copy(layers),conditioningInput:input};item.file=result.preview;item.master=result.master;item.preview=result.preview;item.hasAlpha=result.hasAlpha;delete item.alpha;delete item.alphaAssociation;item.canonicalMaster=result.canonicalMaster||result.master;item.canonicalPreview=result.canonicalPreview||result.preview;item.width=result.width;item.height=result.height;item.colour=result.colour;this.selectInput(item,stack);this.owner.save();this.owner.renderGallery();this.owner.render();this.owner.message('');}
   catch(error){if(this.epoch===epoch)this.owner.message(error.message);}
   finally{
    if(this.epoch===epoch){

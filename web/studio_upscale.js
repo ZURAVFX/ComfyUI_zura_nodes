@@ -195,6 +195,7 @@ export class UpscaleWorkspace{
     this.$('refine-output').onchange=()=>{
       if(this.model!==HDR_REFINE||this.busy())return;
       this.refineOutput=this.$('refine-output').value;
+      this.updateAvailability();
       this.save();
       this.render();
     };
@@ -493,7 +494,7 @@ export class UpscaleWorkspace{
     this.preview('source');
   }
   updateAvailability(){
-    this.availability=this.modelInfo?(this.extending?extendAvailability(this.modelInfo,this.model,this.extension):upscaleAvailability(this.modelInfo,this.model)):null;
+    this.availability=this.modelInfo?(this.extending?extendAvailability(this.modelInfo,this.model,this.extension):upscaleAvailability(this.modelInfo,this.model,this.refineOutput)):null;
     this.modelDownloads.setMissingContext(this.model,this.availability?.missing,this.models[this.model].label);
   }
   checkModels(){

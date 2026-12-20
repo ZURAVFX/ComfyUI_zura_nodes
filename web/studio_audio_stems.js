@@ -2,6 +2,7 @@ import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_o
 
 const key='zura-stem-separation-v1';
 const roles=['vocals','instrumental'];
+const connectionWarning='Connection interrupted. Checking the existing run again.';
 export const DEFAULT_STEM_OVERLAP=8;
 export function buildStemGraph(audio,overlap=DEFAULT_STEM_OVERLAP){
   if(typeof audio!=='string'||!audio||!Number.isInteger(overlap)||overlap<1||overlap>16)throw Error('Choose audio and an overlap from 1 to 16.');
@@ -41,7 +42,7 @@ export class StemWorkspace{
         <p>Install <code>bs-roformer==0.4.1</code> using ComfyUI’s Python, then restart ComfyUI.</p>
         <button data-stem="check" type="button">Check setup</button>
       </details>
-      <div data-stem="progress" hidden><strong data-stem="progress-title"></strong> <span data-stem="progress-detail"></span>
+      <div data-stem="progress" hidden><strong data-stem="progress-title" role="status"></strong> <span data-stem="progress-detail"></span>
         <progress data-stem="bar" aria-label="Audio separation progress"></progress>
         <button data-stem="cancel" type="button">Cancel</button></div>
       <p data-stem="message" role="status" aria-live="polite"></p>
@@ -56,7 +57,10 @@ export class StemWorkspace{
   }
   $(name){return this.page.querySelector('[data-stem="'+name+'"]');}
   save(){try{this.storage.setItem(key,JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result,resultPromptId:this.resultPromptId}));return true;}catch{return false;}}
-  message(value){this.$('message').textContent=value;}
+  message(value){
+    const node=this.$('message');
+    if(node.textContent!==value)node.textContent=value;
+  }
   async fetch(path,body){
     const response=await this.api.fetchApi(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok){const error=await response.json().catch(()=>({}));throw Object.assign(Error(error.error?.message||error.error||'ComfyUI could not complete this request.'),{status:response.status});}
@@ -143,12 +147,20 @@ export class StemWorkspace{
       const queue=await this.fetch('/queue');if(this.job!==job)return;
       if(!Array.isArray(queue?.queue_running)||!Array.isArray(queue?.queue_pending))throw Error('ComfyUI queue is unavailable.');
       const running=queue.queue_running?.some(row=>row[1]===job.id),queued=queue.queue_pending?.some(row=>row[1]===job.id);
-      if(running||queued){delete job.missingSince;this.$('progress-title').textContent=job.cancelPending?'Cancelling…':running?'Separating audio…':'Queued';}
+      if(running||queued){
+        delete job.missingSince;
+        if(this.$('message').textContent===connectionWarning)this.message('');
+        const title=this.$('progress-title');
+        const stage=job.cancelPending?'Cancelling…':running?'Separating audio…':'Queued';
+        if(title.textContent!==stage)title.textContent=stage;
+      }
       if(!running&&!queued){
         job.missingSince??=Date.now();
         if(Date.now()-job.missingSince>=6000){this.job=null;this.stopPolling();this.save();this.message(job.cancelPending?'Separation cancelled.':'The job left the queue. Check ComfyUI history.');this.render();}
       }
-    }catch{this.message('Connection interrupted. Checking the existing run again.');}
+    }catch{
+      if(this.job===job&&!(job.cancelRetryAvailable&&this.$('message').textContent))this.message(connectionWarning);
+    }
     finally{this.polling=false;}
   }
   render(){

@@ -516,14 +516,22 @@ export class DirectorWorkspace{
     if(this.busy()||!DIRECTOR_RATES.includes(fps)||fps===this.draft.fps)return;
     this.stopTimeline();
     const old=this.draft.fps;
+    const frames=Math.max(1,Math.round(this.draft.frames*fps/old));
     const clips=retimeClips(this.draft.clips,old,fps);
+    // A short cue can round onto the exclusive end. Fit it before checking collisions.
+    for(const [i,clip] of clips.entries()){
+      if(clip.startFrame===frames&&this.draft.clips[i].endFrame<=this.draft.frames){
+        clip.startFrame=frames-1;
+        clip.endFrame=frames;
+      }
+    }
     const shot=shotClips(clips);
     if(shot.some((clip,i)=>i&&clip.startFrame<shot[i-1].endFrame)){
       this.$('fps').value=String(old);
       this.message('These short clips would share a frame at this FPS. Space them apart or choose a higher rate.',true);
       return;
     }
-    this.draft.frames=Math.max(1,Math.round(this.draft.frames*fps/old));
+    this.draft.frames=frames;
     this.draft.playhead=Math.min(this.draft.frames,Math.round(this.draft.playhead*fps/old));
     this.draft.clips=clips;this.draft.fps=fps;
     this.updateModelRequirements();this.save();this.render();

@@ -962,7 +962,7 @@ export class PaintoutEditor{
           this.candidate=null;this.showOriginal=false;this.frameKey=null;this.w.syncAnchorControls?.(this.w.selected);finish();
           await this.frameChanged(true);this.status('Clean frame ready. Try again for another result, or continue with this one.');
         }
-        else this.status('The frame finished, but its guide card was removed. The result is available in ComfyUI history.');
+        else{finish();this.status('The frame finished, but its guide card was removed. The result is available in ComfyUI history.');}
       }
       else{const failure=entry.status?.messages?.find(m=>m[0]==='execution_error')?.[1];finish();this.status(failure?.exception_message||'Run stopped without a saved result. Your accepted frames and masks are unchanged.');}
       this.w.save();this.w.render();
