@@ -304,15 +304,18 @@ export function mountStudioSetup(creative) {
     panel.classList.add('zs-contained-packages');panel.hidden=false;panel.open=false;
     if(summary)summary.textContent='Model packages and folders';
     dialog.querySelector('section').append(panel);
+    mountedPanel.downloads=creative.mode==='image'?creative.imageModelSetup:creative.studio?.modelDownloads;
+    mountedPanel.downloads?.render?.();
   }
   function restorePackages(){
     if(!mountedPanel)return;
-    const {panel,parent,next,summary,text,popup,body,style,hidden}=mountedPanel;mountedPanel=null;
+    const {panel,parent,next,summary,text,popup,body,style,hidden,downloads}=mountedPanel;mountedPanel=null;
     panel.hidden=hidden;
     panel.classList.toggle('zc-tool-popup',popup);
     if(body&&style!=null)body.setAttribute('style',style);
     panel.open=false;panel.classList.remove('zs-contained-packages');if(summary)summary.textContent=text;
     parent.insertBefore(panel,next?.parentNode===parent?next:null);
+    downloads?.render?.();
   }
   function stop(){
     clearTimeout(timer);

@@ -390,6 +390,9 @@ export class StudioModelDownloads {
   renderWorkflow(){
     if(!this.context){this.files.append(this.el('p','Choose a workflow to see its setup.'));return;}
     const {route,files,missingNodes}=this.context;
+    // The surrounding Setup dialog owns the verified plan when this legacy
+    // chooser has no workflow-specific facts of its own.
+    if(!files.length&&!missingNodes.length&&this.panel.classList.contains('zs-contained-packages'))return;
     this.files.append(this.el('strong',this.context.label||ROUTE_NAMES[route]||'Current workflow'));
     const missing=files.filter(file=>file&&file.ready===false),keys=new Set(missing.map(fileKey));
     const candidates=this.packages.filter(pack=>(route!=='h3_director_local'||directorPack(pack))&&!pack.error&&Array.isArray(pack.files));

@@ -8,7 +8,7 @@ import {StudioImageLayers} from './studio_image_layers.js';
 import {aeIntermediateImage} from './studio_image_handoff_contract.js';
 import {PlateWorkspace} from './studio_plate.js';
 import {HDRIBuilder,environmentSize} from './studio_hdri.js';
-import {workspaceStorage} from './studio_storage.js';
+import {workspaceStorage,preferredStudioWorkspace,rememberStudioWorkspace} from './studio_storage.js';
 import {installRelightEngines} from './studio_relight.js';
 import {ImageEditInputs} from './studio_image_edit_inputs.js';
 import {ImageEditArea} from './studio_image_area.js';
@@ -86,6 +86,7 @@ const view=file=>"/view?"+new URLSearchParams({filename:file.filename,subfolder:
 export class CreativeWorkspace {
   constructor(studio,api,app){this.storage=workspaceStorage(studio);
     this.studio=studio;this.api=api;this.app=app;this.root=studio.container;
+    const classic=studio.host?.kind==='comfy'&&!studio.aeSession;
     installThumbnailPreviews(this.root);
     this.disposePopovers=installPopoverDismissal(this.root);
     const saved=read(this.storage);this.selectedImage=Number.isInteger(saved.selectedImage)?saved.selectedImage:0;this.items=Array.isArray(saved.items)?saved.items.slice(0,30):[];
@@ -107,9 +108,10 @@ export class CreativeWorkspace {
     this.setTheme(savedTheme==="light"?"light":"dark",false);
     theme.onclick=()=>this.setTheme(this.root.dataset.theme==="light"?"dark":"light");
     const home=document.createElement("section");home.className="zc-home";
-    home.innerHTML=`<div class="zc-welcome"><h1>What would you like to make?</h1><p>Choose a workspace to get started.</p><div class="zc-choices"><button type="button" data-space="image"><span class="zc-choice-copy"><strong>Image</strong><small>Create with a prompt and reference images</small></span><span class="zc-choice-arrow">${arrow()}</span></button><button type="button" data-space="video"><span class="zc-choice-copy"><strong>Video</strong><small>Transform footage or finish a viewport render</small></span><span class="zc-choice-arrow">${arrow()}</span></button></div><p class="zc-private">Local generation · your media stays on this computer</p></div>`;
+    home.innerHTML=`<div class="zc-welcome"><h1>What would you like to make?</h1><p>Choose a workspace, then open Setup to see what can run on this computer.</p><div class="zc-choices"><button type="button" data-space="image"><span class="zc-choice-copy"><strong>Image</strong><small>Create with a prompt and reference images</small></span><span class="zc-choice-arrow">${arrow()}</span></button><button type="button" data-space="video"><span class="zc-choice-copy"><strong>Video</strong><small>Transform footage or finish a viewport render</small></span><span class="zc-choice-arrow">${arrow()}</span></button></div><p class="zc-private">Nothing downloads until you confirm.</p></div>`;
     this.root.append(home);
-    if(studio.host?.kind==='comfy'&&!studio.aeSession){
+    if(classic){
+      nav.querySelector('[data-space=home]').hidden=false;
       const audioTab=document.createElement('button');audioTab.type='button';audioTab.dataset.space='audio';audioTab.textContent='Audio';
       nav.insertBefore(audioTab,nav.querySelector('#zc-open-hdr'));
       const audioCard=document.createElement('button');audioCard.type='button';audioCard.dataset.space='audio';
@@ -142,7 +144,6 @@ export class CreativeWorkspace {
     const browserConnection=document.createElement('div');
     this.$('reference-drop').after(browserConnection);
     this.browserConnection=new BrowserImageConnection(this,browserConnection);
-    home.querySelector('.zc-private').textContent='Local models or your signed-in browser accounts';
     const imageLoraSettings=document.createElement('details');imageLoraSettings.className='zc-advanced zc-image-loras';imageLoraSettings.id='zc-image-lora-settings';
     imageLoraSettings.innerHTML='<summary>Image LoRAs</summary><p class="zc-hint">Optional model-only adapters for this image. Video has separate settings.</p><label for="zc-image-lora-picker">Installed LoRA</label><select id="zc-image-lora-picker"><option value="">Open to load installed LoRAs</option></select><button type="button" id="zc-image-lora-add">Add LoRA</button><div id="zc-image-lora-list"></div><p id="zc-image-lora-message" class="zc-hint" role="status"></p>';
     page.querySelector('.zc-image-settings .zc-advanced').before(imageLoraSettings);
@@ -237,7 +238,10 @@ export class CreativeWorkspace {
     page.querySelector('.zc-image-tools').prepend(imageHistory);
     imageHistory.addEventListener('click',event=>{const button=event.target.closest('[data-view-image]');if(button){this.activateImageResult(Number(button.dataset.viewImage));imageHistory.open=false;}});
     const imageStatus=document.createElement('div');imageStatus.className='zc-image-status';imageStatus.append(this.$('progress'),this.$('message'));page.querySelector('.zc-image-scroll').after(imageStatus);
-    for(const button of this.root.querySelectorAll("[data-space]"))button.onclick=()=>this.show(button.dataset.space);
+    for(const button of this.root.querySelectorAll("[data-space]"))button.onclick=()=>{
+      if(classic)rememberStudioWorkspace(this.storage,button.dataset.space);
+      this.show(button.dataset.space);
+    };
     this.root.querySelector('#zc-open-hdr').onclick=()=>this.openHDR();
     this.$("prompt").value=this.draft.prompt||"";this.$("shape").value=IMAGE_SIZES[this.draft.shape]?this.draft.shape:"auto";
     const initialSize=IMAGE_SIZES[this.$("shape").value];this.$("width").value=this.draft.width??initialSize[0];this.$("height").value=this.draft.height??initialSize[1];
@@ -367,7 +371,7 @@ export class CreativeWorkspace {
     });
     this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
     this.workflowProgress=new StudioWorkflowProgress(this);
-    this.show("video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
+    this.show(classic?preferredStudioWorkspace(this.storage):"video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
   }
   buildVideoInspector(settings){
     const controls=this.root.querySelector(".gs-controls");
