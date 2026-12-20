@@ -31,7 +31,10 @@ export function providerSetup(model,creative) {
   if (provider==='openai' && model.apiModel && node==='ZuraOpenAIImage') {
     const api=creative.outputSettings?.openAI;
     if (api?.enabled) return plan('ready','OpenAI API enabled. Generation uses OpenAI API credits.');
-    return plan('missing','Enable the OpenAI image API in settings. Generation uses OpenAI API credits.','openai',()=>{
+    const reason=api?.state?.supported&&api.state.source==='none'
+      ? 'Add an OpenAI API key in Settings, then enable GPT Image. ChatGPT browser sign-in does not enable this API.'
+      : 'Enable the OpenAI image API in Settings. Generation uses OpenAI API credits.';
+    return plan('missing',reason,'openai',()=>{
       const panel=api?.key?.closest('details');
       if (panel) panel.open=true;
       api?.key?.focus();

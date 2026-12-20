@@ -169,6 +169,30 @@ test('Recheck refreshes the selected browser, and never silently enables a faile
  assert.equal(providerSetup(gemini,owner).state,'unverified');
 });
 
+test('Image provider setup distinguishes API keys, browser login and their allowances',()=>{
+ const apiModel={id:'flare',provider:'openai',apiModel:true,ready:true,node:'ZuraOpenAIImage'};
+ const openAI={enabled:false,state:{supported:true,source:'none'}};
+ const owner={setupScanOK:true,outputSettings:{openAI},browserConnection:{
+   states:{gemini:{state:'signed_out'},chatgpt:{state:'signed_out'}},
+   connected:()=>false,connect(){assert.fail('Setup inspection must not connect an account');}
+ }};
+ const missing=providerSetup(apiModel,owner);
+ assert.equal(missing.action,'openai');
+ assert.match(missing.reason,/Add an OpenAI API key.*ChatGPT browser sign-in does not enable/);
+ openAI.state.source='session';
+ assert.match(providerSetup(apiModel,owner).reason,/Enable.*OpenAI API credits/);
+ openAI.enabled=true;
+ assert.match(providerSetup(apiModel,owner).reason,/OpenAI API enabled.*OpenAI API credits/);
+ for(const provider of ['gemini','chatgpt']){
+   const model={id:provider,provider,ready:true};
+   assert.equal(providerSetup(model,owner).action,'browser');
+   assert.match(providerSetup(model,owner).reason,/Sign in.*browser/);
+   owner.browserConnection.connected=()=>true;
+   assert.match(providerSetup(model,owner).reason,/website allowance.*references/);
+   owner.browserConnection.connected=()=>false;
+ }
+});
+
 test('Image model, crop and loading changes clear old readiness',()=>{
  const model={value:'flux3'},camera={edit_area:{enabled:false}};
  const models=[{id:'flux3',ready:true},{id:'flux3bf16',ready:false,missing:['model.safetensors']}];
