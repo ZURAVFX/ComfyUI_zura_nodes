@@ -244,7 +244,7 @@ class SharedEngineTests(unittest.TestCase):
             graph = h3.build_h3_graph(p)
             self.assertEqual(graph['h3_shot']['inputs']['render_long_edge'], 1280)
             self.assertEqual(graph['h3_shot']['inputs']['preview_seconds'], 0)
-            self.assertEqual(graph['h3_schedule']['inputs']['steps'], 40)
+            self.assertEqual(graph['h3_schedule']['inputs']['steps'], 10)
             self.assertEqual(graph['h3_sampler']['inputs']['sampler_name'], 'euler')
             self.assertEqual(graph['h3_inpaint']['inputs']['strength'], 1.0)
             self.assertEqual(graph['h3_inpaint']['inputs']['control_video'], ['h3_depth_size',0])

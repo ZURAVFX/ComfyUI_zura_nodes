@@ -3,6 +3,7 @@
 Builds native Comfy graphs only. It never queues work, segments the source or
 purges model caches. Camera directions are approximate, not geometric solves.
 """
+from .omniref import CHECKPOINT, vsa
 from dataclasses import dataclass
 import math
 import re
@@ -20,8 +21,7 @@ PRESETS = {
     "Custom prompt only": "",
 }
 MODELS = {
-    "h3": ("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
-    "turbo": ("loras", "minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors"),
+    "h3": ("diffusion_models", CHECKPOINT),
     "crossview": ("loras", "MiniMax-H3_Ref2VA-LoRA-CrossView-Warp_v1_3500.safetensors"),
     "text": ("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     "video_vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
@@ -187,15 +187,15 @@ def build_graph(r):
     images = node("components", "GetVideoComponents", video=selected)
     audio = ["components", 1]
     images = node("performance_size", "ImageScale", image=images, upscale_method="lanczos", width=r.width, height=r.height, crop="center")
-    images = node("performance_pad", "LayerUtility: Pad Image Batch to 8n+1", images=images, multiplier=17, remainder=5)
+    images = node("performance_pad", "GenjHoldToModelLength", images=images, stride=17, remainder=5)
     still = node("camera_image", "LoadImage", image=r.camera_image)
     still = node("camera_size", "ImageScale", image=still, upscale_method="lanczos", width=r.width, height=r.height, crop="center")
     model = node("model", "UNETLoader", unet_name=MODELS["h3"][1], weight_dtype="default")
-    model = node("turbo", "LoraLoaderModelOnly", model=model, lora_name=MODELS["turbo"][1], strength_model=1.)
     model = node("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12., shift_audio=3.)
     model = node("crossview_lora", "LoraLoaderModelOnly", model=model,
                  lora_name=MODELS["crossview"][1], strength_model=float(r.crossview_lora_strength))
     model = node("attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention")
+    model = vsa(node, model)
     clip = node("text", "CLIPLoader", clip_name=MODELS["text"][1], type="minimax", device="default")
     vae = node("video_vae", "VAELoader", vae_name=MODELS["video_vae"][1])
     audio_vae = node("audio_vae", "VAELoader", vae_name=MODELS["audio_vae"][1])
@@ -215,7 +215,7 @@ def build_graph(r):
     guider = node("guider", "BasicGuider", model=model, conditioning=positive)
     noise = node("noise", "RandomNoise", noise_seed=r.seed)
     sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=8, denoise=1.)
-    sampler = node("sampler", "KSamplerSelect", sampler_name="res_multistep")
+    sampler = node("sampler", "KSamplerSelect", sampler_name="euler")
     sample = node("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler, sigmas=sigmas, latent_image=latent)
     decoded = node("decode", "VAEDecode", samples=sample, vae=vae)
     decoded = node("trim", "ImageFromBatch", image=decoded, batch_index=0, length=frames)
@@ -281,8 +281,8 @@ def build_studio_graph(project, check_asset):
 def readiness(node_mappings, get_full_path):
     sample = CameraRequest("source.mp4", camera_image="camera.png")
     graphs = {"video": build_graph(sample), "still": build_still_graph(CameraRequest("source.mp4"))}
-    result = {"presets": list(PRESETS), "max_seconds": 5, "fps": 24, "quality_verified_locally": True,
-              "verified_seconds": 2, "recipe": "crossview_distilled_8step",
+    result = {"presets": list(PRESETS), "max_seconds": 5, "fps": 24, "quality_verified_locally": False,
+              "verified_seconds": 0, "recipe": "crossview_omniref_8step",
               "requires_original_audio": True, "default_width": 768, "default_height": 448}
     for stage, graph in graphs.items():
         files = []

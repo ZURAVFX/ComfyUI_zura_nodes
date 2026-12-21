@@ -152,7 +152,7 @@ class H3ViewportRenderTests(unittest.TestCase):
 
     def test_step_defaults_and_validation(self):
         self.assertEqual(h3.sampling_steps({}, True), 8)
-        self.assertEqual(h3.sampling_steps({}, False), 40)
+        self.assertEqual(h3.sampling_steps({}, False), 10)
         for bad in (True, 3, 81, 12.5, "bad"):
             with self.subTest(value=bad), self.assertRaises(ValueError):
                 studio.clean_config({"h3_steps": bad})
@@ -215,7 +215,9 @@ class H3ViewportRenderTests(unittest.TestCase):
         self.assertIn("<Picture 5> is a close-up detail to reproduce accurately", inputs["prompt"])
         self.assertIn("Golden-hour anime train scene.", inputs["prompt"])
         self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], 8)
-        self.assertEqual(graph["h3_turbo"]["inputs"]["lora_name"], h3.H3_MODELS["h3_turbo"][1])
+        self.assertNotIn("h3_turbo", graph)
+        self.assertEqual(graph["h3_sparse"]["inputs"]["selection"], "vsa")
+        self.assertEqual(graph["h3_sampler"]["inputs"]["sampler_name"], "euler")
         self.assertNotIn("GenjLoadReviewedShot", [node["class_type"] for node in graph.values()])
         self.assertNotIn("MinimaxHailuo03ReferenceNode", [node["class_type"] for node in graph.values()])
         self.assertEqual(graph["h3_export"]["inputs"]["clip_details"], ["h3_viewport_clip", 1])

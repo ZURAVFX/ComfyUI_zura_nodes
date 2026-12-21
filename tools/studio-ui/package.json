@@ -1,1 +1,1 @@
-{"private":true,"type":"module","scripts":{"build":"node build.mjs"},"devDependencies":{"@awesome.me/webawesome":"3.14.0","@tailwindcss/cli":"4.3.3","daisyui":"5.7.50","esbuild":"0.28.2","postcss":"8.5.31","tailwindcss":"4.3.3"}}
+{"private":true,"type":"module","scripts":{"build":"node build.mjs"},"devDependencies":{"@awesome.me/webawesome":"3.14.0","@tailwindcss/cli":"4.3.3","daisyui":"5.7.50","esbuild":"0.28.2","postcss":"8.5.31","tailwindcss":"4.3.3"},"overrides":{"parse5":"8.1.1","@parse5/tools":"0.7.0"}}

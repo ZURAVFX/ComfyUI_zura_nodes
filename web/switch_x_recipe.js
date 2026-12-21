@@ -12,7 +12,7 @@ export function nativeSwitchGraph(config,source){
   const video={file:config.source,start:0,duration:Math.min(15,Math.max(2,source.duration))};
   if(file)video.audioFile=file;
   const graph=buildReferenceVideoGraph({
-    model:'ref2va',speedup:Number(config.steps)===40?'quality':'turbo',width:source.width,height:source.height,
+    model:'ref2va',speedup:Number(config.steps)===8?'turbo':'quality',width:source.width,height:source.height,
     ...(source.outputWidth&&source.outputHeight?{outputWidth:source.outputWidth,outputHeight:source.outputHeight}:{}),
     frames,steps:Number(config.steps),seed:42,images:config.refs.map(file=>({file})),videos:[video],
     audioDriver:file?'video:'+config.source:'',prompt:config.prompt.trim()||'Edit <Video 1> using the supplied location and appearance references.',

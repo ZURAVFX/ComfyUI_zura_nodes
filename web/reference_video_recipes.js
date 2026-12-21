@@ -1,3 +1,4 @@
+import {OMNIREF,omniModel} from './studio_omniref.js';
 import {frameOutputSize} from './frame_source_resolution.js';
 import {applyAvailableAttention} from './studio_attention.js';
 import {VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
@@ -5,10 +6,9 @@ import {VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 // appearance, scene, motion cues and audio. A selected picture can also anchor
 // the first frame through H3's native timeline guide.
 export const REFERENCE_VIDEO_MODELS=Object.freeze({
-  ref2va:'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+  ref2va:OMNIREF,
   viggle:'minimax_h3_ref2va_viggle_pruned_int8_convrot.safetensors',
-  turbo:'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors',
-  fasth3:'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
+  fasth3:OMNIREF,
   latentUpscaler:'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
   text:'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
   videoVae:'minimax_h3_video_vae_int8_convrot.safetensors',
@@ -45,7 +45,7 @@ export const REFERENCE_VIDEO_CAPABILITIES=Object.freeze({
     'LoadImage','ImageScale','LoadVideo','Video Slice','GetVideoComponents','H3ReferenceVideo',
     'LoadAudio','TrimAudioDuration','H3ReferenceAudio','UNETLoader','LoraLoaderModelOnly',
     'CLIPLoader','VAELoader','MiniMaxH3ReferenceToVideo','MiniMaxH3SigmaShift',
-    'ModelAttentionBackend','BasicGuider','BasicScheduler','KSamplerSelect',
+    'ModelAttentionBackend','BlockSparseAttention','BasicGuider','BasicScheduler','KSamplerSelect',
     'RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio',
     'CreateVideo','ZuraSaveProRes4444','MiniMaxH3AddGuide','EmptyAudio','AudioConcat',
   ],
@@ -54,25 +54,25 @@ export const REFERENCE_VIDEO_CAPABILITIES=Object.freeze({
 export const REFERENCE_VIDEO_PROFILES=Object.freeze({
   turbo:Object.freeze({
     id:'turbo',
-    label:'Normal H3 · 8 steps',
+    label:'OmniRef · 8 steps',
     model:'ref2va',
     speedup:'turbo',
     steps:8,
     scheduler:'simple',
-    sampler:'res_multistep',
+    sampler:'euler',
     sigmaVideo:12,
-    sigmaAudio:6,
+    sigmaAudio:3,
   }),
   quality:Object.freeze({
     id:'quality',
-    label:'Quality Ref2VA',
+    label:'OmniRef · custom steps',
     model:'ref2va',
     speedup:'quality',
-    steps:40,
-    scheduler:'beta',
-    sampler:'res_multistep',
+    steps:10,
+    scheduler:'simple',
+    sampler:'euler',
     sigmaVideo:12,
-    sigmaAudio:6,
+    sigmaAudio:3,
   }),
   progressive:Object.freeze({
     id:'progressive',label:'FastH3 · draft',model:'ref2va',speedup:'progressive',
@@ -241,9 +241,9 @@ export function validateReferenceVideoConfig(c={}){
     if(frames<profile.minFrames||frames>profile.maxFrames)throw new Error('FastH3 draft supports 2.33–5.17 seconds. Choose a supported length or switch to Normal H3.');
     if(c.refImageSize==='max')throw new Error('FastH3 draft uses Match output reference sizing. Choose Normal H3 for full reference detail.');
   }
-  const steps=Number(c.steps??(speedup==='quality'?40:8));
+  const steps=Number(c.steps??(speedup==='quality'?(model==='viggle'?40:10):8));
   if(!Number.isInteger(steps)||steps<caps.minSteps||steps>caps.maxSteps)throw new Error(`Sampling steps must be ${caps.minSteps}-${caps.maxSteps}.`);
-  if(speedup==='turbo'&&steps!==8)throw new Error('The verified H3 Turbo Ref2VA adapter uses eight sampling steps.');
+  if(speedup==='turbo'&&steps!==8)throw new Error('OmniRef uses eight sampling steps in this preset.');
   if(fast&&steps!==8)throw new Error('FastH3 draft uses eight sampling steps: four low-resolution and four full-resolution.');
   const seed=Number(c.seed??42);
   if(!Number.isSafeInteger(seed)||seed<0)throw new Error('Seed must be a positive whole number or zero.');
@@ -266,17 +266,18 @@ export function buildReferenceVideoGraph(config={},info){
     return ref(id);
   };
   const fast=c.speedup==='progressive';
-  let model=node('model','UNETLoader',{unet_name:REFERENCE_VIDEO_MODELS[fast?'fasth3':c.model],weight_dtype:'default'},fast?'Load INT8 FastH3 Omni':'Load INT8 H3 Ref2VA');
+  let model=node('model','UNETLoader',{unet_name:REFERENCE_VIDEO_MODELS[fast?'fasth3':c.model],weight_dtype:'default'},c.model==='viggle'?'Load Viggle':'Load FastH3 OmniRef');
   let positive;
-  if(c.speedup==='turbo'){
-    model=node('turbo','LoraLoaderModelOnly',{model,lora_name:REFERENCE_VIDEO_MODELS.turbo,strength_model:1},'Load 8-step Ref2VA Turbo');
+  if(!fast&&c.model==='ref2va'){
+    model=omniModel(graph,model,info);
+  }else{
+    model=node('attention','ModelAttentionBackend',{model,attention:'comfy kitchen attention'},'Comfy Kitchen attention');
+    model=node('shift','MiniMaxH3SigmaShift',{model,shift_video:12,shift_audio:fast?3:6},'Match H3 video and audio schedules');
+    if(fast)model=node('sparse','BlockSparseAttention',{
+      model,selection:'vsa','selection.keep_percent':10,start_percent:0.2,end_percent:1,
+      dense_blocks:'',min_tokens:12288,extra_tokens:256,sink_conditioning:'exact_kv_and_rows',verbose:false,
+    },'Prepare FastH3 sparse attention');
   }
-  model=node('attention','ModelAttentionBackend',{model,attention:'comfy kitchen attention'},'Comfy Kitchen attention');
-  model=node('shift','MiniMaxH3SigmaShift',{model,shift_video:12,shift_audio:fast?3:6},'Match H3 video and audio schedules');
-  if(fast)model=node('sparse','BlockSparseAttention',{
-    model,selection:'vsa','selection.keep_percent':10,start_percent:0.2,end_percent:1,
-    dense_blocks:'',min_tokens:12288,extra_tokens:256,sink_conditioning:'exact_kv_and_rows',verbose:false,
-  },'Prepare FastH3 sparse attention');
   if(c.spectrum){
     model=node('spectrum','SpectrumApplyMiniMaxH3',{
       model,enabled:true,blend_weight:0.5,degree:4,ridge_lambda:0.1,
@@ -346,8 +347,8 @@ export function buildReferenceVideoGraph(config={},info){
     followedAudio=node('followed_audio','TrimAudioDuration',{audio:padded,start_index:0,duration},'Match the vocal to the video duration');
     positive=node('vocal_guide','MiniMaxH3AddGuide',{positive,latent:ref('references',1),audio_vae:audioVae,audio:followedAudio,frame_idx:0},'Drive the performance with the selected vocal');
   }
-  const scheduler=node('scheduler','BasicScheduler',{model,scheduler:c.speedup==='turbo'?'simple':'beta',steps:c.steps,denoise:1},'Schedule H3 sampling');
-  const sampler=node('sampler','KSamplerSelect',{sampler_name:fast?'euler':'res_multistep'},'Choose H3 sampler');
+  const scheduler=node('scheduler','BasicScheduler',{model,scheduler:fast||c.model==='viggle'?'beta':'simple',steps:c.steps,denoise:1},'Schedule H3 sampling');
+  const sampler=node('sampler','KSamplerSelect',{sampler_name:c.model==='viggle'?'res_multistep':'euler'},'Choose H3 sampler');
   let samples;
   if(fast){
     const negative=node('negative','ConditioningZeroOut',{conditioning:positive},'Prepare draft conditioning');
@@ -390,7 +391,7 @@ export function referenceVideoAvailability(info={},config={}){
   ];
   if(fast)requiredNodes.push('SelfLiftH3Sampler','BlockSparseAttention','ConditioningZeroOut');
   else requiredNodes.push('BasicGuider','RandomNoise','SamplerCustomAdvanced');
-  if(speedup==='turbo')requiredNodes.push('LoraLoaderModelOnly');
+  if(!fast&&model==='ref2va')requiredNodes.push('BlockSparseAttention');
   if(config.outputWidth&&(config.outputWidth!==config.width||config.outputHeight!==config.height))requiredNodes.push('ImageScale');
   if(config.firstFrame)requiredNodes.push('ImageScale','MiniMaxH3AddGuide');
   if(config.audioDriver)requiredNodes.push('MiniMaxH3AddGuide','EmptyAudio','AudioConcat','TrimAudioDuration','H3ReferenceAudio','LoadAudio');
@@ -408,7 +409,6 @@ export function referenceVideoAvailability(info={},config={}){
     ['CLIPLoader','clip_name',REFERENCE_VIDEO_MODELS.text],
     ['VAELoader','vae_name',REFERENCE_VIDEO_MODELS.videoVae],
     ['VAELoader','vae_name',REFERENCE_VIDEO_MODELS.audioVae],
-    ...(speedup==='turbo'?[['LoraLoaderModelOnly','lora_name',REFERENCE_VIDEO_MODELS.turbo]]:[]),
     ...(fast?[['SelfLiftH3Sampler','upscaler_model',REFERENCE_VIDEO_MODELS.latentUpscaler]]:[]),
   ];
   for(const [type,key,file] of files){
@@ -420,11 +420,11 @@ export function referenceVideoAvailability(info={},config={}){
   if(model==='viggle'&&speedup==='turbo'){
     missing.push('A verified turbo adapter for the Viggle checkpoint');
   }
-  if(fast){
+  if(fast||model==='ref2va'){
     if(model!=='ref2va')missing.push('Choose the MiniMax H3 model for FastH3 draft');
-    if(info.BlockSparseAttention&&!options(info,'BlockSparseAttention','selection').some(value=>(value.key||value)==='vsa'))missing.push('ComfyUI with native FastH3 VSA attention support');
-    if(info.KSamplerSelect&&!options(info,'KSamplerSelect','sampler_name').includes('euler'))missing.push('Euler sampler');
-    if(info.BasicScheduler&&!options(info,'BasicScheduler','scheduler').includes('beta'))missing.push('Beta scheduler');
+    if(info.BlockSparseAttention?.input?.required?.selection&&!options(info,'BlockSparseAttention','selection').some(value=>(value.key||value)==='vsa'))missing.push('ComfyUI with native FastH3 VSA attention support');
+    if(info.KSamplerSelect?.input?.required?.sampler_name&&!options(info,'KSamplerSelect','sampler_name').includes('euler'))missing.push('Euler sampler');
+    if(info.BasicScheduler?.input?.required?.scheduler&&!options(info,'BasicScheduler','scheduler').includes(fast?'beta':'simple'))missing.push(fast?'Beta scheduler':'Simple scheduler');
   }
   return {
     ready:missing.length===0,

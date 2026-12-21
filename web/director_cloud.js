@@ -13,7 +13,7 @@ export const cloudControls = `
   <optgroup label="Advanced"><option value="private">Private worker</option></optgroup>
 </select>
 <select class="zdir-tool" id="zdir-local-speed" aria-label="Local H3 sampling" hidden>
-  <option value="match">Turbo · 8 steps</option><option value="quality">Turbo off · 20 steps</option>
+  <option value="match">OmniRef · 8 steps</option><option value="quality">OmniRef · 20 steps</option>
 </select>
 <details class="zdir-tool-popup zc-tool-popup" id="zdir-cloud-quality" hidden>
   <summary aria-label="Shared render quality"><span id="zdir-quality-label">Quality</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary>

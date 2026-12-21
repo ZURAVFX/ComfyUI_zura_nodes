@@ -17,7 +17,7 @@ Choose **Shared Cloud** on a supported shot or **Cloud → Shared timeline** in 
 
 ## Windows setup if Manager does not offer the release
 
-1. Download **Zura-Studio-Setup-Windows-1.5.1.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.5.1). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
+1. Download **Zura-Studio-Setup-Windows-1.6.0.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.6.0). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
 2. Close ComfyUI after your queue finishes. Double-click **Install Zura Studio.cmd** and choose your trusted **ComfyUI** folder or its Windows portable parent folder. You can also drag that folder onto the launcher.
 3. Check the folder, Python and proposed changes. Type **Y** and press Enter to continue. If Python packages are missing, setup uses the selected environment's pip and needs internet access. Setup does not download models or start cloud services.
 4. Start ComfyUI, refresh your browser and choose **Zura Studio → Setup**.
@@ -28,7 +28,7 @@ For an upgrade, setup shows the backup location beside `custom_nodes`. To roll b
 
 ## Manual installation
 
-Download **ComfyUI_zura_nodes-1.5.1.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.5.1). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
+Download **ComfyUI_zura_nodes-1.6.0.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.6.0). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
 
 For Windows portable, open Command Prompt in the portable folder and run
 
@@ -123,12 +123,13 @@ Add the files for the LTX route you intend to use:
 
 These adapter repositories can require access approval. Sign in to Hugging Face, review and accept their displayed terms if you agree, then download the exact named file to `models/loras/`.
 
-**MiniMax H3** files:
+**Local H3 video in 1.6.0**
 
-- Official Comfy-Org files: [`minimax_h3_ref2va_pruned_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors), [`qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors), [`minimax_h3_video_vae_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_video_vae_int8_convrot.safetensors), [`minimax_h3_audio_vae_fp32.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_audio_vae_fp32.safetensors), and [`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors).
-- H3 fast sampling uses [`minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors`](https://huggingface.co/drbaph/MiniMax-H3-Turbo-Lora-ComfyUI/blob/main/experimental/minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors), a community LoRA, not a Comfy-Org file.
+Choose your H3 mode, open Setup and install missing models. Studio shares one [FastH3 OmniRef INT8 checkpoint](https://huggingface.co/FastVideo/FastH3-Omni-Comfy/tree/main/diffusion_models) across local generation modes. For manual installation put `fasth3_omniref_8step_pruned_int8_convrot.safetensors` in `models/diffusion_models`. The file is 22.21 GB. Keep prior weights for saved workflows that explicitly load them. The release ZIP contains no weights.
 
-Accept the H3 community licence and any terms shown before downloading. The H3 turbo LoRA has separate community licensing.
+Use a ComfyUI build with native H3 and VSA in Block Sparse Attention. The local checks used ComfyUI 0.48.1 with Comfy Kitchen 0.2.43. Start with eight steps. Progressive draft still needs SelfLift and its upscaler. Review the [MiniMax H3 terms](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) and obtain separate rights where applicable.
+
+Shared components include [`qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors), [`minimax_h3_video_vae_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_video_vae_int8_convrot.safetensors), [`minimax_h3_audio_vae_fp32.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_audio_vae_fp32.safetensors), and [`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors).
 
 **Motion transfer, Object swap and Relight** also require [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for `DepthAnythingV2Preprocessor`. Its first use can download `depth_anything_v2_vitl.pth` into that pack's checkpoint cache; allow internet access and time for this download. H3 **Viewport to final** uses ComfyUI-KJNodes for its frame-range node. **Follow viewport camera** for clay guides and the optional **Use Blender depth pass** toggle both need the H3 FunControl Union 2.0 model in `models/model_patches/`. **Flexible camera** uses the base H3 viewport models. Studio's model checklist shows the files for the selected guide.
 

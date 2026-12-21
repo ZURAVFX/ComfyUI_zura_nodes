@@ -309,7 +309,7 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
         graph["pose_patch"] = {"class_type": "ModelPatchLoader", "inputs": {"name": CONTROL}}
     if dialogue:
         graph["source_dialogue"] = {"class_type": "LoadAudio", "inputs": {"audio": dialogue}}
-    shared = {"model", "turbo", "attention", "shift", "vae", "audio_vae", "text", "noise", "sampler", "schedule"}
+    shared = {"model", "omni_shift", "attention", "shift", "vae", "audio_vae", "text", "noise", "sampler", "schedule"}
     previous = None
     for index, (start, count, overlap) in enumerate(windows, 1):
         prompt = instructions if not performance else (

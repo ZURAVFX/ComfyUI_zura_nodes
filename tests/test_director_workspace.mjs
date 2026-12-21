@@ -19,7 +19,7 @@ for(const engine of DIRECTOR_ENGINES)for(const node of Object.values(buildDirect
 info.UNETLoader.input.required.unet_name=[[FRAME_VIDEO_MODELS.model,LTX_FRAME_VIDEO_MODELS.model]];
 info.CLIPLoader.input.required.clip_name=[[FRAME_VIDEO_MODELS.text,LTX_FRAME_VIDEO_MODELS.text]];
 info.VAELoader.input.required.vae_name=[[FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae,LTX_FRAME_VIDEO_MODELS.videoVae,LTX_FRAME_VIDEO_MODELS.audioVae]];
-info.LoraLoaderModelOnly.input.required.lora_name=[[FRAME_VIDEO_MODELS.lora]];
+for(const name of ['MiniMaxH3SigmaShift','BlockSparseAttention'])info[name]={input:{required:{}}};
 for(const engine of DIRECTOR_ENGINES)assert.equal(directorAvailability(info,{engine:engine.id}).ready,true);
 let uploadName='anchor.png';let history={},queue={queue_running:[],queue_pending:[]};const calls=[],listeners=new Map();
 const api={clientId:'director-test',apiURL:path=>path,addEventListener(type,handler){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(handler);},removeEventListener(type,handler){listeners.get(type)?.delete(handler);},fetchApi:async(path,options)=>{calls.push({path,options});assert.equal(path,'/upload/image');return{ok:true,json:async()=>({name:uploadName,subfolder:'zura_director'})};}};

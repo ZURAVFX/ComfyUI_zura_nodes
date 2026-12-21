@@ -34,7 +34,7 @@ NODES = {
     "H3ReferenceAudio", "H3ReferenceVideo", "ImageScale", "KSamplerSelect",
     "LoadAudio", "LoadImage", "LoadVideo", "LoraLoaderModelOnly", "MiniMaxH3AddGuide",
     "MiniMaxH3ContextWindows", "MiniMaxH3FunControlNetApply", "MiniMaxH3ReferenceToVideo",
-    "MiniMaxH3SigmaShift", "ModelAttentionBackend", "ModelPatchLoader", "RandomNoise",
+    "MiniMaxH3SigmaShift", "ModelAttentionBackend", "BlockSparseAttention", "ModelPatchLoader", "RandomNoise",
     "SamplerCustomAdvanced", "TrimAudioDuration", "UNETLoader", "VAEDecode", "VAEDecodeAudio",
     "VAEEncode", "VAELoader", "Video Slice", "ZuraComfyLinkRateAudio", "ZuraH3LockReferenceAudio",
     "ZuraH3SourceStructure", "ZuraSwitchXGuide", "ZuraSwitchXNativeReference",
@@ -55,7 +55,7 @@ MODEL_FIELDS = {
 DEPTH_REPOSITORY = "depth-anything/Depth-Anything-V2-Large"
 DEPTH_FILENAME = "depth_anything_v2_vitl.pth"
 DEPTH_KEY = ("aux_checkpoints", DEPTH_REPOSITORY + "/" + DEPTH_FILENAME)
-RECIPES = ("h3_reference_core", "h3_control", "h3_dmd_ref2va", "switchx_face_refine", "switchx_colab_depth")
+RECIPES = ("h3_reference_core", "h3_control", "switchx_face_refine", "switchx_colab_depth")
 
 
 def progress(message):

@@ -4,29 +4,23 @@ Builds native API graphs only. Studio exposes the approved short audio recipe.
 This route uses source-latent masking AND explicit crop compositing; it is not
 the qualified full-frame character pipeline or a promise of native inpainting.
 """
+from .omniref import CHECKPOINT, vsa
 from dataclasses import dataclass
 import math
 import re
 
 
 MODELS = {
-    "base": ("UNETLoader", "unet_name", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
+    "base": ("UNETLoader", "unet_name", CHECKPOINT),
     "text": ("CLIPLoader", "clip_name", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     "video_vae": ("VAELoader", "vae_name", "minimax_h3_video_vae_fp16.safetensors"),
     "audio_vae": ("VAELoader", "vae_name", "minimax_h3_audio_vae_fp32.safetensors"),
     "sam": ("CheckpointLoaderSimple", "ckpt_name", "sam3.1_multiplex_fp16.safetensors"),
     "background": ("LoadBackgroundRemovalModel", "bg_removal_name", "birefnet.safetensors"),
 }
-# Preserve the supplied combination for the first comparison. These are not
-# face-identity LoRAs, and stacking them is not an established speed benchmark.
 LORAS = (
-    ("acceleration", "MiniMax-H3-FL2VA-Acc-8Step.safetensors", .75),
-    ("taomate", "minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors", .5),
-    ("turbo4", "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors", .5),
     ("camera", "camera_motion_h3_lora_v1_1000_pruned.safetensors", .5),
 )
-SIGMA_CURVE = ('{"points":[[0,1,1],[1,1,1],[1,0,1]],"interpolation":"smooth",'
-               '"tension":1,"endpointsLocked":true,"snapToSteps":true}')
 
 
 @dataclass(frozen=True)
@@ -87,8 +81,8 @@ def build_graph(request: HeadSwapRequest):
     # H3's VAE encodes whole 17-frame chunks after its first five frames.
     # Without padding, a 48-frame input decodes to only 39 frames. Repeat the
     # final source frame to the next valid length, then trim AFTER uncropping.
-    images = node("pad", "LayerUtility: Pad Image Batch to 8n+1", images=images,
-                  multiplier=17, remainder=5)
+    images = node("pad", "GenjHoldToModelLength", images=images,
+                  stride=17, remainder=5)
     sam = node("sam", "CheckpointLoaderSimple", ckpt_name=MODELS["sam"][2])
     face_text = node("face_text", "CLIPTextEncode", clip=["sam", 1], text=request.selection_prompt)
     track = node("track", "SAM3_VideoTrack", images=images, model=sam, conditioning=face_text,
@@ -119,7 +113,8 @@ def build_graph(request: HeadSwapRequest):
     for key, filename, strength in LORAS:
         model = node(key, "LoraLoaderModelOnly", model=model, lora_name=filename, strength_model=strength)
     raw_model = model
-    model = node("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12., shift_audio=1.5)
+    model = node("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12., shift_audio=3.)
+    model = vsa(node, model)
     clip = node("text", "CLIPLoader", clip_name=MODELS["text"][2], type="minimax", device="default")
     vae = node("video_vae", "VAELoader", vae_name=MODELS["video_vae"][2])
     audio_vae = node("audio_vae", "VAELoader", vae_name=MODELS["audio_vae"][2])
@@ -143,8 +138,8 @@ def build_graph(request: HeadSwapRequest):
                   latent_mask=["latent_mask", 2], audio_mode="keep", fps=24., ramp_ticks=0, ramp_out_ticks=0, ramp_shape="cosine")
     guider = node("guider", "BasicGuider", model=model, conditioning=conditioning)
     noise = node("noise", "RandomNoise", noise_seed=request.seed)
-    sampler = node("sampler", "KSamplerSelect", sampler_name="sa_solver_pece")
-    sigmas = node("sigmas", "NKDSigmasCurve", curve_data=SIGMA_CURVE, steps=8, max_sigma=1.)
+    sampler = node("sampler", "KSamplerSelect", sampler_name="euler")
+    sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=8, denoise=1.)
     samples = node("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler,
                    sigmas=sigmas, latent_image=latent)
     decoded = node("decode", "VAEDecode", samples=samples, vae=vae)

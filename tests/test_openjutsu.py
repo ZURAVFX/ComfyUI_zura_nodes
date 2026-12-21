@@ -20,6 +20,11 @@ class OpenJutsuTests(unittest.TestCase):
         checked = []
         graph = module.build_graph(p, checked.append)
         self.assertEqual(checked, [p["source"], p["character"]])
+        self.assertEqual(graph["31"]["inputs"]["resolution"], "480")
+        self.assertEqual(graph["4"]["inputs"]["selection"], "vsa")
+        self.assertEqual(graph["801"]["inputs"]["sampler_name"], "euler")
+        self.assertIn("omniref", graph["1"]["inputs"]["unet_name"])
+        self.assertFalse(any("turbo" in n["inputs"].get("lora_name", "") for n in graph.values()))
         self.assertFalse(graph["803"]["inputs"]["use_anchor"])
         self.assertTrue(graph["803"]["inputs"]["use_mask"])
         self.assertNotIn("anchor", graph["803"]["inputs"])

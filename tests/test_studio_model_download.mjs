@@ -8,7 +8,7 @@ globalThis.document=document;
 const paths=[];
 const pack={id:'wan_animate_2',name:'Wan Animate 2',note:'Separate nodes required.',remaining_bytes:1000000000,
   files:[{repo:'Comfy-Org/Wan-Animate-2',filename:'model.safetensors',size_bytes:1000000000,installed:false}]};
-const availablePackages=['sam31','fasth3_draft','h3_reference_core','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_dmd_ref2va','h3_first_last','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_outpaint','ltx25_in_outpaint','ltx_control','h3_int8_vae','h3_control','h3_crossview','flux3_klein','qwen2511','qwen21'];
+const availablePackages=['sam31','fasth3_draft','h3_reference_core','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_first_last','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_outpaint','ltx25_in_outpaint','ltx_control','h3_int8_vae','h3_control','h3_crossview','flux3_klein','qwen2511','qwen21'];
 availablePackages.push('ltx_alpha', 'ltx25_ingredients', 'ltx25_day_to_night', 'ltx25_water_simulation',
   'ltx25_colorization', 'ltx25_restore', 'ltx25_deblur', 'ltx25_decompression', 'ltx25_pixel_x2',
   'ltx25_slow_motion', 'ltx25_cinemagraph', 'ltx25_distillation', 'ltx25_temporal_x2');
@@ -97,14 +97,14 @@ component.setContext({route:'openjutsu',files:[],missingNodes:['H3CharacterSwapC
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/akatz-labs/h3-character-swap-tool/tree/0670e4fdf95adf2262caa4b81afed2a9c4ae4b7b/worker_nodes/h3_character_swap'));
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/Comfy-Org/comfy-openjutsu/blob/70ec62df0eda7c58697ea3ac2050588513651583/build/h3_character_swap.patch'));
 assert.match(component.files.textContent,/compatibility patch before installation/);assert.doesNotMatch(component.files.textContent,/Other nodes:/);
-component.packages=[{...pack,id:'h3_dmd_ref2va',name:'H3 eight-step adapter',license_url:'https://huggingface.co/RunningHubAI/rh-minimax-h3-dmd-ref2va-8step-turbo-pruned.safetensors-lora',files:[{folder:'loras',filename:'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors',repo:'RunningHubAI/test',size_bytes:2285989092,installed:false}]}];
-component.setContext({route:'h3',files:[{folder:'loras',filename:'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors',ready:false}],missingNodes:[]});
-assert.match(component.files.textContent,/H3 eight-step adapter/);
+component.packages=[{...pack,id:'h3_reference_core',name:'H3 OmniRef',license_url:'https://huggingface.co/RunningHubAI/rh-minimax-h3-dmd-ref2va-8step-turbo-pruned.safetensors-lora',files:[{folder:'diffusion_models',filename:'fasth3_omniref_8step_pruned_int8_convrot.safetensors',repo:'RunningHubAI/test',size_bytes:2285989092,installed:false}]}];
+component.setContext({route:'h3',files:[{folder:'diffusion_models',filename:'fasth3_omniref_8step_pruned_int8_convrot.safetensors',ready:false}],missingNodes:[]});
+assert.match(component.files.textContent,/H3 OmniRef/);
 assert.match(component.files.textContent,/2.29 GB/);
 assert.match(component.files.textContent,/Install missing models/);
-component.packages=[{...pack,id:'h3_taomate',name:'H3 TaoMate adapter',remaining_bytes:181697688,files:[{folder:'loras',filename:'minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors',repo:'Kijai/MiniMax-H3_comfy',size_bytes:181697688,installed:false}]}];
-component.setMissingContext('h3_head_swap',['minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors']);
-assert.match(component.files.textContent,/H3 TaoMate adapter/);assert.match(component.files.textContent,/0.18 GB/);
+component.packages=[{...pack,id:'h3_head_adapters',name:'Camera motion adapter',remaining_bytes:181697688,files:[{folder:'loras',filename:'camera_motion_h3_lora_v1_1000_pruned.safetensors',repo:'Kijai/MiniMax-H3_comfy',size_bytes:181697688,installed:false}]}];
+component.setMissingContext('h3_head_swap',['camera_motion_h3_lora_v1_1000_pruned.safetensors']);
+assert.match(component.files.textContent,/Camera motion adapter/);assert.match(component.files.textContent,/0.18 GB/);
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://huggingface.co/Kijai/MiniMax-H3_comfy'));
 component.packages=[pack];
 component.select.value='wan_animate_2';component.render();

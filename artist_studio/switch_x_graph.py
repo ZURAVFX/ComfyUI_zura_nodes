@@ -3,12 +3,12 @@
 from math import ceil, isfinite
 
 from .resolution import resolution_size
+from .omniref import CHECKPOINT, vsa
 
-DIFFUSION = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+DIFFUSION = CHECKPOINT
 TEXT = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
 VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
 AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
-TURBO = "minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors"
 CONTROL = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 MAX_PIXELS = 8_388_608
 
@@ -71,14 +71,11 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
         return [key, 0]
 
     model = add("model", "UNETLoader", unet_name=DIFFUSION, weight_dtype="default")
-    if steps == 8:
-        model = add(
-            "turbo", "LoraLoaderModelOnly", model=model, lora_name=TURBO, strength_model=1.0
-        )
     model = add(
         "attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention"
     )
-    model = add("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=6.0)
+    model = add("omni_shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=3.0)
+    model = vsa(add, model, "shift")
     vae = add("vae", "VAELoader", vae_name=VIDEO_VAE)
     if masked:
         source_latent = add("source_latent", "VAEEncode", pixels=["plates", 0], vae=vae)
@@ -114,12 +111,12 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
         latent_image=["scene", 1],
         noise=add("noise", "RandomNoise", noise_seed=seed),
         guider=add("guide", "BasicGuider", model=model, conditioning=positive),
-        sampler=add("sampler", "KSamplerSelect", sampler_name="res_multistep"),
+        sampler=add("sampler", "KSamplerSelect", sampler_name="euler"),
         sigmas=add(
             "schedule",
             "BasicScheduler",
             model=["shift", 0],
-            scheduler="simple" if steps == 8 else "beta",
+            scheduler="simple",
             steps=steps,
             denoise=1.0,
         ),

@@ -133,7 +133,7 @@ class ModelDownloadTest(unittest.TestCase):
 
     def test_ph3_package_reuses_h3_base_without_video_only_components(self):
         package = downloads.CATALOG['ph3_image_edit']
-        self.assertEqual(package['files'][0], downloads.CATALOG['h3_first_last']['files'][0])
+        self.assertEqual(package['files'][0]['filename'], 'minimax_h3_fl2va_pruned_int8_convrot.safetensors')
         self.assertEqual(len(package['files']), 5)
         self.assertEqual(sum(f['size_bytes'] for f in package['files']), 37918538036)
         self.assertFalse(any('audio' in f['filename'] or 'turbo' in f['filename'] for f in package['files']))
@@ -190,15 +190,15 @@ class ModelDownloadTest(unittest.TestCase):
         self.assertIn('SelfLift', packages['fasth3_draft']['note'])
         h3core = packages['h3_reference_core']['files']
         self.assertEqual({f['filename'] for f in h3core}, {
-            'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+            'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
             'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
             'minimax_h3_video_vae_int8_convrot.safetensors',
             'minimax_h3_audio_vae_fp32.safetensors'})
         self.assertTrue(all(len(f['revision']) == 40 and len(f['sha256']) == 64 for f in h3core))
-        self.assertEqual(packages['h3_first_last']['files'][0]['filename'], 'minimax_h3_fl2va_pruned_int8_convrot.safetensors')
+        self.assertEqual(packages['h3_first_last']['files'][0]['filename'], 'fasth3_omniref_8step_pruned_int8_convrot.safetensors')
         self.assertEqual(packages['ltx25_text_int8']['files'][0]['filename'], 'gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors')
         self.assertTrue(packages['ltx25_clean_plate']['gated'])
-        self.assertEqual({f['filename'] for f in packages['h3_head_adapters']['files']}, {'minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors', 'camera_motion_h3_lora_v1_1000_pruned.safetensors'})
+        self.assertEqual({f['filename'] for f in packages['h3_head_adapters']['files']}, {'camera_motion_h3_lora_v1_1000_pruned.safetensors'})
         taomate=packages['h3_taomate']['files'][0]
         self.assertEqual(taomate['filename'],'minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors')
         self.assertEqual(taomate['size_bytes'],181697688)

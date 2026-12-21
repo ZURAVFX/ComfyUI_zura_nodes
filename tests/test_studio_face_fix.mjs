@@ -21,13 +21,13 @@ assert.deepEqual(g.stitch.inputs.masks,['masks',0]);
 assert.deepEqual(g.save.inputs.selection,['source',1]);
 assert.ok(faceFixAvailability().missing.includes('SAM3_VideoTrack'));
 const info=Object.fromEntries(Object.values(g).map(n=>[n.class_type,{input:{required:{}}}]));
-for(const [key,input] of [['base','unet_name'],['text','clip_name'],['vae','vae_name'],['audio_vae','vae_name'],['turbo','lora_name'],['sam','ckpt_name']]){
+for(const [key,input] of [['base','unet_name'],['text','clip_name'],['vae','vae_name'],['audio_vae','vae_name'],['sam','ckpt_name']]){
   const node=g[key];const all=info[node.class_type].input.required[input]?.[1]?.options||[];
   info[node.class_type].input.required[input]=['COMBO',{options:[...all,'models/'+node.inputs[input]]}];
 }
 assert.deepEqual(faceFixAvailability(info),{ready:true,missing:[]});
 assert.match(buildFaceFixGraph(c,info).base.inputs.unet_name,/^models\//);
-info.LoraLoaderModelOnly.input.required.lora_name=[['local/minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors'],{}];
+assert.equal(g.turbo,undefined);assert.equal(g.sparse.inputs.selection,'vsa');
 assert.ok(faceFixAvailability(info).ready);
 assert.equal(faceFixOutput({outputs:{save:{videos:[{filename:'test.mp4',type:'output'}]}}},c).repaired.filename,'test.mp4');
 assert.equal(faceFixOutput({outputs:{save:{videos:[{filename:'test.mp4',type:'temp'}]}}},c),null);

@@ -157,7 +157,7 @@ fastProgress({detail:{prompt_id:'ref-job',value:3,max:8}});assert.match(fastUi.$
 fastProgress({detail:{prompt_id:'ref-job',value:5,max:8}});assert.match(fastUi.$('progress-title').textContent,/Full-resolution step 1 of 4/);
 assert.doesNotMatch(fastUi.$('progress-detail').textContent,/left in low-resolution/,'The ETA clock resets at the resolution transition');
 fastUi.job=null;fastUi.$('speedup').value='turbo';fastUi.$('speedup').dispatchEvent(new window.Event('change'));
-assert.equal(fastUi.$('profile-note').hidden,true);assert.equal(fastUi.$('length').querySelector('[value="141"]').disabled,false);assert.equal(fastUi.page.querySelector('[data-add="videos"]').disabled,false);assert.ok(fastUi.build().turbo);
+assert.equal(fastUi.$('profile-note').hidden,true);assert.equal(fastUi.$('length').querySelector('[value="141"]').disabled,false);assert.equal(fastUi.page.querySelector('[data-add="videos"]').disabled,false);assert.equal(fastUi.build().sparse.inputs.selection,"vsa");
 fastUi.close();
 console.log('Reference video UI: independent state, native ingredients, batch limits, image paste, removal, reference timing, submission, owned progress/cancel and draft recovery pass.');
 

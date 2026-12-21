@@ -189,7 +189,7 @@ export class ArtistStudio {
         <label id="gs-trim-start"><span class="gs-label">Start at <small>seconds</small></span><input id="gs-start" type="number" min="0" max="86400" step="0.1" value="0"/></label>
         <details class="gs-advanced"><summary>Output, speed and memory</summary><div class="gs-advanced-body"><p class="gs-note" id="gs-output-note"></p><div class="gs-note" id="gs-system-guidance" aria-live="polite"><p id="gs-hardware-note">Checking this system…</p><p id="gs-limit-note"></p><p id="gs-speed-note"></p><p id="gs-memory-note"></p><p>Measured on an RTX 4080 with 16 GB VRAM and 64 GB RAM. Other systems vary.</p></div></div></details>
         <label id="gs-sampling-setting" hidden><span id="gs-sampling-label" class="gs-label">Detail level</span><select id="gs-quality"><option value="fast">Fast · accelerated model</option><option value="detailed">Detailed · full sampling</option></select><small id="gs-quality-note">Changes sampling effort, while resolution and clip length stay as selected.</small></label>
-        <label id="gs-h3-steps-setting" hidden><span class="gs-label">H3 sampling steps</span><input id="gs-h3_steps" type="number" min="4" max="80" step="1" value="8"/><small id="gs-h3-steps-note">8 recommended with Turbo. More steps take longer.</small></label>
+        <label id="gs-h3-steps-setting" hidden><span class="gs-label">H3 sampling steps</span><input id="gs-h3_steps" type="number" min="4" max="80" step="1" value="8"/><small id="gs-h3-steps-note">8 recommended for OmniRef. More steps take longer.</small></label>
         <p id="gs-h3-setting" class="gs-note" hidden></p><p id="gs-ltx-setting" class="gs-note" hidden></p>
         <label class="gs-checkbox"><input id="gs-remove_text" type="checkbox"/><span>Remove on-screen text</span></label>
         <label id="gs-preserve-identity-setting" class="gs-checkbox" hidden><input id="gs-preserve_identity" type="checkbox"/><span>Preserve face identity<small>Adds source moments from early, middle and late in the clip as H3 identity references. It can help retain the same face and apparent age; it is guidance, not a hard lock.</small></span></label>
@@ -1461,7 +1461,7 @@ export class ArtistStudio {
     if(this.$("image_prompt"))this.$("image_prompt").value=this.config.image_prompt || "";
     this.$("camera_preset").value=this.config.camera_preset || "Left three-quarter";
     this.$("camera_prompt").value=this.config.camera_prompt || "";
-    this.$("h3_steps").value=this.config.h3_steps || (this.config.quality==="fast"?8:40);
+    this.$("h3_steps").value=this.config.h3_steps || (this.config.quality==="fast"?8:10);
     this.$("sampling-setting").hidden=!["h3","wan"].includes(this.config.engine);
     this.syncAttentionBackend();
     const canTest=this.config.engine==="h3" && this.config.workflow_mode==="swap" && this.config.scope==="person" && !this.config.audio_id && !this.config.h3_head_swap;
@@ -1498,8 +1498,8 @@ export class ArtistStudio {
     if(note)note.textContent=selected!=="native" && !available[selected]
       ?"This backend is unavailable. Install its nodes or choose Native."
       :selected==="sage_sol"?"Sparse attention can change detail. Check faces and motion."
-      :selected==="kitchen"?"Uses Comfy Kitchen attention for this shot."
-      :"Keeps the model’s default attention.";
+      :selected==="kitchen"?"Uses OmniRef video sparse attention with Kitchen for dense layers."
+      :"Uses OmniRef video sparse attention with the default dense backend.";
   }
   async reset() {
     this.creative?.videoComposer?.attachmentPreview.close();
@@ -1791,15 +1791,15 @@ export class ArtistStudio {
     }
     this.syncAttentionBackend();
     this.$("sampling-label").textContent=h3Quality?"H3 sampling mode":"Detail level";
-    this.$("h3-steps-note").textContent=this.config.quality==="fast"?"8 steps recommended with Turbo. Custom counts are unbenchmarked.":"40 steps is the standard default. Lower counts run faster; check the result.";
+    this.$("h3-steps-note").textContent=this.config.quality==="fast"?"OmniRef uses 8 steps by default.":"OmniRef uses 10 steps here. More steps can change motion.";
 
-    this.$("quality").querySelector('option[value="fast"]').textContent=h3Quality?"Fast · 8 steps (recommended)":"Fast · accelerated model";
-    this.$("quality").querySelector('option[value="detailed"]').textContent=h3Quality?"Detailed · 40 steps":"Detailed · full sampling";
+    this.$("quality").querySelector('option[value="fast"]').textContent=h3Quality?"OmniRef · 8 steps (recommended)":"Fast · accelerated model";
+    this.$("quality").querySelector('option[value="detailed"]').textContent=h3Quality?"OmniRef · 10 steps":"Detailed · full sampling";
     this.$("quality-note").textContent=h3Quality&&this.config.quality==="detailed"?"Standard sampling can take tens of minutes with 16 GB VRAM. Set the step count below; more steps do not guarantee better quality.":"Fast is the tested starting point. Resolution and clip length stay as selected.";
     this.$("h3-setting").hidden=true;this.$("ltx-setting").hidden=true;
     this.$("engine-hint").textContent={
       wan:"Precise masked replacement. Retains original acting; can create a new speech performance.",
-      h3:"Expressive faces and native dubbing. Guided replacement; surroundings may change.",
+      h3:"FastH3 OmniRef. Guided replacement with native audio. Surroundings may change.",
       local:"Body-guided character recreation and native dubbing. Regenerates the whole frame; up to five seconds.",
       seedance:"Paid generation using Comfy credits."
     }[this.config.engine] || "";
@@ -1843,7 +1843,7 @@ export class ArtistStudio {
       const workflowLimit=viewport?(this.config.engine==="h3"?3592/24:this.config.engine==="local"?15:30):guide.workflow_max_custom_seconds;
       this.$("duration").max=String(viewport?workflowLimit:guide.workflow_max_custom_seconds);
       this.$("limit-note").textContent=`Start with ${guide.start_seconds} seconds at ${startSize}. ${this.config.engine==="wan"?"Custom clips: up to 30 seconds; original length uses sections.":`Clip limit: ${workflowLimit} seconds, including Original clip length.`} Tested: ${guide.tested}.`;
-      this.$("speed-note").textContent=this.config.engine==="h3" && this.config.h3_steps && this.config.h3_steps!==(this.config.quality==="fast"?8:40)
+      this.$("speed-note").textContent=this.config.engine==="h3" && this.config.h3_steps && this.config.h3_steps!==(this.config.quality==="fast"?8:10)
         ?`Custom H3 sampling: ${this.config.h3_steps} steps. This count has no measured time or quality benchmark.`
         :guide.quality_guidance?.[this.config.quality]?.reference_speed || guide.reference_speed;
       this.$("memory-note").textContent=this.config.engine==="seedance"?"Generation runs with the paid provider; local VRAM does not set its limits.":"All three local models were tested on a 16 GB GPU with 64 GB RAM. Lower-memory systems are unqualified and may need shorter clips, lower resolution or slower offloading. VRAM alone cannot establish your maximum resolution. LTX's measured peak was about 15.6 GB; exact Wan/H3 peaks were not captured.";

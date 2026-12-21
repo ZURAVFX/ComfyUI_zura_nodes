@@ -1,5 +1,13 @@
 # H3 attention and speed
 
+## Studio 1.6.0
+
+Start with eight Euler steps, simple scheduling and video/audio shifts 12 and 3. OmniRef uses VSA on eligible long sequences. Short sequences can use dense attention. Kitchen selects the dense backend. The optional Sage + Sol override has its own attention path.
+
+## Earlier releases
+
+The measurements and Turbo recipes below predate OmniRef as the local default.
+
 In Studio, select **MiniMax H3 → More controls → H3 attention**. Native preserves existing projects. Comfy Kitchen changes dense attention; Sage + Sol is an experimental sparse-attention option that can change detail. Optional choices are disabled when their nodes are missing. Restart ComfyUI after installing the backend update, then reload Studio.
 
 ## Local measurements, 13 October 2026

@@ -9,7 +9,6 @@ export function h3Packages(mode, c = {}) {
     throw Error('Use Local for this H3 workflow.');
   }
   const ref = ['h3_reference_core'];
-  const turbo = [...ref, 'h3_dmd_ref2va'];
   switch (mode) {
     case 'director':
       if (c.timedGuides === true) return ['h3_first_last'];
@@ -19,19 +18,18 @@ export function h3Packages(mode, c = {}) {
       const guide = c.h3_viewport_guide ?? 'reference';
       if (!['reference','clay','depth'].includes(guide) ||
           !/^(take|preview)_(quality|fast)$/.test(c.h3_preset ?? 'take_quality')) break;
-      const base = c.h3_preset?.endsWith('_fast') ? turbo : ref;
-      return c.still || guide === 'reference' ? base : [...base,'h3_control'];
+      return c.still || guide === 'reference' ? ref : [...ref,'h3_control'];
     }
     case 'camera':
       if (c.stage === 'still' && !c.provider) return ['h3_camera_still'];
-      if (c.stage === 'video') return [...turbo,'h3_crossview'];
+      if (c.stage === 'video') return [...ref,'h3_crossview'];
       break;
     case 'references':
       if (c.model === 'viggle') throw Error('Viggle needs a separate verified checkpoint. Do not install the default H3 model instead.');
       if (c.model !== 'ref2va') break;
       if (c.speedup === 'progressive') return ['fasth3_draft'];
       if (c.speedup === 'quality') return ref;
-      if (c.speedup === 'turbo') return turbo;
+      if (c.speedup === 'turbo') return ref;
       break;
     case 'extend_length':
       if (['h3_extend_turbo','h3_extend_quality'].includes(c.model)) return [c.model];
@@ -84,12 +82,8 @@ function directorSetup(creative) {
 
 export function viewportRequirements(status, c, union) {
   const route = union ? 'h3_viewport_union' : 'h3_viewport';
-  const quality = ['take_quality','preview_quality'].includes(c.h3_preset);
-  const files = status?.model_files?.[route]?.filter(file=>!quality || file.filename !== 'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors');
-  const nodes = status?.['missing_'+route+'_nodes']?.filter(node=>!quality || node !== 'LoraLoaderModelOnly');
-  const ready = quality && files?.length === (union ? 5 : 4) && nodes
-    ? !nodes.length && files.every(file=>file.ready === true) : status?.engine_ready?.[route];
-  return {ready,model_files:files,missing_nodes:nodes};
+  return {ready:status?.engine_ready?.[route],model_files:status?.model_files?.[route],
+    missing_nodes:status?.['missing_'+route+'_nodes']};
 }
 
 function setup(name,packId,packIds,check,refresh) {

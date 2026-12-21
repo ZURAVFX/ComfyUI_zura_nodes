@@ -43,7 +43,7 @@ export class SwitchXWorkspace {
       link.href=new URL('./studio_switch_x.css',import.meta.url).href;doc.head.append(link);
     }
     this.page.innerHTML=`<div class="zs-switch-shell">
-      <header class="zs-switch-heading"><h2 data-mode-title>Zura SwitchX</h2><span>MiniMax H3 Ref2VA</span></header>
+      <header class="zs-switch-heading"><h2 data-mode-title>Zura SwitchX</h2><span>FastH3 OmniRef</span></header>
       <section class="zs-switch-player" aria-label="Shot viewer">
         <div class="zs-switch-monitor"><video controls playsinline data-preview hidden></video>
           <svg data-crop-overlay hidden aria-hidden="true" preserveAspectRatio="xMidYMid meet"><rect data-crop-outline fill="none" vector-effect="non-scaling-stroke"/></svg>
@@ -91,7 +91,7 @@ export class SwitchXWorkspace {
           <output data-crop-size class="zs-switch-size" aria-live="polite" hidden></output>
         </section>
         <details class="zs-switch-advanced"><summary>Render settings</summary><div class="zs-switch-settings">
-          <label>Sampling<select data-steps><option value="8">8 steps · Turbo</option><option value="40">40 steps · Ref2VA</option></select></label>
+          <label>Sampling<select data-steps><option value="8">8 steps · OmniRef</option><option value="10">10 steps · OmniRef</option><option value="40">40 steps · custom</option></select></label>
           <label data-framing-setting hidden title="Corrects small framing drift in locked shots. Turn off for deliberate camera movement."><input type="checkbox" data-stabiliseframing> Stabilise framing</label>
           <label data-edit-margin>Replacement margin (px)<input data-replacementmargin type="number" min="0" max="128" step="1"></label><label data-mask-only>Source detail<input data-structurestrength type="range" min="0" max="1" step=".01"></label>
           <label data-mask-only><input type="checkbox" data-depthguide> Source depth guidance</label>

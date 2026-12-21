@@ -22,7 +22,7 @@ MEDIA_FIELDS = {
     "ZuraSwitchXDeliverSegments": ("source", "audio_file"),
 }
 CLASSES = set(MEDIA_FIELDS) | set("""
-UNETLoader LoraLoaderModelOnly ModelAttentionBackend MiniMaxH3SigmaShift CLIPLoader VAELoader
+UNETLoader LoraLoaderModelOnly ModelAttentionBackend BlockSparseAttention MiniMaxH3SigmaShift CLIPLoader VAELoader
 MiniMaxH3ReferenceToVideo MiniMaxH3AddGuide ImageScale H3ReferenceAudio H3ReferenceVideo
 GetVideoComponents TrimAudioDuration EmptyAudio AudioConcat BasicScheduler KSamplerSelect
 BasicGuider RandomNoise SamplerCustomAdvanced VAEDecode VAEDecodeAudio CreateVideo ZuraSaveProRes4444

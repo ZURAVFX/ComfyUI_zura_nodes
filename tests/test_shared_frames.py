@@ -36,9 +36,9 @@ class SharedFramesTests(unittest.TestCase):
           if (recipe.id==='h3')shots.more={...c,steps:20};
           if (recipe.id==='wan')shots.tiled={...c,lowMemoryDecode:true,fastFp8:false};
           const current=cases[recipe.id]={};
-          for (const [key,shot] of Object.entries(shots))current[key]=recipe.build(shot);
-          current.noPatch=recipe.build(c,{});
-          current.pytorch=recipe.build(c,{ModelAttentionBackend:{input:{required:{attention:[['pytorch attention']]}}}});
+          for (const [key,shot] of Object.entries(shots))current[key]=recipe.build(shot,undefined,{shared:true});
+          current.noPatch=recipe.build(c,{},{shared:true});
+          current.pytorch=recipe.build(c,{ModelAttentionBackend:{input:{required:{attention:[['pytorch attention']]}}}},{shared:true});
         }
         console.log(JSON.stringify(cases));
         """
