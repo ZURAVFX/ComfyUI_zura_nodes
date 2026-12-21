@@ -18,6 +18,12 @@ def bundle(target, archives, version):
         assert f'__version__ = "{label}"' in contents["__init__.py"].decode()
         releases[tree_digest((n, sha(raw)) for n, raw in contents.items())] = label
         if label == version:
+            manifest = json.loads(contents["web/studio_host_manifest.json"])
+            if manifest.get("backendVersion") != version or manifest.get("uiVersion") != version:
+                raise ValueError("Studio host version differs from the node ZIP")
+            for name, fingerprint in {**manifest["entrySha256"], **manifest["assetSha256"]}.items():
+                if "web/" + name not in contents or sha(contents["web/" + name]) != fingerprint:
+                    raise ValueError(f"Studio host asset differs from the manifest in this node ZIP: {name}")
             # Comfy CLI packages only tracked files. Fail before distribution
             # if a newly imported runtime module was left out of the node ZIP.
             pack = HERE.parents[1]

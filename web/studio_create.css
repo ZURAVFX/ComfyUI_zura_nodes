@@ -135,7 +135,8 @@
 #genj-studio[data-workspace] .zc-nav button[aria-current=page]{background:var(--gs-panel);color:var(--zc-text)}
 #genj-studio[data-workspace] .gs-status:before{background:var(--gs-accent)}
 #genj-studio[data-workspace] :is(.zc-home,.zc-image-page){overscroll-behavior:none}
-#genj-studio[data-workspace=home] .zc-home{overflow:hidden;padding:clamp(20px,5vh,56px) 24px}
+#genj-studio[data-workspace=home] .zc-home{overflow:auto;place-items:safe center;padding:clamp(20px,5vh,56px) 24px}
+#genj-studio[data-workspace=home] .zrn-restart-wrap{display:none}
 #genj-studio .zc-welcome h1{font-size:clamp(27px,3vw,38px);font-weight:560;letter-spacing:-.04em}
 #genj-studio .zc-welcome>p{max-width:46ch;line-height:1.6}
 #genj-studio .zc-choices{grid-template-columns:minmax(0,1fr);margin:26px 0 18px;border-top:1px solid var(--gs-line)}

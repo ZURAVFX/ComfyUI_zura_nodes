@@ -97,6 +97,22 @@ class ExternalStorageTests(unittest.TestCase):
             self.assertEqual(setting.info()['folders'],[str(a)])
             self.assertEqual(setting.info()['download_to'],str(a))
 
+    def test_storage_actions_merge_with_other_tabs_without_dropping_folders(self):
+        import concurrent.futures
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);a,b,c=(root/name for name in ('first','second','third'))
+            for folder in (a,b,c): folder.mkdir()
+            setting=storage.ModelFolders(Folders(),root/'storage.json')
+            setting.change('add',str(a))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda folder: setting.change('add',str(folder)),(b,c)))
+            self.assertEqual(set(setting.info()['folders']),{str(a),str(b),str(c)})
+            setting.change('destination','')
+            setting.change('remove',str(b))
+            self.assertEqual(set(setting.info()['folders']),{str(a),str(c)})
+            self.assertEqual(setting.info()['download_to'],'/comfy/models')
+            self.assertTrue(b.is_dir(),'Removing a search location never deletes it')
+
     def test_external_model_root_is_preferred_persisted_and_reversible(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);external=root/'shared';external.mkdir();config=root/'user/storage.json';folders=Folders()

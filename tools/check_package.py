@@ -1,5 +1,6 @@
 """Validate release metadata and distributable assets without loading models."""
 import ast
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -128,6 +129,21 @@ host_manifest = json.loads(Path('web/studio_host_manifest.json').read_text(encod
 assert host_manifest['hostSchema'] == 1 and host_manifest['uiVersion'] == version and host_manifest['backendVersion'] == version
 assert host_manifest['entries'] == {'comfy': 'studio.js', 'ae': 'studio_ae.html'}
 assert f'STUDIO_UI_VERSION="{version}"' in Path('web/studio_host_version.js').read_text(encoding='utf-8')
+web = Path('web')
+host_excluded = {'node_modules', 'workflows', 'workflow', 'private', 'work', 'tests', 'vendor'}
+host_sources = sorted(
+    path.relative_to(web).as_posix() for path in web.rglob('*')
+    if path.is_file() and path.suffix in {'.js', '.css', '.html'}
+    and not set(path.relative_to(web).parts[:-1]).intersection(host_excluded)
+)
+assert host_manifest['sourceFiles'] == host_sources, 'Host asset list is stale; run node tools/studio-ui/build-manifest.mjs'
+host_digest = sha256()
+for asset in host_sources:
+    host_digest.update(asset.encode('utf-8') + b'\0')
+    host_digest.update((web / asset).read_bytes().replace(b'\r\n', b'\n') + b'\0')
+assert host_manifest['sourceSha256'] == host_digest.hexdigest(), 'Host source digest is stale; rebuild the Studio manifest'
+for name, digest in {**host_manifest['entrySha256'], **host_manifest['assetSha256']}.items():
+    assert sha256((web / name).read_bytes()).hexdigest() == digest, f'Host asset bytes changed: {name}; rebuild the Studio manifest'
 for asset in ('web/multicam_angle_gallery.js', 'web/anyangle_english.js', 'multicam_v3.py',
               'multicam_v4_clean.py', 'h3_single_angle.py',
               'idv2v_control.py', 'klein_look.py'):

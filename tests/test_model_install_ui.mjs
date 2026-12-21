@@ -33,17 +33,28 @@ assert.equal(refreshed,2,'Check setup refreshes workflow readiness after manual 
 setup.dispose();
 const requests=[];let updates=0;
 let folders=['/external/models'],target=folders[0];
-const storage=new ModelStorage(document.body,async(path,body)=>{requests.push([path,body]);if(body){folders=body.folders;target=body.download_to;}return {folders,external:target,default:'/comfy/models',download_to:target||'/comfy/models'};},()=>updates++);
+const storage=new ModelStorage(document.body,async(path,body)=>{
+ requests.push([path,body]);
+ if(body?.operation==='add'){folders=[...new Set([...folders,body.value])];target=body.value;}
+ if(body?.operation==='destination')target=body.value;
+ if(body?.operation==='remove'){folders=folders.filter(x=>x!==body.value);if(target===body.value)target='';}
+ return {folders,external:target,default:'/comfy/models',download_to:target||'/comfy/models'};
+},()=>updates++);
+const savedAfterRefresh=[];
+document.body.addEventListener('zura-model-folders-saved',event=>{
+ if(event.target===storage.root)savedAfterRefresh.push(updates);
+});
 assert.equal(requests.length,0,'Storage discovery is passive until opened');
 await storage.load();assert.equal(storage.$('target').value,'/external/models');
 storage.$('path').value='/shared/models';await storage.$('save').onclick();
-assert.deepEqual(requests.at(-1),['/model-folders',{folders:['/external/models','/shared/models'],download_to:'/shared/models'}]);assert.equal(updates,1);
+assert.deepEqual(requests.at(-1),['/model-folders',{operation:'add',value:'/shared/models'}]);assert.equal(updates,1);
+assert.deepEqual(savedAfterRefresh,[1],'An open Setup dialog can rescan after its model catalogue refreshes');
 storage.$('target').value='/external/models';await storage.$('target').onchange();
-assert.deepEqual(requests.at(-1),['/model-folders',{folders:['/external/models','/shared/models'],download_to:'/external/models'}]);assert.equal(updates,2);
+assert.deepEqual(requests.at(-1),['/model-folders',{operation:'destination',value:'/external/models'}]);assert.equal(updates,2);
 storage.$('target').value='';await storage.$('target').onchange();
-assert.equal(requests.at(-1)[1].download_to,'');assert.equal(storage.folders.length,2,'Choosing the normal destination keeps external search folders');
+assert.equal(requests.at(-1)[1].value,'');assert.equal(storage.folders.length,2,'Choosing the normal destination keeps external search folders');
 await storage.$('folders').querySelector('button').onclick();
-assert.deepEqual(requests.at(-1)[1],{folders:['/shared/models'],download_to:''});
+assert.deepEqual(requests.at(-1)[1],{operation:'remove',value:'/external/models'});
 assert.equal(storage.$('save').disabled,false);
 
 // Opening the storage panel can overlap a save or another refresh. A stale
@@ -51,15 +62,15 @@ assert.equal(storage.$('save').disabled,false);
 let resolveOldLoad;
 const delayedStorage=new ModelStorage(document.body,async(path,body)=>{
  if(!body)return await new Promise(resolve=>{resolveOldLoad=resolve;});
- return {folders:body.folders,external:body.download_to,default:'/comfy/models'};
+ return {folders:[body.value],external:body.value,default:'/comfy/models'};
 });
 const oldLoad=delayedStorage.load();
-await delayedStorage.save(['/new/models'],'/new/models');
+await delayedStorage.save('add','/new/models');
 resolveOldLoad({folders:['/old/models'],external:'/old/models',default:'/comfy/models'});
 await oldLoad;
 assert.equal(delayedStorage.$('target').value,'/new/models','An older load cannot overwrite a saved destination');
 
-const refreshFailure=new ModelStorage(document.body,async(path,body)=>({folders:body.folders,external:body.download_to,default:'/comfy/models'}),async()=>{throw Error('offline');});
+const refreshFailure=new ModelStorage(document.body,async(path,body)=>({folders:[body.value],external:body.value,default:'/comfy/models'}),async()=>{throw Error('offline');});
 refreshFailure.loaded=true;refreshFailure.$('path').value='/saved/models';
 await refreshFailure.add();
 assert.equal(refreshFailure.target,'/saved/models');
