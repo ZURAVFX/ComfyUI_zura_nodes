@@ -83,7 +83,10 @@ assert.equal(studio.$('live-preview-image').getAttribute('src'),'data:image/webp
 studio.project.phase='done';studio.renderLiveH3Preview(false);
 assert.equal(studio.$('live-preview').hidden,true,'Live samples are hidden after the render completes');
 studio.project=null;studio.config.engine='wan';
-assert.equal(studio.container.dataset.workspace,'video','Studio opens directly in the working video canvas');
+assert.equal(studio.container.dataset.workspace,'home','A fresh Studio starts at workspace choices');
+assert.equal(studio.container.querySelector('.zc-nav [data-space=home]').hidden,false);
+studio.container.querySelector('.zc-home [data-space=video]').click();
+assert.equal(studio.container.dataset.workspace,'video','The Video choice opens the working canvas');
 assert.equal(studio.container.querySelectorAll('#gs-primary').length,1);
 assert.ok(studio.$('primary').closest('.gs-composer'));
 assert.ok(studio.container.querySelector('.gs-settings').closest('.zc-video-settings'));

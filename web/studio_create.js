@@ -8,7 +8,7 @@ import {StudioImageLayers} from './studio_image_layers.js';
 import {aeIntermediateImage} from './studio_image_handoff_contract.js';
 import {PlateWorkspace} from './studio_plate.js';
 import {HDRIBuilder,environmentSize} from './studio_hdri.js';
-import {workspaceStorage} from './studio_storage.js';
+import {workspaceStorage,preferredStudioWorkspace,rememberStudioWorkspace} from './studio_storage.js';
 import {installRelightEngines} from './studio_relight.js';
 import {ImageEditInputs} from './studio_image_edit_inputs.js';
 import {ImageEditArea} from './studio_image_area.js';
@@ -16,7 +16,7 @@ import {IMAGE_AREA_NODE_TYPES,smartCropCapabilities} from './studio_image_area_g
 import {StudioModelDownloads} from './studio_model_download.js';
 import {ModelAccess,importModelFile} from './studio_model_access.js';
 import {resolutionSize,editableDimension} from './studio_resolution.js';
-import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageAvailability,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
+import {IMAGE_MODELS,IMAGE_SIZES,buildImageGraph,imageSetupTypes,imageAvailability,activeImageReferenceNodes,imageDimensions,imageResolutionPlan} from "./image_recipes.js";
 import {modelRasterOptions} from './source_model_resolution.js';
 import {isStudioOpenAI,OPENAI_QUALITIES,studioOpenAIBackgroundField,studioAPIChoice} from './studio_openai.js';
 import {VideoComposer,composerIcons} from "./studio_composer.js";
@@ -86,6 +86,7 @@ const view=file=>"/view?"+new URLSearchParams({filename:file.filename,subfolder:
 export class CreativeWorkspace {
   constructor(studio,api,app){this.storage=workspaceStorage(studio);
     this.studio=studio;this.api=api;this.app=app;this.root=studio.container;
+    const classic=studio.host?.kind==='comfy'&&!studio.aeSession;
     installThumbnailPreviews(this.root);
     this.disposePopovers=installPopoverDismissal(this.root);
     const saved=read(this.storage);this.selectedImage=Number.isInteger(saved.selectedImage)?saved.selectedImage:0;this.items=Array.isArray(saved.items)?saved.items.slice(0,30):[];
@@ -107,9 +108,10 @@ export class CreativeWorkspace {
     this.setTheme(savedTheme==="light"?"light":"dark",false);
     theme.onclick=()=>this.setTheme(this.root.dataset.theme==="light"?"dark":"light");
     const home=document.createElement("section");home.className="zc-home";
-    home.innerHTML=`<div class="zc-welcome"><h1>What would you like to make?</h1><p>Choose a workspace to get started.</p><div class="zc-choices"><button type="button" data-space="image"><span class="zc-choice-copy"><strong>Image</strong><small>Create with a prompt and reference images</small></span><span class="zc-choice-arrow">${arrow()}</span></button><button type="button" data-space="video"><span class="zc-choice-copy"><strong>Video</strong><small>Transform footage or finish a viewport render</small></span><span class="zc-choice-arrow">${arrow()}</span></button></div><p class="zc-private">Local generation · your media stays on this computer</p></div>`;
+    home.innerHTML=`<div class="zc-welcome"><h1>What would you like to make?</h1><p>Choose a workspace, then open Setup to see what can run on this computer.</p><div class="zc-choices"><button type="button" data-space="image"><span class="zc-choice-copy"><strong>Image</strong><small>Create with a prompt and reference images</small></span><span class="zc-choice-arrow">${arrow()}</span></button><button type="button" data-space="video"><span class="zc-choice-copy"><strong>Video</strong><small>Transform footage or finish a viewport render</small></span><span class="zc-choice-arrow">${arrow()}</span></button></div><p class="zc-private">Nothing downloads until you confirm.</p></div>`;
     this.root.append(home);
-    if(studio.host?.kind==='comfy'&&!studio.aeSession){
+    if(classic){
+      nav.querySelector('[data-space=home]').hidden=false;
       const audioTab=document.createElement('button');audioTab.type='button';audioTab.dataset.space='audio';audioTab.textContent='Audio';
       nav.insertBefore(audioTab,nav.querySelector('#zc-open-hdr'));
       const audioCard=document.createElement('button');audioCard.type='button';audioCard.dataset.space='audio';
@@ -142,7 +144,6 @@ export class CreativeWorkspace {
     const browserConnection=document.createElement('div');
     this.$('reference-drop').after(browserConnection);
     this.browserConnection=new BrowserImageConnection(this,browserConnection);
-    home.querySelector('.zc-private').textContent='Local models or your signed-in browser accounts';
     const imageLoraSettings=document.createElement('details');imageLoraSettings.className='zc-advanced zc-image-loras';imageLoraSettings.id='zc-image-lora-settings';
     imageLoraSettings.innerHTML='<summary>Image LoRAs</summary><p class="zc-hint">Optional model-only adapters for this image. Video has separate settings.</p><label for="zc-image-lora-picker">Installed LoRA</label><select id="zc-image-lora-picker"><option value="">Open to load installed LoRAs</option></select><button type="button" id="zc-image-lora-add">Add LoRA</button><div id="zc-image-lora-list"></div><p id="zc-image-lora-message" class="zc-hint" role="status"></p>';
     page.querySelector('.zc-image-settings .zc-advanced').before(imageLoraSettings);
@@ -237,7 +238,10 @@ export class CreativeWorkspace {
     page.querySelector('.zc-image-tools').prepend(imageHistory);
     imageHistory.addEventListener('click',event=>{const button=event.target.closest('[data-view-image]');if(button){this.activateImageResult(Number(button.dataset.viewImage));imageHistory.open=false;}});
     const imageStatus=document.createElement('div');imageStatus.className='zc-image-status';imageStatus.append(this.$('progress'),this.$('message'));page.querySelector('.zc-image-scroll').after(imageStatus);
-    for(const button of this.root.querySelectorAll("[data-space]"))button.onclick=()=>this.show(button.dataset.space);
+    for(const button of this.root.querySelectorAll("[data-space]"))button.onclick=()=>{
+      if(classic)rememberStudioWorkspace(this.storage,button.dataset.space);
+      this.show(button.dataset.space);
+    };
     this.root.querySelector('#zc-open-hdr').onclick=()=>this.openHDR();
     this.$("prompt").value=this.draft.prompt||"";this.$("shape").value=IMAGE_SIZES[this.draft.shape]?this.draft.shape:"auto";
     const initialSize=IMAGE_SIZES[this.$("shape").value];this.$("width").value=this.draft.width??initialSize[0];this.$("height").value=this.draft.height??initialSize[1];
@@ -367,7 +371,7 @@ export class CreativeWorkspace {
     });
     this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
     this.workflowProgress=new StudioWorkflowProgress(this);
-    this.show("video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
+    this.show(classic?preferredStudioWorkspace(this.storage):"video");this.renderGallery();this.render();void this.outputSettings.openAI.refresh();
   }
   buildVideoInspector(settings){
     const controls=this.root.querySelector(".gs-controls");
@@ -710,7 +714,7 @@ export class CreativeWorkspace {
     if(this.loading){await this.modelsReady;return;}this.loading=true;let modelsFinished;this.modelsReady=new Promise(resolve=>{modelsFinished=resolve;});
     this.setupScanOK=true;
     try{
-      const types=[...new Set(IMAGE_MODELS.flatMap(m=>Object.values(buildImageGraph({model:m.id,prompt:"check",references:m.minReferences?[{file:"availability-check.png",width:1024,height:1024}]:[]})).map(n=>n.class_type)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
+      const types=[...new Set(IMAGE_MODELS.flatMap(m=>["flux2","flux3"].includes(m.type)?[...imageSetupTypes(m),...imageSetupTypes(m,true)]:imageSetupTypes(m)).concat("ReferenceMultiLatent","LoadImage",IMAGE_AREA_NODE_TYPES))];
       const parts=await Promise.all(types.map(t=>this.fetch("/object_info/"+t).catch(error=>{if(error.status===404)return {};throw error;})));
       const nodeInfo=Object.assign({},...parts);this.imageAreaCapabilities=smartCropCapabilities(nodeInfo);this.allImageModels=imageAvailability(nodeInfo);
       const catalogueRequest=this.fetch('/zura/studio/model-downloads').catch(()=>null);
@@ -814,7 +818,7 @@ export class CreativeWorkspace {
     const shared=this.sharedImage?.sync(c,busy);
     this.hasImagePrompt=!!c.prompt.trim();
     const areaMissing=c.edit_area?.enabled?(this.imageAreaCapabilities?.missing||[]):[];
-    const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing])];
+    const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing,...activeImageReferenceNodes(m,c.references)])];
     if(m&&!shared&&(!m.provider||areaMissing.length)){
       this.imageModelSetup?.setMissingContext('image',imageMissing,m.name);
       if(this.mode==='image')this.studio.modelDownloads?.setMissingContext('image',imageMissing,m.name);
@@ -867,7 +871,7 @@ export class CreativeWorkspace {
     else if(!this.browserConnection.connected(m))reason='Connect your browser account to use '+m.name+'.';
     else if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))reason='Add the main image you want to edit.';
     else if(c.references.length>m.maxReferences)reason=m.maxReferences?`Keep up to ${m.maxReferences} reference images for ${m.name}.`:`Remove the references or choose a model with image support.`;
-    else if(c.references.length&&!m.referenceReady)reason='Choose a model with reference support or update its required nodes.';
+    else if(c.references.length&&!m.referenceReady)reason=m.missingReferenceNodes?.length?'Reference images need: '+m.missingReferenceNodes.join(', ')+(m.edit?'.':'. Remove references to create from text only.'):'Choose a model with reference support or update its required nodes.';
     else if(c.references.length<(m.minReferences||0))reason='Add the required reference image.';
     else if(c.edit_area?.enabled&&!this.imageAreaCapabilities?.available)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup to check Smart Image Crop and Stitch, or choose Whole image.':'Set up Smart Image Crop and Stitch in Models or choose Whole image.';
     else if(error)reason=error;
@@ -890,7 +894,7 @@ export class CreativeWorkspace {
     const max=m?.maxReferences||0;
     this.$("add-references").disabled=busy||!max||!m?.referenceReady||this.references.length>=max;
     this.$("clear-references").hidden=!this.references.length;this.$("clear-references").disabled=busy;
-    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!m?.referenceReady?"Update ComfyUI for reference image support.":`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
+    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!m?.referenceReady?(m?.missingReferenceNodes?.length?"Reference images need: "+m.missingReferenceNodes.join(", ")+".":"Update ComfyUI for reference image support."):`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
     if(this.imageOperation==='edit'&&m?.referenceReady&&!this.uploading)this.$('reference-hint').textContent=`${this.references.length} / ${max} · Image 1: source to edit. Extra images: references. Drop or Ctrl+V.`;
     if(this.references.length>max)this.$("reference-hint").textContent=`This model accepts ${max} references. Remove some or choose another model.`;
     const keepReferencesOpen=this.imageOperation==='edit'&&this.$('reference-list').querySelector('.zi-references')?.open;
@@ -1053,7 +1057,8 @@ export class CreativeWorkspace {
   }
   attachPreparedImageReference(ref,{main=false}={}){
     const model=this.models.find(value=>value.id===this.config().model),replace=this.imageOperation==='edit'&&(main||this.editMainMissing);
-    if(!model?.referenceReady||this.references.length+(replace&&!this.editMainMissing&&this.references.length?0:1)>model.maxReferences)throw Error('This model has no room for another reference. Your previous images are retained.');
+    if(!model?.referenceReady)throw Error(model?.missingReferenceNodes?.length?'Reference images need: '+model.missingReferenceNodes.join(', ')+'. Your previous images are retained.':'This model cannot accept reference images. Your previous images are retained.');
+    if(this.references.length+(replace&&!this.editMainMissing&&this.references.length?0:1)>model.maxReferences)throw Error('This model has no room for another reference. Your previous images are retained.');
     if(replace){if(this.editMainMissing||!this.references.length)this.references.unshift(ref);else this.references[0]=ref;this.editMainMissing=false;}else this.references.push(ref);
     this.save();this.message('Original retained. The model uses a separate 8-bit sRGB input.');this.render();
   }

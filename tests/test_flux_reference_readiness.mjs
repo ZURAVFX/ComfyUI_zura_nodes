@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {IMAGE_MODELS,imageAvailability,imageSetupTypes} from '../web/image_recipes.js';
+const m=IMAGE_MODELS.find(m=>m.id==='flux3');
+const info=Object.fromEntries(imageSetupTypes(m,true).map(t=>[t,{input:{required:{}}}]));
+for(const t of imageSetupTypes(m))info[t]??={input:{required:{}}};
+info.UNETLoader.input.required.unet_name=[[m.model]];
+info.CLIPLoader.input.required={type:[[m.type]],clip_name:[[m.text,m.upsampler]]};
+info.VAELoader.input.required.vae_name=[[m.vae]];
+const probe=id=>imageAvailability(info).find(m=>m.id===id);
+assert.equal(probe('flux3').referenceReady,true);
+delete info.BatchImagesNode;
+assert.equal(probe('flux3').ready,true);
+assert.equal(probe('flux3').referenceReady,false);
+assert.deepEqual(probe('flux3').missingReferenceNodes,['BatchImagesNode']);
+assert.equal(probe('flux3edit').ready,false);
+console.log('FLUX optional reference readiness OK');

@@ -3,6 +3,8 @@ import {coreProfile} from './studio_core_profile.js';
 import {groupMissingNodes} from './studio_node_setup.js';
 import {ModelStorage} from './studio_model_storage.js';
 import {ModelAccess,importModelFile} from './studio_model_access.js';
+const setupComplete='Setup complete. This model is ready.';
+const setupIncomplete='Setup is incomplete. Check the selected workflow’s additional requirements.';
 // Model packages are allowlisted by the backend. Fetching the list never starts a download.
 const PACKAGE_IDS=['switchx_face_refine','ltx_paint_vfx','panorama_hdri','ltx25_camera','panorama_geometry','openjutsu_h3','sam31','fasth3_draft','h3_reference_core','h3_extend_turbo','h3_extend_quality','wan_animate_2','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_dmd_ref2va','h3_int8_vae','h3_control','h3_crossview','h3_first_last','h3_ripple','h3_plate_fill','ltx_ripple','ltx_alpha','relayvsr_x2','relayvsr_x2_bf16','seedvr2_7b_x2','ltx25_latent_x2','ltx25_tiled_x2','ltx25_hdr_refine_x2','ltx25_core','ltx25_full_vae','ltx25_refine','ltx25_sdr_hdr','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_ingredients','ltx25_day_to_night','ltx25_water_simulation','ltx25_colorization','ltx25_restore','ltx25_deblur','ltx25_decompression','ltx25_pixel_x2','ltx25_slow_motion','ltx25_cinemagraph','ltx25_distillation','ltx25_temporal_x2','ltx25_outpaint','ltx25_in_outpaint','ltx_control','flux2_klein_start','flux2_klein_9b','flux2_klein_9b_bf16','flux3_klein','flux3_klein_bf16','zimage_turbo','qwen2511','qwen21','flux2_dev','ph3_image_edit'];
 const ROUTE_NAMES={panorama:'Change camera angle',openjutsu:'OpenJutsu character replacement',wan2:'Wan Animate 2',wan:'Wan 2.2 character replacement',wan21_relight:'Wan 2.1 relight',h3_camera:'H3 camera angle',h3_head_swap:'H3 head swap',h3_viewport:'H3 viewport to final',h3:'MiniMax H3',local:'LTX 2.5',local_scene:'LTX 2.5 whole scene',h3_first_last:'H3 first & last frame',ltx_first_last:'LTX first & last frame',wan_first_last:'Wan first & last frame',h3_reference:'H3 reference video',ltx_outpaint_hdr_long:'LTX long HDR frame extension',ltx_outpaint_hdr:'LTX HDR frame extension',ltx_outpaint_expand:'LTX frame extension',ltx_outpaint_black:'LTX black-area fill',ltx_outpaint_long:'LTX long frame extension',paintout_targeted:'Targeted paintout',paintout_full:'Full-scene clean plate',hdr_sdr:'SDR to HDR',hdr_native:'HDR to HDR',ltx_hdr_endpoints:'LTX native HDR first and last frame'};
@@ -218,12 +220,15 @@ export class StudioModelDownloads {
     const plan=this.workflowPlan(),missing=this.context?.files?.some(f=>f.ready===false),nodes=this.context?.missingNodes?.length||0;
     const installingSelected=this.jobMatchesPlan(plan);
     const background=!!this.job&&!installingSelected;
-    const ready=!!this.context&&!missing&&!nodes;
+    // A workflow can require extras (such as speech or enhancement) outside its base file list.
+    const ready=!!this.context&&this.context.ready!==false&&!missing&&!nodes;
+    if(!ready&&this.setupCheck===setupComplete)this.setupCheck='';
     this.quick.hidden=!this.job&&!this.starting&&!missing&&!nodes&&!this.setupCheck;
     this.quick.querySelector('[data-quick-title]').textContent=this.job?'Downloading '+this.jobLabel():
       (ROUTE_NAMES[this.context?.route]||'This mode')+' · setup';
     this.quick.querySelector('[data-quick-size]').textContent=background&&ready?'Selected model is ready to use.':
-      !missing&&!this.job?(nodes?'Model files found. Required nodes are not loaded in this ComfyUI session.':'All required files and extensions are available.'):
+      !missing&&!this.job?(nodes?'Model files found. Required nodes are not loaded in this ComfyUI session.':
+        ready?'All required files and extensions are available.':'Workflow readiness not confirmed.'):
       plan.blocked?conflictHint:this.packages.length?plan.files.length+' missing file'+(plan.files.length===1?'':'s')+' · '+gb(plan.bytes)+' to download'+
         (nodes?' · extensions also needed':'')+(plan.manual.length?' · some files need manual setup':''):'Checking download sizes…';
     const button=this.quick.querySelector('[data-quick-install]');
@@ -260,7 +265,8 @@ export class StudioModelDownloads {
       const files=this.context?.files.filter(file=>file.ready===false).length||0;
       const nodes=this.context?.missingNodes.length||0;
       const pending=[files&&`${files} model file${files===1?'':'s'}`,nodes&&`${nodes} required feature${nodes===1?'':'s'}`].filter(Boolean);
-      this.setupCheck=pending.length?`Still missing: ${pending.join(' and ')}.`:'Setup complete. This model is ready.';
+      this.setupCheck=pending.length?`Still missing: ${pending.join(' and ')}.`:
+        !this.context||this.context.ready===false?setupIncomplete:setupComplete;
       this.detailsOpen=pending.length>0;
       if(!nodes)this.rippleRestartNeeded=false;
     }catch(error){this.setupCheck=error.message;}
@@ -384,6 +390,9 @@ export class StudioModelDownloads {
   renderWorkflow(){
     if(!this.context){this.files.append(this.el('p','Choose a workflow to see its setup.'));return;}
     const {route,files,missingNodes}=this.context;
+    // The surrounding Setup dialog owns the verified plan when this legacy
+    // chooser has no workflow-specific facts of its own.
+    if(!files.length&&!missingNodes.length&&this.panel.classList.contains('zs-contained-packages'))return;
     this.files.append(this.el('strong',this.context.label||ROUTE_NAMES[route]||'Current workflow'));
     const missing=files.filter(file=>file&&file.ready===false),keys=new Set(missing.map(fileKey));
     const candidates=this.packages.filter(pack=>(route!=='h3_director_local'||directorPack(pack))&&!pack.error&&Array.isArray(pack.files));

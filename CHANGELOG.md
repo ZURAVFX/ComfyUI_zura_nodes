@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.1 — Local setup and FLUX references
+- New ComfyUI profiles start at Home; existing drafts and last workspace are kept.
+- Setup refreshes after a model folder change and reports missing requirements without showing a false ready state. Saving a folder no longer replaces another tab’s changes.
+- FLUX Create and Edit check their reference nodes before enabling image inputs and distinguish missing references from available text-only generation.
+- Paid rendering, native After Effects handoff and H3 Extend behavior are unchanged from 1.5.0.
+
 ## 1.5.0 - 19 December 2026
 
 - Render H3 and LTX 2.5 Director shots on shared Comfy Cloud with timed stills, direction, motion guides and audio. The standard queue uses Comfy Credits per job. A private deployment is optional.
