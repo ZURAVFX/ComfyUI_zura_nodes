@@ -1,12 +1,12 @@
 {
   "1": {
     "inputs": {
-      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "unet_name": "fasth3_omniref_8step_pruned_int8_convrot.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",
     "_meta": {
-      "title": "H3 Ref2VA \u00b7 INT8"
+      "title": "FastH3 OmniRef INT8"
     }
   },
   "2": {
@@ -37,17 +37,24 @@
     }
   },
   "4": {
+    "class_type": "BlockSparseAttention",
     "inputs": {
-      "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
-      "strength_model": 1,
       "model": [
         "3",
         0
-      ]
+      ],
+      "selection": "vsa",
+      "selection.keep_percent": 10.0,
+      "start_percent": 0.0,
+      "end_percent": 1.0,
+      "dense_blocks": "",
+      "min_tokens": 12288,
+      "extra_tokens": 0,
+      "sink_conditioning": "exact_kv_and_rows",
+      "verbose": false
     },
-    "class_type": "LoraLoaderModelOnly",
     "_meta": {
-      "title": "FL2V Turbo \u00b7 8-step LoRA"
+      "title": "OmniRef video sparse attention"
     }
   },
   "6": {
@@ -58,7 +65,7 @@
     },
     "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Qwen \u00b7 H3 text encoder"
+      "title": "Qwen · H3 text encoder"
     }
   },
   "7": {
@@ -85,7 +92,7 @@
     },
     "class_type": "LoadImage",
     "_meta": {
-      "title": "2 \u00b7 Character reference"
+      "title": "2 · Character reference"
     }
   },
   "30": {
@@ -94,12 +101,12 @@
     },
     "class_type": "LoadVideo",
     "_meta": {
-      "title": "1 \u00b7 Source performance video"
+      "title": "1 · Source performance video"
     }
   },
   "31": {
     "inputs": {
-      "resolution": 768,
+      "resolution": "768",
       "duration_seconds": 5.0,
       "video": [
         "trim",
@@ -108,7 +115,7 @@
     },
     "class_type": "H3CharacterSwapPrepareVideo",
     "_meta": {
-      "title": "Prepare \u00b7 24 fps / pixel budget"
+      "title": "Prepare · 24 fps / pixel budget"
     }
   },
   "58": {
@@ -130,7 +137,7 @@
     },
     "class_type": "CheckpointLoaderSimple",
     "_meta": {
-      "title": "SAM 3.1 \u00b7 model"
+      "title": "SAM 3.1 · model"
     }
   },
   "101": {
@@ -143,7 +150,7 @@
     },
     "class_type": "CLIPTextEncode",
     "_meta": {
-      "title": "4 \u00b7 Find the subject"
+      "title": "4 · Find the subject"
     }
   },
   "102": {
@@ -157,7 +164,7 @@
     },
     "class_type": "ImageFromBatch",
     "_meta": {
-      "title": "Detection frame \u00b7 first frame"
+      "title": "Detection frame · first frame"
     }
   },
   "103": {
@@ -234,7 +241,7 @@
     },
     "class_type": "SAM3_TrackToMask",
     "_meta": {
-      "title": "Selected track \u2192 mask"
+      "title": "Selected track → mask"
     }
   },
   "107": {
@@ -267,7 +274,7 @@
     },
     "class_type": "H3CharacterSwapRecoverMasks",
     "_meta": {
-      "title": "Recover empty frames \u00b7 same as app"
+      "title": "Recover empty frames · same as app"
     }
   },
   "110": {
@@ -288,7 +295,7 @@
     },
     "class_type": "H3CharacterSwapExpandMask",
     "_meta": {
-      "title": "Expand mask \u00b7 matches the app"
+      "title": "Expand mask · matches the app"
     }
   },
   "800": {
@@ -322,13 +329,13 @@
       "audio_guide": true,
       "steps": 8,
       "cfg": 1,
-      "sampler_name": "er_sde",
-      "scheduler": "normal",
+      "sampler_name": "euler",
+      "scheduler": "simple",
       "activation_memory_gib": 17
     },
     "class_type": "H3CharacterSwapSettings",
     "_meta": {
-      "title": "5 \u00b7 Prompt & audio guide"
+      "title": "5 · Prompt & audio guide"
     }
   },
   "803": {
@@ -389,7 +396,7 @@
     },
     "class_type": "H3CharacterSwapWindowPlan",
     "_meta": {
-      "title": "Continuation \u00b7 window / history"
+      "title": "Continuation · window / history"
     }
   },
   "806": {
@@ -409,7 +416,7 @@
     },
     "class_type": "H3CharacterSwapController",
     "_meta": {
-      "title": "6 \u00b7 Generate character swap"
+      "title": "6 · Generate character swap"
     }
   },
   "807": {
@@ -426,7 +433,7 @@
     },
     "class_type": "H3CharacterSwapAssemble",
     "_meta": {
-      "title": "7 \u00b7 Result with source audio"
+      "title": "7 · Result with source audio"
     }
   },
   "850": {
@@ -440,7 +447,7 @@
     },
     "class_type": "LoraLoaderModelOnly",
     "_meta": {
-      "title": "Character Swap \u00b7 V1 LoRA"
+      "title": "Character Swap · V1 LoRA"
     }
   },
   "trim": {

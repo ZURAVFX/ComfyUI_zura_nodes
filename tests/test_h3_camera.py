@@ -4,10 +4,13 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('zura_h3_camera_test', ROOT/'artist_studio/h3_camera.py')
-camera = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = camera
-spec.loader.exec_module(camera)
+import types
+import importlib
+package = types.ModuleType("studio_fixture")
+package.__path__ = [str(ROOT / "artist_studio")]
+sys.modules.setdefault("studio_fixture", package)
+camera = importlib.import_module("studio_fixture.h3_camera")
+
 
 
 class CameraGraphTests(unittest.TestCase):
@@ -16,11 +19,11 @@ class CameraGraphTests(unittest.TestCase):
 
     def test_native_distilled_sampling_and_weights(self):
         graph = camera.build_graph(self.request())
-        self.assertEqual(graph['model']['inputs']['unet_name'], 'minimax_h3_ref2va_pruned_int8_convrot.safetensors')
-        self.assertEqual(graph['turbo']['inputs']['lora_name'], 'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors')
-        self.assertEqual(graph['turbo']['inputs']['strength_model'], 1.)
-        self.assertEqual(graph['attention']['inputs']['attention'], 'comfy kitchen attention')
-        self.assertEqual(graph['sampler']['inputs']['sampler_name'], 'res_multistep')
+        self.assertEqual(graph['model']['inputs']['unet_name'], 'fasth3_omniref_8step_pruned_int8_convrot.safetensors')
+        if 'attention' in graph:
+            self.assertIn(graph['attention']['inputs']['attention'], ('comfy kitchen attention', 'pytorch attention'))
+        self.assertEqual(graph['guider']['inputs']['model'], ['sparse', 0])
+        self.assertEqual(graph['sampler']['inputs']['sampler_name'], 'euler')
         self.assertEqual(graph['sigmas']['inputs']['steps'], 8)
         self.assertEqual(graph['shift']['inputs']['shift_audio'], 3.)
         self.assertNotIn('still_model', graph)
@@ -31,10 +34,14 @@ class CameraGraphTests(unittest.TestCase):
         self.assertTrue(kinds.isdisjoint({'LoadMoGeModel', 'MoGeInference', 'CrossViewWarp'}))
         self.assertEqual(graph['image_guide']['inputs']['image'], ['camera_size', 0])
         self.assertEqual(graph['crossview_lora']['inputs']['strength_model'], .8)
-        self.assertEqual(graph['turbo']['inputs']['model'], ['model', 0])
-        self.assertEqual(graph['shift']['inputs']['model'], ['turbo', 0])
+        self.assertNotIn('turbo', graph)
+        self.assertEqual(graph['shift']['inputs']['model'], ['model', 0])
+        self.assertEqual(graph['sparse']['inputs']['selection'], 'vsa')
         self.assertEqual(graph['crossview_lora']['inputs']['model'], ['shift', 0])
-        self.assertEqual(graph['attention']['inputs']['model'], ['crossview_lora', 0])
+        if 'attention' in graph:
+            self.assertEqual(graph['attention']['inputs']['model'], ['crossview_lora', 0])
+        expected = 'attention' if 'attention' in graph else 'crossview_lora'
+        self.assertEqual(graph['sparse']['inputs']['model'], [expected, 0])
         self.assertEqual(graph['references']['inputs']['ref_images.ref_image_0'], ['camera_size', 0])
         self.assertTrue(graph['references']['inputs']['prompt'].startswith('crossview.'))
         self.assertEqual(graph['start_encode']['inputs']['pixels'], ['camera_size', 0])
@@ -115,8 +122,8 @@ class CameraGraphTests(unittest.TestCase):
         report = camera.readiness(dict.fromkeys(kinds), lambda folder,name: '/models/'+name)
         self.assertTrue(report['video']['ready'])
         self.assertFalse(report['still']['ready'])
-        self.assertTrue(report['quality_verified_locally'])
-        self.assertEqual(report['verified_seconds'], 2)
+        self.assertFalse(report['quality_verified_locally'])
+        self.assertEqual(report['verified_seconds'], 0)
         self.assertEqual(report['max_seconds'], 5)
 
     def test_missing_crossview_adapter_blocks_video_only(self):

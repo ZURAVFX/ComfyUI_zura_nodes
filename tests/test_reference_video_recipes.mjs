@@ -90,15 +90,15 @@ assert.throws(()=>buildReferenceVideoGraph({...config,images:[],firstFrame:'refs
 assert.equal(buildReferenceVideoGraph({...config,firstFrame:''}).first_guide,undefined);
 assert.equal(graph.model.inputs.unet_name,models.ref2va);
 assert.equal(graph.model.inputs.weight_dtype,'default');
-assert.equal(graph.turbo.inputs.lora_name,models.turbo);
-assert.equal(graph.turbo.inputs.strength_model,1);
+assert.equal(graph.turbo,undefined);
+assert.equal(graph.sparse.inputs.selection,'vsa');
 assert.equal(graph.attention.inputs.attention,'comfy kitchen attention');
 assert.deepEqual(graph.shift.inputs,{
-  model:['attention',0],shift_video:12,shift_audio:6,
+  model:['model',0],shift_video:12,shift_audio:3,
 });
 assert.equal(graph.scheduler.inputs.steps,8);
 assert.equal(graph.scheduler.inputs.scheduler,'simple');
-assert.equal(graph.sampler.inputs.sampler_name,'res_multistep');
+assert.equal(graph.sampler.inputs.sampler_name,'euler');
 assert.equal(graph.text.inputs.type,'minimax');
 assert.equal(graph.video_vae.inputs.vae_name,models.videoVae);
 assert.equal(graph.audio_vae.inputs.vae_name,models.audioVae);
@@ -162,7 +162,7 @@ assert.equal(spectrum.spectrum.inputs.audio_blend_weight,0);
 const quality=buildReferenceVideoGraph({...config,speedup:'quality',steps:40});
 assert.equal(quality.turbo,undefined);
 assert.equal(quality.scheduler.inputs.steps,40);
-assert.equal(quality.scheduler.inputs.scheduler,'beta');
+assert.equal(quality.scheduler.inputs.scheduler,'simple');
 
 const viggle=buildReferenceVideoGraph({
   ...config,model:'viggle',speedup:'quality',steps:40,
@@ -263,9 +263,7 @@ info.CLIPLoader.input.required={
 info.VAELoader.input.required={
   vae_name:['COMBO',{options:[models.videoVae,models.audioVae]}],
 };
-info.LoraLoaderModelOnly.input.required={
-  lora_name:['COMBO',{options:[models.turbo]}],
-};
+info.BlockSparseAttention={input:{required:{selection:['COMFY_DYNAMICCOMBO_V3',{options:[{key:'vsa'}]}]}}};
 info.ModelAttentionBackend.input.required={
   attention:['COMBO',{options:['comfy kitchen attention','pytorch attention']}],
 };
@@ -292,12 +290,12 @@ assert.equal(
   referenceVideoAvailability(info,{...config,speedup:'quality',steps:40}).ready,
   true,
 );
-info.LoraLoaderModelOnly.input.required.lora_name=['COMBO',{options:[]}];
+info.UNETLoader.input.required.unet_name=['COMBO',{options:[]}];
 assert.deepEqual(
   referenceVideoAvailability(info,config).missing,
-  [models.turbo],
+  [models.ref2va],
 );
-info.LoraLoaderModelOnly.input.required.lora_name=[[models.turbo]];
+info.UNETLoader.input.required.unet_name=[[models.ref2va,models.viggle]];
 assert.equal(
   referenceVideoAvailability(info,config).ready,
   true,
@@ -314,7 +312,7 @@ assert.equal(
 );
 
 console.log(
-  'H3 Ref2Video maps image/video/audio roles, trims supported media timing, uses the installed INT8 Ref2VA turbo/Kitchen chain, and reports exact availability.',
+  'H3 Ref2Video maps image/video/audio roles, trims supported media timing, uses OmniRef without a second speed adapter, and reports exact availability.',
 );
 
 const draftConfig={...config,speedup:'progressive',videos:[],audios:[],frames:56,firstFrame:'',audioDriver:''};
@@ -353,5 +351,5 @@ assert.deepEqual(referenceVideoAvailability(draftInfo,draftConfig).missing,[mode
 draftInfo.SelfLiftH3Sampler.input.required.upscaler_model=[[models.latentUpscaler]];
 draftInfo.BlockSparseAttention.input.required.selection=['COMFY_DYNAMICCOMBO_V3',{options:[{key:'sol-attn'}]}];
 assert.ok(referenceVideoAvailability(draftInfo,draftConfig).missing.includes('ComfyUI with native FastH3 VSA attention support'));
-assert.equal(buildReferenceVideoGraph(config).turbo.inputs.lora_name,models.turbo,'Normal H3 remains the default');
+assert.equal(buildReferenceVideoGraph(config).model.inputs.unet_name,models.fasth3,'OmniRef is the default');
 console.log('FastH3 draft: supported inputs/length, native progressive graph, independent dependencies and unchanged normal preset pass.');

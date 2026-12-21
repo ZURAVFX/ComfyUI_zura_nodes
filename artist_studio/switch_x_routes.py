@@ -81,8 +81,8 @@ def build(config):
         raise ValueError(f"Pin each look to a source frame between 0 and {total - 1}.")
     seed = int(config.get("seed", 42))
     steps = int(config.get("steps", 8))
-    if steps not in (8, 40):
-        raise ValueError("Choose the eight-step or forty-step H3 pass.")
+    if steps not in (8, 10, 40):
+        raise ValueError("Choose 8, 10 or 40 steps for OmniRef.")
     if len(set(pins.values())) != len(pins):
         raise ValueError("Pin one appearance reference per source frame.")
     instruction = config.get("prompt", "").strip()
@@ -112,7 +112,7 @@ def build(config):
         ))
         reference_side = min(FAST_REFERENCE_SIDE, side) if faster_segments else 0
         graph = {}
-        shared = {"model", "turbo", "attention", "shift", "vae", "audio_vae",
+        shared = {"model", "omni_shift", "attention", "shift", "vae", "audio_vae",
                   "text", "noise", "sampler", "schedule", "control_weights", "source_audio"}
         shared.update(f"ref_{i}" for i in range(len(refs)))
         previous = None

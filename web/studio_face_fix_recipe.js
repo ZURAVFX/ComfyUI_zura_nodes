@@ -1,9 +1,9 @@
+import {OMNIREF,omniModel} from './studio_omniref.js';
 const models=[
-  ['base','UNETLoader','unet_name',['Minimax-h3_Singularity_ref2va_v2_int8.safetensors','minimax_h3_ref2va_pruned_int8_convrot.safetensors']],
+  ['base','UNETLoader','unet_name',[OMNIREF]],
   ['text','CLIPLoader','clip_name',['qwen3vl_32b_minimax_h3_int8_convrot.safetensors','qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors']],
   ['vae','VAELoader','vae_name',['minimax_h3_video_vae_int8_convrot.safetensors','minimax_h3_video_vae_fp16.safetensors']],
   ['audio_vae','VAELoader','vae_name',['minimax_h3_audio_vae_fp32.safetensors']],
-  ['turbo','LoraLoaderModelOnly','lora_name',['pika_h3_flex_turbo_8step_hd_ref2va.safetensors','minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors']],
   ['sam','CheckpointLoaderSimple','ckpt_name',['sam3.1_multiplex_fp16.safetensors']],
 ];
 const candidates=(info,node,input)=>{
@@ -38,8 +38,8 @@ export function buildFaceFixGraph(c,info={},check=true){
   const crops=node('crop','ZuraFaceFixCrop',{images:source,masks},'Cropping and fading by face size');
   const portrait=node('portrait','LoadImage',{image:c.reference?.file||''},'Reading reference portrait');
   const base=load('base',{weight_dtype:'default'});
-  const turbo=load('turbo',{model:base,strength_model:1});
-  const diff=node('diff','DifferentialDiffusion',{model:turbo,strength:1},'Protecting unmasked pixels');
+  const model=omniModel(graph,base,info);
+  const diff=node('diff','DifferentialDiffusion',{model,strength:1},'Protecting unmasked pixels');
   const text=load('text',{type:'minimax',device:'default'});
   const vae=load('vae');
   const avae=load('audio_vae');
@@ -51,7 +51,7 @@ export function buildFaceFixGraph(c,info={},check=true){
   const guide=node('guide','BasicGuider',{model:diff,conditioning:positive},'Guiding the repair');
   const noise=node('noise','RandomNoise',{noise_seed:c.seed??42},'Preparing noise');
   const sampler=node('sampler','KSamplerSelect',{sampler_name:'euler'},'Preparing H3 sampler');
-  const sigmas=node('sigmas','BasicScheduler',{model:diff,scheduler:'beta',steps:8,denoise:.5},'Setting gentle repair strength');
+  const sigmas=node('sigmas','BasicScheduler',{model:diff,scheduler:'simple',steps:8,denoise:.5},'Setting gentle repair strength');
   node('sample','SamplerCustomAdvanced',{noise,guider:guide,sampler,sigmas,latent_image:latent},'Repairing small faces');
   const repaired=node('decode','VAEDecode',{samples:ref('sample'),vae},'Decoding repaired crops');
   const fixed=node('stitch','ZuraFaceFixStitch',{images:source,masks,transform:ref('crop',2),repaired},'Blending only the tracked face');

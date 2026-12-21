@@ -61,7 +61,7 @@ class H3AttentionTests(unittest.TestCase):
             for backend in ("kitchen", "sage_sol"):
                 with self.subTest(viewport=viewport, backend=backend):
                     graph = self.build(backend, viewport)
-                    self.assertEqual(graph[consumer]["inputs"]["model"], ["h3_attention", 0])
+                    self.assertEqual(graph[consumer]["inputs"]["model"], ["h3_sparse" if backend=="kitchen" else "h3_attention", 0])
                     patch_node = graph["h3_attention"]
                     if backend == "kitchen":
                         self.assertEqual(patch_node, {"class_type": "ModelAttentionBackend", "inputs": {
@@ -77,11 +77,16 @@ class H3AttentionTests(unittest.TestCase):
                             "verbose": False, "use_tma": False, "dense_blocks": ""})
                     # Undo only the inserted model patch chain, then compare every
                     # guide, reference, latent, scheduler and export input.
+                    if backend == "kitchen":
+                        self.assertEqual(graph["h3_sparse"]["inputs"]["model"], ["h3_attention", 0])
+                    else:
+                        self.assertNotIn("h3_sparse", graph)
+                    graph["h3_sparse"] = native["h3_sparse"]
                     del graph["h3_attention"]
                     graph.pop("h3_sage_attention", None)
-                    graph[consumer]["inputs"]["model"] = ["h3_shift", 0]
+                    graph[consumer]["inputs"]["model"] = ["h3_sparse", 0]
                     if viewport:
-                        graph["h3_schedule"]["inputs"]["model"] = ["h3_shift", 0]
+                        graph["h3_schedule"]["inputs"]["model"] = ["h3_sparse", 0]
                     self.assertEqual(graph, native)
 
     def test_unknown_choice_does_not_silently_fall_back(self):

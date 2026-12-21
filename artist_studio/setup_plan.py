@@ -12,10 +12,10 @@ COMPOSITES = {
     # control, opening-frame generation and manual pose are distinct routes.
     "ltx_viewport": ["ltx25_core", "ltx25_layout", "ltx25_text_encoder"],
     "ltx_frames_two_stage": ["ltx25_core", "ltx25_text_int8"],
-    "h3_reference_fast": ["h3_reference_core", "h3_dmd_ref2va"],
+    "h3_reference_fast": ["h3_reference_core"],
     "h3_viewport_union_quality": ["h3_reference_core", "h3_control"],
-    "h3_viewport_union_fast": ["h3_reference_core", "h3_dmd_ref2va", "h3_control"],
-    "h3_camera_video": ["h3_reference_core", "h3_dmd_ref2va", "h3_crossview"],
+    "h3_viewport_union_fast": ["h3_reference_core", "h3_control"],
+    "h3_camera_video": ["h3_reference_core", "h3_crossview"],
 }
 BASENAME_PROFILES = frozenset({
     "ltx_alpha", "ltx_ripple", "h3_ripple", "h3_plate_fill", "interpolation_film", "ltx_paint_vfx",
@@ -28,7 +28,7 @@ PROFILES = frozenset({
     "flux3_klein", "flux3_klein_bf16", "flux2_klein_9b", "flux2_klein_9b_bf16",
     "qwen2511", "qwen21", "zimage_turbo", "flux2_dev", "ph3_image_edit",
     "h3_camera_still", "h3_frames", "h3_extend_turbo", "h3_extend_quality", "fasth3_draft",
-    "h3_first_last", "h3_reference_core", "h3_dmd_ref2va", "h3_control", "h3_crossview",
+    "h3_first_last", "h3_reference_core", "h3_control", "h3_crossview",
     "wan21_relight", "audio_stems", "ltx_director", "hdr_sdr", "hdr_native",
 })
 ALIASES = {

@@ -60,7 +60,7 @@ def build_graph(project, check_asset=lambda asset: None):
     whole_source = c.get("length_mode") == "original"
     graph["trim"] = exact_source_clip(start, duration, whole_source=whole_source)
     prepared_duration = math.ceil(duration * 24 - 1e-6) / 24
-    graph["31"]["inputs"].update(resolution=int(tier), duration_seconds=prepared_duration)
+    graph["31"]["inputs"].update(resolution=str(tier), duration_seconds=prepared_duration)
     graph["801"]["inputs"]["seed"] = int(c.get("seed", 42))
     replace_background = c.get("openjutsu_background", "keep") == "replace"
     graph["801"]["inputs"]["prompt"] = (

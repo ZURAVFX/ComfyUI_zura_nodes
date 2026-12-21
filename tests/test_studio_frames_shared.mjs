@@ -14,7 +14,13 @@ for(const engine of ['h3','ltx','wan']){
   for(const end of [null,last]){
     const config={...sample,engine,last:end,frames:cap.defaultFrames,steps:cap.defaultSteps};
     const {graph,summary}=sharedFramePlan(config);
-    assert.deepEqual(graph,cap.build(config),'Shared uses the native recipe before cloud asset binding');
+    assert.deepEqual(graph,cap.build(config,undefined,{shared:true}),'Shared uses the pinned worker recipe before cloud asset binding');
+    if(engine==='h3'){
+      assert.match(graph.model.inputs.unet_name,/fl2va/);
+      assert.equal(graph.turbo.class_type,'LoraLoaderModelOnly');
+      assert.equal(graph.sparse,undefined);
+      assert.match(cap.build(config).model.inputs.unet_name,/omniref/);
+    }
     assert.equal(Object.values(graph).filter(node=>node.class_type==='LoadImage').length,end?2:1);
     assert.match(summary,cap.generatesAudio?/Generated audio/:/Silent video/);
   }
@@ -106,7 +112,7 @@ for(engine of ['h3','ltx','wan']){
   assert.equal(document.querySelectorAll('dialog').length,1);
   choose(1);await promise;
   assert.equal(posts.length,1);
-  assert.deepEqual(posts[0].graph,endpointRecipe(engine).build(before));
+  assert.deepEqual(posts[0].graph,endpointRecipe(engine).build(before,undefined,{shared:true}));
   const id=ui.job.id;ui.close();
   const resumed=workspace();
   assert.equal(resumed.sharedMode,true);assert.equal(resumed.creditMode,false);

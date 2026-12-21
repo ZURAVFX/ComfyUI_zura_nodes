@@ -4,9 +4,9 @@ import {installRippleJobs,rippleOutput} from '../web/studio_ripple_jobs.js';
 import {H3_RIPPLE_FILES} from '../web/studio_ripple_recipes.js';
 
 const info=JSON.parse(fs.readFileSync(new URL('./fixtures/ripple_nodes.json',import.meta.url),'utf8'));
-for(const name of ['ZuraRippleH3Guide','WN_RippleApply','BasicGuider'])info[name]={input:{required:{}}};
+for(const name of ['ZuraRippleH3Guide','WN_RippleApply','BasicGuider','MiniMaxH3SigmaShift','BlockSparseAttention'])info[name]={input:{required:{}}};
 const list=(node,key)=>info[node].input.required[key][0];
-for(const name of [H3_RIPPLE_FILES.flex,H3_RIPPLE_FILES.ripple])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
+for(const name of [H3_RIPPLE_FILES.ripple])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
 list('UNETLoader','unet_name').push(H3_RIPPLE_FILES.model);
 list('CLIPLoader','clip_name').push(H3_RIPPLE_FILES.text);list('CLIPLoader','type').push('minimax');
 list('VAELoader','vae_name').push(H3_RIPPLE_FILES.vae);

@@ -1,3 +1,4 @@
+import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
 import {videoPreflight} from './studio_core_video.js';
 import {applyAvailableAttention} from './studio_attention.js';
 import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availability, plateH3Validation} from './studio_plate_h3.js';
@@ -6,8 +7,7 @@ import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availabil
 import {buildRippleGraph, rippleAvailability, rippleValidation} from './paintout_studio/ripple_recipes.js';
 
 export const H3_RIPPLE_FILES = Object.freeze({
-  model:'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
-  flex:'pika_h3_flex_fl2va_v1_bf16.safetensors',
+  model:OMNIREF,
   ripple:'minimax_H3_Ripple-v1.safetensors',
   text:'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
   vae:'minimax_h3_video_vae_fp16.safetensors',
@@ -15,8 +15,8 @@ export const H3_RIPPLE_FILES = Object.freeze({
 export const RIPPLE_STUDIO_PACKAGES=Object.freeze({h3:'h3_ripple',ltx:'ltx_ripple'});
 export const H3_RIPPLE_PROMPT='Edit propagation: each edited frame shows exactly how that moment of the video should look after the edit. Apply the same changes to every frame of the clip, before, between and after the edited frames, so the edit stays consistent through the whole video. Keep the guide video\'s motion, timing, camera movement, composition and all unedited content unchanged.';
 
-const H3_NODES=['ZuraPaintoutFullFrame','ZuraPaintoutAnchors','ZuraRippleH3Guide','ZuraPaintoutUncrop','UNETLoader','LoraLoaderModelOnly','CLIPLoader','VAELoader','WN_RippleApply','RandomNoise','KSamplerSelect','BasicScheduler','BasicGuider','SamplerCustomAdvanced','VAEDecode'];
-const H3_FILES=[['UNETLoader','unet_name',H3_RIPPLE_FILES.model],['LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.flex],['LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.ripple],['CLIPLoader','clip_name',H3_RIPPLE_FILES.text],['VAELoader','vae_name',H3_RIPPLE_FILES.vae]];
+const H3_NODES=[...OMNI_NODES,'ZuraPaintoutFullFrame','ZuraPaintoutAnchors','ZuraRippleH3Guide','ZuraPaintoutUncrop','UNETLoader','LoraLoaderModelOnly','CLIPLoader','VAELoader','WN_RippleApply','RandomNoise','KSamplerSelect','BasicScheduler','BasicGuider','SamplerCustomAdvanced','VAEDecode'];
+const H3_FILES=[['UNETLoader','unet_name',H3_RIPPLE_FILES.model],['LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.ripple],['CLIPLoader','clip_name',H3_RIPPLE_FILES.text],['VAELoader','vae_name',H3_RIPPLE_FILES.vae]];
 const basename=value=>String(value).replaceAll('\\','/').split('/').pop().toLowerCase();
 const choices=(info,node,key)=>{const f=info?.[node]?.input?.required?.[key]||info?.[node]?.input?.optional?.[key];return Array.isArray(f?.[0])?f[0]:f?.[0]==='COMBO'?f[1]?.options||[]:[];};
 const choice=(info,node,key,name)=>choices(info,node,key).find(s=>basename(s)===basename(name))||name;
@@ -106,16 +106,15 @@ function compileRippleStudioGraph(c,info){
   n('anchors','ZuraPaintoutAnchors',{plate:r('source',2),anchors:JSON.stringify(anchors.map(a=>({file:a.file,frame:Number(a.frame),strength:1,enabled:true,colour_space:a.colour_space||'srgb_display'})))},'Loading edited keyframes');
   n('ripple_guide','ZuraRippleH3Guide',{plate:r('source',2),anchors:r('anchors')},'Preparing source and edited keyframes');
   n('model','UNETLoader',{unet_name:choice(info,'UNETLoader','unet_name',H3_RIPPLE_FILES.model),weight_dtype:'default'},'Loading H3');
-  n('flex','LoraLoaderModelOnly',{model:r('model'),lora_name:choice(info,'LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.flex),strength_model:1},'Loading H3 Flex');
-  n('lora','LoraLoaderModelOnly',{model:r('flex'),lora_name:choice(info,'LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.ripple),strength_model:Number(c.rippleStrength??1)},'Loading H3 Ripple');
-  n('attention','ModelAttentionBackend',{model:r('lora'),attention:'comfy kitchen attention'},'Preparing attention');
+  n('lora','LoraLoaderModelOnly',{model:r('model'),lora_name:choice(info,'LoraLoaderModelOnly','lora_name',H3_RIPPLE_FILES.ripple),strength_model:Number(c.rippleStrength??1)},'Loading H3 Ripple');
+  const omni=omniModel(graph,r('lora'),info);
   n('text','CLIPLoader',{clip_name:choice(info,'CLIPLoader','clip_name',H3_RIPPLE_FILES.text),type:'minimax',device:'default'},'Loading H3 text encoder');
   n('video_vae','VAELoader',{vae_name:choice(info,'VAELoader','vae_name',H3_RIPPLE_FILES.vae)},'Loading H3 video VAE');
   n('apply','WN_RippleApply',{clip:r('text'),vae:r('video_vae'),ripple:r('ripple_guide'),edited_images:r('ripple_guide',1),prompt:H3_RIPPLE_PROMPT+(String(c.prompt||'').trim()?'\n'+String(c.prompt).trim():'')},'Applying your edited keyframes');
   n('noise','RandomNoise',{noise_seed:c.seed??42},'Preparing noise');
-  n('sampler','KSamplerSelect',{sampler_name:'lcm'},'Preparing sampler');
-  n('sigmas','BasicScheduler',{model:r('attention'),scheduler:'simple',steps:6,denoise:1},'Preparing six sampling steps');
-  const model=masked?addPlateH3Inpaint(n,info,r('attention'),r('video_vae'),r('source'),.45):r('attention');
+  n('sampler','KSamplerSelect',{sampler_name:'euler'},'Preparing sampler');
+  n('sigmas','BasicScheduler',{model:omni,scheduler:'simple',steps:8,denoise:1},'Preparing eight sampling steps');
+  const model=masked?addPlateH3Inpaint(n,info,omni,r('video_vae'),r('source'),.45):omni;
   n('guider','BasicGuider',{model,conditioning:r('apply')},'Preparing H3 guidance');
   n('sample','SamplerCustomAdvanced',{noise:r('noise'),guider:r('guider'),sampler:r('sampler'),sigmas:r('sigmas'),latent_image:r('apply',1)},c.plateAction==='paint'?'Adding the object throughout your clip':c.plateAction==='replace'?'Replacing the object throughout your clip':'Propagating edits through the clip');
   n('decode','VAEDecode',{samples:r('sample'),vae:r('video_vae')},'Decoding the video');

@@ -45,7 +45,7 @@ export function sharedFramePlan(c){
   }
   if(c.sizePreset==='source'&&!c.outputWidth)throw Error('Reading the first frame dimensions…');
   // Resolve models on the worker, independently of local model availability.
-  const graph=cap.build(c);
+  const graph=cap.id==='h3'?cap.build(c,undefined,{shared:true}):cap.build(c);
   const summary=[(c.outputWidth||c.width)+' × '+(c.outputHeight||c.height),c.frames+' frames at '+cap.fps+' fps',
     c.steps+' steps',cap.generatesAudio?'Generated audio':'Silent video'].join(' · ');
   return {graph,summary};

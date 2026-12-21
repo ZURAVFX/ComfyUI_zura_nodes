@@ -11,10 +11,13 @@ from fractions import Fraction
 from dataclasses import replace
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('zura_head_swap_dev', ROOT / 'artist_studio/h3_head_swap.py')
-head = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = head
-spec.loader.exec_module(head)
+import types
+import importlib
+package = types.ModuleType("studio_fixture")
+package.__path__ = [str(ROOT / "artist_studio")]
+sys.modules.setdefault("studio_fixture", package)
+head = importlib.import_module("studio_fixture.h3_head_swap")
+
 
 
 class HeadSwapTests(unittest.TestCase):
@@ -35,7 +38,7 @@ class HeadSwapTests(unittest.TestCase):
         self.assertEqual(graph['references']['inputs']['length'], ['crop_size', 2])
         self.assertEqual(graph['uncrop']['inputs']['cropped_masks'], ['blend_mask', 0])
         self.assertEqual(graph['uncrop']['inputs']['bboxes'], ['crop', 2])
-        self.assertEqual(graph['pad']['inputs'], {'images':['components',0], 'multiplier':17, 'remainder':5})
+        self.assertEqual(graph['pad']['inputs'], {'images':['components',0], 'stride':17, 'remainder':5})
         self.assertEqual(graph['trim']['inputs']['num_frames'], ['crop_size', 2])
         self.assertEqual(graph['uncrop']['inputs']['cropped_images'], ['trim', 0])
         self.assertEqual(graph['uncrop']['inputs']['original_images'], ['pad', 0])

@@ -6,7 +6,7 @@ import {coreVideoRequirements, groupedSetup, packageView, safeSetupError, requir
 test('known mode selects the intended backend and only applicable packages',()=>{
   const get=mode=>requiredPackages(mode).choices.map(x=>x.id);
   assert.deepEqual(get('flux3'),['flux3_klein']);
-  assert.deepEqual(get('director'),['h3_first_last','h3_reference_core','h3_dmd_ref2va']);
+  assert.deepEqual(get('director'),['h3_first_last','h3_reference_core']);
   assert.deepEqual(get('remove'),['targeted','mask','clean','full']);
   assert.deepEqual(get('paint'),['ltx_ripple','h3_plate_fill']);
   assert.deepEqual(get('replace'),['ltx_ripple','h3_plate_fill','h3_ripple']);

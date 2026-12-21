@@ -78,7 +78,7 @@ const h3=buildDirectorGraph({
 },{
   ModelAttentionBackend:{input:{required:{attention:[['comfy kitchen attention']]}}},
 });
-assert.deepEqual(h3.director.inputs.model,['attention',0]);
+assert.deepEqual(h3.director.inputs.model,['sparse',0]);
 assert.deepEqual(h3.guider.inputs.model,['director',0]);
 assert.deepEqual(h3.scheduler.inputs.model,['director',0]);
 assert.deepEqual(h3.guider.inputs.conditioning,['director',1]);
@@ -103,14 +103,14 @@ assert.throws(()=>buildDirectorGraph({
 }),/input-relative/);
 
 const readyInfo={};
-for(const node of ['UNETLoader','CLIPLoader','LoraLoaderModelOnly','VAELoader','MiniMaxH3DirectorCS',
+for(const node of ['UNETLoader','CLIPLoader','BlockSparseAttention','MiniMaxH3SigmaShift','VAELoader','MiniMaxH3DirectorCS',
   'BasicGuider','BasicScheduler','KSamplerSelect','VAEDecode','VAEDecodeAudio','RandomNoise',
   'SamplerCustomAdvanced','CreateVideo','ZuraSaveProRes4444']){
   readyInfo[node]={input:{required:{},optional:{}}};
 }
 readyInfo.UNETLoader.input.required.unet_name=[['other.safetensors',FRAME_VIDEO_MODELS.model]];
 readyInfo.CLIPLoader.input.required.clip_name=[['other.safetensors',FRAME_VIDEO_MODELS.text]];
-readyInfo.LoraLoaderModelOnly.input.required.lora_name=[['other.safetensors',FRAME_VIDEO_MODELS.lora]];
+assert.equal(h3.sparse.inputs.selection,'vsa');assert.equal(h3.sampler.inputs.sampler_name,'euler');
 readyInfo.VAELoader.input.required.vae_name=[['other.safetensors',FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]];
 assert.equal(directorAvailability(readyInfo,{engine:'h3'}).ready,true);
 readyInfo.MiniMaxH3DirectorCS={python_module:'custom_nodes.wrong-h3-director',input:{required:{},optional:{}}};

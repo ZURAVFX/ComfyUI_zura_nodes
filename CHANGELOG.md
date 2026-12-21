@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.6.0 | FastH3 OmniRef for local video
+
+- Local H3 video defaults to the eight-step OmniRef INT8 checkpoint. Standard local generation uses Euler, a simple schedule and native video sparse attention.
+- Setup shares the checkpoint across local H3 video modes. Camera, character and Ripple effects retain their task-specific inputs.
+- Use Setup to install the new checkpoint. Update ComfyUI if Block Sparse Attention lacks VSA. Your existing weights stay in place.
+- Fixed OpenJutsu resolution selection and removed the external padding dependency from camera and head graphs.
+- Hosted models, dedicated image and upscale models, and saved standalone workflows keep their own requirements.
+
+
 ## 1.5.1 — Local setup and FLUX references
 - New ComfyUI profiles start at Home; existing drafts and last workspace are kept.
 - Setup refreshes after a model folder change and reports missing requirements without showing a false ready state. Saving a folder no longer replaces another tab’s changes.

@@ -253,7 +253,7 @@ class SharedFrameReceipts(unittest.IsolatedAsyncioTestCase):
         console.log(JSON.stringify(ENDPOINT_RECIPES.map(recipe=>[recipe.id,recipe.defaultFrames,
           recipe.build({first:{file:'zura_frames/first.png'},last:{file:'zura_frames/last.png'},
              width:512,height:288,outputWidth:510,outputHeight:284,prompt:'Reverse dolly',
-             frames:recipe.defaultFrames,steps:recipe.defaultSteps,seed:0})])));
+             frames:recipe.defaultFrames,steps:recipe.defaultSteps,seed:0},undefined,{shared:true})])));
         """
         graphs = json.loads(
             subprocess.check_output(
