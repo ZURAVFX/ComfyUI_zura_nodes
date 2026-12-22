@@ -513,14 +513,16 @@ class SharedEngineTests(unittest.TestCase):
             current_only={('POST','/genj/studio/image-layers/compose'),('POST','/genj/studio/image-export'),('GET','/genj/studio/reference-preview')}
             # Only the current Studio paths can prepare media or spend credits.
             for method, paths in {
-                "GET": ("h3-cloud/{identity}", "director/cloud/config", "director/cloud/jobs/{identity}"),
-                "POST": ("image-layers/preflight", "h3-cloud/quote", "h3-cloud/{identity}/submit",
+                "GET": ("h3-cloud/{identity}", "director/cloud/config", "director/cloud/jobs/{identity}",
+                        "image/shared/models", "partner/preview/{token}"),
+                "POST": ("partner/probe", "image-layers/preflight", "h3-cloud/quote", "h3-cloud/{identity}/submit",
                          "h3-cloud/{identity}/cancel", "h3-cloud/{identity}/recover", "director/cloud/preflight",
                          "director/cloud/jobs/{identity}", "director/cloud/jobs/{identity}/cancel"),
             }.items():
                 current_only.update((method, "/genj/studio/" + path) for path in paths)
-            for mode in ("director", "image"):
-                prefix = f"/genj/studio/{mode}/shared/"
+            for route in ("director/shared", "image/shared", "plate/shared", "interpolation/shared",
+                          "plate/private", "ripple/private"):
+                prefix = f"/genj/studio/{route}/"
                 current_only.update(("GET",prefix+part) for part in ("config","jobs/{identity}"))
                 current_only.update(("POST",prefix+part) for part in (
                     "preflight","jobs/{identity}","jobs/{identity}/cancel","jobs/{identity}/recover"))
