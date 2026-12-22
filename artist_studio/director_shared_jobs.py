@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from fractions import Fraction
 import hashlib
 import json
 import os
@@ -157,6 +158,75 @@ def verify_catalogue(workflow, info, *, verified_loras=()):
                 raise CloudError("Missing from the shared model library: " + model)
 
 
+def verify_cadence(path, frames, rate):
+    """Check presentation order separately from decode order (H.264 B-frames)."""
+    import av
+
+    rate = Fraction(rate)
+    with av.open(str(path)) as src:
+        stream = src.streams.video[0]
+        if stream.average_rate != rate or stream.frames != frames:
+            raise ValueError("The video does not match the selected frame count and rate.")
+        timestamps = []
+        for packet in src.demux(stream):
+            if not packet.size:
+                continue
+            if packet.pts is None or len(timestamps) >= frames:
+                raise ValueError("Unexpected frame timestamps in the returned video.")
+            timestamps.append(packet.pts * stream.time_base)
+        if sorted(timestamps) != [i / rate for i in range(frames)]:
+            raise ValueError("A video frame is missing or out of time with the selected shot.")
+
+
+def _conform_pass(raw, dest, record, mix):
+    """Restore a pass one source frame per packet, without recompressing ProRes."""
+    import av
+    from .hdr_prores import _ffmpeg
+
+    rate = Fraction(record["exact_rate"])
+    frames = record["frames"]
+    with TemporaryDirectory(dir=dest.parent) as directory:
+        video = Path(directory) / "pass.mov"
+        with av.open(str(raw)) as src, av.open(
+            str(video), "w", options={"video_track_timescale": str(rate.numerator)}
+        ) as out:
+            source = src.streams.video[0]
+            stream = out.add_stream_from_template(source)
+            stream.time_base = Fraction(1, rate.numerator)
+            count = 0
+            for packet in src.demux(source):
+                if not packet.size:
+                    continue
+                if packet.pts is None or packet.pts * source.time_base != count / source.average_rate:
+                    raise ValueError("The returned pass has non-uniform timestamps.")
+                packet.pts = packet.dts = count * rate.denominator
+                packet.duration = rate.denominator
+                packet.time_base = Fraction(1, rate.numerator)
+                packet.stream = stream
+                out.mux(packet)
+                count += 1
+            if count != frames:
+                raise ValueError("The returned pass has missing or extra frames.")
+        if mix.is_file():
+            result = Path(directory) / "mixed.mov"
+            with av.open(str(mix)) as sound:
+                samples = round(frames * sound.streams.audio[0].rate / rate)
+            subprocess.run(
+                [
+                    _ffmpeg(), "-nostdin", "-v", "error", "-i", str(video), "-i", str(mix),
+                    "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-video_track_timescale",
+                    str(rate.numerator), "-af", f"apad=whole_len={samples},atrim=end_sample={samples}",
+                    "-c:a", "pcm_s24le", str(result),
+                ],
+                check=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            result = video
+        verify_cadence(result, frames, rate)
+        os.replace(result, dest)
+    raw.unlink(missing_ok=True)
+
+
 def restore_master(raw, dest, record, mix):
     import av
     from .hdr_prores import _ffmpeg, inspect_prores4444
@@ -168,7 +238,7 @@ def restore_master(raw, dest, record, mix):
             (v.width, v.height) != (record.get("width", v.width), record.get("height", v.height))
             or v.frames != record["frames"]
             or not v.average_rate
-            or abs(float(v.average_rate) - record["fps"]) > 0.001
+            or (not record.get("exact_rate") and abs(float(v.average_rate) - record["fps"]) > 0.001)
         ):
             raise ValueError("The downloaded size, frame count or rate differs from the reviewed shot.")
         if record.get("mix_required") and not mix.is_file():
@@ -177,6 +247,10 @@ def restore_master(raw, dest, record, mix):
             )
         if not record.get("silent") and not mix.is_file() and not video.streams.audio:
             raise ValueError("The downloaded shot has no soundtrack. Check Comfy Cloud history.")
+    if record.get("exact_rate"):
+        # Normals and depth are one-to-one image passes. The container clock
+        # chosen by the cloud writer is incidental to their frame identity.
+        return _conform_pass(raw, dest, record, mix)
     if not mix.is_file():
         os.replace(raw, dest)
         return
@@ -261,6 +335,12 @@ class SharedJobs(DirectorJobs):
                 workflow, files, source = await asyncio.to_thread(
                     compile_shot, graph, self.inputs, Path(temp.name), quality
                 )
+                timing = {}
+                if "switchlight" in graph:
+                    from .shared_switchlight import switchlight_rate
+                    timing["exact_rate"] = await asyncio.to_thread(
+                        switchlight_rate, graph, Path(temp.name) / "source"
+                    )
                 info = await client._json("GET", "/api/object_info")
                 if "ripple" in graph and "director" not in graph:
                     from .shared_ripple import prepare_ripple_models
@@ -282,6 +362,7 @@ class SharedJobs(DirectorJobs):
             ticket = token_hex(32)
             self.reviews[ticket] = dict(
                 temp=temp,
+                timing=timing,
                 expires=monotonic() + 300,
                 workflow=workflow,
                 files=files,
@@ -324,6 +405,7 @@ class SharedJobs(DirectorJobs):
                     endpoint=ORIGIN,
                     principal=review["principal"],
                     **_delivery(graph),
+                    **review.get("timing", {}),
                     mix_required=bool(
                         ({"prepared:cloud_mix.wav", "prepared:ltx_mix.wav"} | _LOCAL_MIX) & review["files"].keys()
                     ),
@@ -418,6 +500,13 @@ class SharedJobs(DirectorJobs):
         )
         self.schedule(record)
         return public(record)
+
+    def make_preview(self, path, identity):
+        preview = super().make_preview(path, identity)
+        record = self.read(identity)
+        if record.get("exact_rate"):
+            verify_cadence(preview, record["frames"], record["exact_rate"])
+        return preview
 
     async def save_master(self, client, master, path, identity):
         if path.is_file():

@@ -103,11 +103,10 @@ export function videoCreditPlan(mode,c,info){
     graph.render.inputs.resolution=c.cloudResolution;
     const mov=c.cloudDelivery==='mov';
     check(!mov||w*h*count<=300000000,'Choose MP4 or shorten the selection for local ProRes conversion.');
-    graph.save=mov?{class_type:'ZuraSaveProRes4444',inputs:{video:['render',0],filename_prefix:'ZURA STUDIO/upscale/cloud'}}:
-      {class_type:'SaveVideo',inputs:{video:['render',0],filename_prefix:'ZURA STUDIO/upscale/cloud',format:'mp4','format.codec':'auto'}};
+    graph.save={class_type:'ZuraVideoCreditUpscaleOutput',inputs:{video:['render',0],selection:['source',1],format:mov?'mov':'mp4'}};
     config.model='ltx_cloud';
     summary+=' · Fit within '+(c.width<c.height?h+' × '+w:w+' × '+h)+' · '+(mov?'ProRes MOV':'MP4');
-    media='Comfy and LTX receive the selected SDR clip and its audio. LTX preserves the aspect ratio and frame rate.';
+    media='Comfy and LTX receive the selected silent SDR frames. Studio restores the original timing and soundtrack locally.';
   }else{
     check(mode!=='passes'||c.passes?.length===1&&c.passes[0]==='roto'&&c.rotoMethod==='ltx',
       'Choose only Roto with LTX Alpha Gen, Normals or Relative depth. Use Local for multiple passes.');

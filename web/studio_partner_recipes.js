@@ -3,6 +3,14 @@ import {checkGraph} from './studio_core_setup.js';
 
 const h3='MiniMax H3 Max';
 const common=['768P','1080P','480P'];
+const viggleSwap={node:'ViggleVideoRemixNode',publisher:'viggle',title:'Viggle Remix V4',
+  image:'Character photo',hint:'Replace the main person with one photo. Original background mode. No prompt or generated sound.'};
+const magiSwap={node:'Magi2ReferenceToVideoApi',publisher:'magi',title:'MAGI-2 Reference to Video',
+  image:'Character photo',multiple:true,hint:'4–30 whole seconds. MAGI-2 recreates the shot at 1080p. Check the performance and camera path before tracking.'};
+export function partnerRecipe(mode,engine){
+  if(mode==='swap'&&engine==='viggle')return viggleSwap;
+  return mode==='swap'&&engine==='magi2'?magiSwap:PARTNER_MODES[mode];
+}
 const switchX={node:'BeebleSwitchXVideoEdit',publisher:'beeble',sizes:['1080p','720p'],image:'Look image',optional:true,
   hint:'Up to 240 frames. Automatic subject selection. Local masks, pinned frames and detail passes stay in Local.'};
 export const PARTNER_MODES=Object.freeze({
@@ -28,6 +36,8 @@ export const PARTNER_MODES=Object.freeze({
 
 // Exact native pricing expressions reviewed with the formulas below. Never execute a node's JSONata.
 const badges={
+  viggle:'81f6713ed5e9b70254c15bb411e4f228d9a841875289d212a23ed75c6fe3e4c8',
+  magi2:'014d5bbc84b8a29c6fb61d33947454ddf79b6ab7bc50ced6b482de99f5294187',
   camera:'5223ee6cbcddf8482690406e1cafc14059a06e445a7084db5c1f20ed4a382fd4',
   swap:'f521a045fffb57d171f374275cdf26f9b743fcd406775a66ecc2dbe73bcb0836',
   switch_x:'b9503444bf0851b07201879a920923ea8424abf6cec6979e9e817724539084ae',
@@ -40,21 +50,21 @@ const badges={
 };
 const ensure=(condition,message)=>{if(!condition)throw Error(message);};
 const number=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
-const money=n=>'US$'+(Math.ceil(n*10000)/10000).toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
-export async function verifyPartner(mode,info){
-  const recipe=PARTNER_MODES[mode],spec=info?.[recipe?.node];
+const money=n=>'US$'+(Math.ceil(n*10000-1e-8)/10000).toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
+export async function verifyPartner(mode,info,engine){
+  const recipe=partnerRecipe(mode,engine),spec=info?.[recipe?.node];
   ensure(recipe&&spec?.api_node===true&&spec.python_module==='comfy_api_nodes.nodes_'+recipe.publisher&&
     spec.output?.[0]==='VIDEO'&&spec.input?.required,'Update ComfyUI and enable partner nodes to use this cloud model.');
   const badge=spec.price_badge;
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(badge?.expr).replace(/\s/g,'')));
   ensure(badge?.engine==='jsonata'&&Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')===
-    badges[mode==='environment_swap'?'switch_x':mode],'Comfy pricing has changed. Check for a Zura update before rendering.');
+    badges[recipe===magiSwap?'magi2':recipe===viggleSwap?'viggle':mode==='environment_swap'?'switch_x':mode],'Comfy pricing has changed. Check for a Zura update before rendering.');
   return recipe;
 }
 
 export function partnerPlan(c,info){
   const {mode,source:s,refs=[],start,count,size,duration,ratio,azimuth,elevation,distance}=c;
-  const recipe=PARTNER_MODES[mode],camera=mode==='camera',beeble=recipe?.publisher==='beeble';
+  const recipe=partnerRecipe(mode,c.swapEngine),camera=mode==='camera',beeble=recipe?.publisher==='beeble';
   ensure(recipe&&s?.file&&s.sha256,'Add a source video.');
   ensure([s,...refs].every(a=>a.file&&/^[0-9a-f]{64}$/.test(a.sha256)&&a.width>0&&a.height>0)&&
     Number.isFinite(s.fps)&&s.fps>0,'Check the source and reference files again.');
@@ -81,13 +91,35 @@ export function partnerPlan(c,info){
   const source=camera?null:clip('source',s,mode==='extend_length');
   const model=values=>({model:h3,...Object.fromEntries(Object.entries(values).map(([k,v])=>['model.'+k,v]))});
   const range=seconds>=.5&&aspect>=.4&&aspect<=2.5;
-  if(mode==='swap'){
-    ensure(range&&seconds>=5&&seconds<=30,'Select 5–30 seconds with a width-to-height ratio between 0.4 and 2.5.');
+  if(recipe===viggleSwap){
+    ensure(seconds>=.5,'Select at least half a second.');
+    ensure(!prompt,'Viggle uses one image and the original performance. Clear the prompt or use another model.');
+    inputs={video:source,image:still(refs[0],0),model:'V4',background:'original',seed};
+    min=seconds*.0143;
+  }else if(mode==='swap'){
+    graph.source.inputs.recast=true;
     ensure(refs.every(r=>Math.min(r.width,r.height)>=256),'Use photos at least 256 pixels on both sides.');
     ensure(![...prompt.matchAll(/@Image(\d+)/gi)].some(m=>!number(Number(m[1]),1,refs.length)),'Refer only to the attached photos.');
-    inputs=model({video:source,prompt,resolution:size,enhance_realism:true,seed});
-    refs.forEach((r,i)=>{inputs['model.reference_images.image_'+(i+1)]=still(r,i);});
-    min=seconds*(size==='1080P'?.6435:.429);
+    if(recipe===magiSwap){
+      graph.source.inputs.magi=true;
+      const length=Math.round(seconds);
+      ensure(range&&length>=4&&length<=30&&Math.abs(length*s.fps-count)<=.5,
+        'Select 4–30 whole seconds for MAGI-2. At this frame rate, try '+Math.round(Math.max(4,Math.min(30,length))*s.fps)+' frames.');
+      ensure(!/@(?:Audio\d+|Video(?!1\b)\d+)/i.test(prompt),'Use @Video1 for the source performance. Original sound stays local.');
+      const aspect_ratio=magiCanvas(s.width,s.height);
+      const direction='Recreate @Video1 shot for shot. Replace '+(refs.length===1?'the main person with @Image1':
+        'the people from left to right with '+refs.map((_,i)=>'@Image'+(i+1)).join(', '))+
+        '. Match the exact actions, gaze, timing, camera, background and framing of @Video1. '+prompt;
+      inputs={prompt:direction.trim(),duration:length,aspect_ratio,resolution:'1080p',generate_audio:false,
+        seed,'reference_videos.video_1':source};
+      refs.forEach((r,i)=>{inputs['reference_images.image_'+(i+1)]=still(r,i);});
+      min=length*.1144;
+    }else{
+      ensure(range&&seconds>=5&&seconds<=30,'Select 5–30 seconds with a width-to-height ratio between 0.4 and 2.5.');
+      inputs=model({video:source,prompt,resolution:size,enhance_realism:true,seed});
+      refs.forEach((r,i)=>{inputs['model.reference_images.image_'+(i+1)]=still(r,i);});
+      min=seconds*(size==='1080P'?.6435:.429);
+    }
   }else if(camera){
     ensure(Math.min(s.width,s.height)>=256&&aspect>=.4&&aspect<=2.5,'Use a frame at least 256 pixels on both sides with aspect ratio 0.4–2.5.');
     ensure(number(duration,1,15)&&number(azimuth,-360,360)&&number(elevation,-90,90)&&distance>=.1&&distance<=10,'Check the camera angle, distance and duration.');
@@ -110,7 +142,8 @@ export function partnerPlan(c,info){
     ensure(prompt||refs.length,'Describe the change or add a look image.');
     inputs={video:source,prompt,alpha_mode:'auto',max_resolution:size,seed};
     if(refs.length)inputs.reference_image=still(refs[0],0);
-    min=count/30*(size==='1080p'?.429:.143);
+    // The provider charges whole 30-frame blocks, including a partial final block.
+    min=Math.ceil(count/30)*(size==='1080p'?.429:.143);
   }else if(mode==='watermark'){
     const mask=refs[0];
     ensure(mask&&mask.width===s.width&&mask.height===s.height&&mask.frames===s.frames&&Math.abs(mask.fps-s.fps)<.001,'Add a full-length mask video matching the source size, frame count and frame rate.');
@@ -133,15 +166,29 @@ export function partnerPlan(c,info){
     min=seconds*.1716;max=seconds*.2431;
   }
   const video=node('render',recipe.node,inputs,recipe.title);
-  const original=['restore','hdr'].includes(delivery)&&s.hasAudio?clip('soundtrack',s,true):undefined;
-  node('save','ZuraPartnerDelivery',{video,mode:delivery,...(original?{original}:{})},'Save master and preview');
+  const conform={selection:[camera?'still_0':'source',1]};
+  if(delivery==='provider')conform.target_seconds=duration;
+  if(delivery==='provider'||mode==='outpaint')conform.keep_provider_size=true;
+  node('save','ZuraPartnerDelivery',{video,mode:delivery,...conform},'Save master and preview');
   const check=checkGraph(graph,info);
   ensure(!check.errors.length,check.errors[0]);
-  const details=[size,ratio&&mode==='outpaint'?ratio:null,camera?'Orbit '+azimuth+'° · Elevation '+elevation+'° · Distance '+distance+'× · '+duration+'s':null,
+  const details=[recipe===magiSwap?'1080p · '+inputs.aspect_ratio:recipe===viggleSwap?'Original background':size,ratio&&mode==='outpaint'?ratio:null,mode==='swap'&&recipe!==viggleSwap?'Pad to a standard aspect ratio and restore source framing locally':null,camera?'Orbit '+azimuth+'° · Elevation '+elevation+'° · Distance '+distance+'× · '+duration+'s':null,
     mode==='extend_length'?'Add '+duration+'s':null,delivery==='hdr'?'10-bit HLG':'ProRes 4444',
-    recipe.publisher==='minimax'?'Seed '+seed:null,prompt].filter(Boolean);
+    recipe.publisher==='minimax'||recipe===magiSwap?'Seed '+seed:null,recipe===magiSwap?inputs.prompt:prompt].filter(Boolean);
   const media=[camera?'Frame '+start+' only':'Frames '+start+'–'+(start+count-1)+' at '+Number(s.fps.toFixed(3))+' fps',
     s.name,...refs.map(r=>r.name),mode==='extend_length'&&s.hasAudio?'Includes audio':camera?'Source sound stays local':s.hasAudio?'Source sound restored locally':'Silent source'];
   return {graph:check.graph,title:recipe.title,summary:details.join(' · '),media:'Send to '+recipe.title+' via Comfy · '+media.join(' · '),
     price:'Estimated '+money(min)+(max?' – '+money(max):'')+' in Comfy Credits'};
+}
+
+// Match _recast_canvas exactly, including even dimensions for H.264.
+function magiCanvas(width,height){
+  let best=null;
+  for(const [a,b] of [[1,1],[4,3],[3,4],[16,9],[9,16]]){
+    const units=2*Math.max(Math.ceil(width/(2*a)),Math.ceil(height/(2*b)));
+    const area=units*units*a*b;
+    if(Math.max(a,b)*units<=8192&&area<=36000000&&(!best||area<best.area))best={area,ratio:a+':'+b};
+  }
+  ensure(best,'Choose a smaller source for MAGI-2.');
+  return best.ratio;
 }

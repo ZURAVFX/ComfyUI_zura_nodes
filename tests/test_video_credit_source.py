@@ -132,6 +132,13 @@ class VideoCredits(unittest.TestCase):
             self.assertEqual(
                 saved["fps_rational"], "48000/1001" if multiply else "24000/1001"
             )
+            manager = shared.InterpolationJobs(self.root / "jobs", self.root, self.root)
+            identity = str(uuid4())
+            manager.persist(dict(id=identity, exact_rate=timing["fps"], frames=timing["frames"]))
+            preview = manager.make_preview(target, identity)
+            shared.verify_cadence(preview, 10, timing["fps"])
+            with self.assertRaisesRegex(ValueError, "source timing changed"):
+                shared.restore(raw, target, dict(selection=graph, exact_rate="24", frames=10))
 
     def test_review_requires_consent_and_same_settings(self):
         jobs = shared.InterpolationJobs(self.root, self.root, self.root)

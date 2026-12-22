@@ -11,6 +11,14 @@ Open Studio on the computer running ComfyUI. Pick a task and choose **Local** or
 
 If a submission loses its connection, keep its receipt and check the original job in ComfyUI or Comfy Cloud history. Recovery looks up the existing request. Stopping tracking does not cancel work. Keep the original inputs available for local delivery.
 
+## Timing and tracking
+
+For a tracked edit, compare the source and the saved master at the start, middle and end of the trim. The browser preview can be smaller than the master. The same frame count and rate do not guarantee that a model has preserved the camera, face, grain or lettering.
+
+Studio preserves the source frame clock for same-duration partner edits, even on silent clips. If the service changes cadence, Studio samples the nearest available frames without blending. This can repeat or skip images. The original soundtrack is trimmed locally for these edits. Unexplained changes in duration or framing stop delivery. Use a constant-frame-rate source and keep it available until delivery finishes.
+
+SwitchX and Viewport can work internally at 24 fps. Their source-matched SDR deliveries return to the original clock. Interpolation, extension, reframing and upscaling deliberately change timing or geometry according to the selected operation. A generated camera move cannot preserve the original tracking data.
+
 ## Add, Remove and Replace
 
 Choose **Video > Add, remove & replace**. Choose the operation and confirm the clip range. You can edit a frame locally or with Cloud and save it before rendering the video. For Cloud frame edits Studio sends the whole frame, including any painted guide and chosen references. The local compositor applies your selection and feather. Use Local for Smart Crop.
@@ -34,7 +42,7 @@ For **Remove**, select a targeted repair or a full clean plate. Tracking, mask c
 | --- | --- | --- |
 | Create or edit an image | Shared Z-Image, FLUX, Qwen and P-H3 recipes | The catalogue checks the exact files. Unavailable models stay labelled. Local handles layers, custom LoRAs and HDR delivery. |
 | Panorama and HDRI | Shared SDR panorama guide using compatible image models | The Klein panorama adapter may require an import. Lighting and EXR export run locally. |
-| Character replacement | MiniMax H3 Max Recast | One photo per person, up to four people, 5–30 seconds and no shot longer than 15 seconds. Use Local for head-only masks or a new performance. |
+| Character replacement | MiniMax H3 Max Recast, MAGI-2 or Viggle Remix V4 | Recast takes up to four people, 5–30 seconds and no shot over 15 seconds. MAGI-2 recreates a 4–30 second performance from the clip and photos. Viggle replaces one main character without a prompt. Use Local for precise masks. |
 | Environment Swap and SwitchX | Beeble SwitchX | Automatic subject selection, optional look image and up to 240 frames. Use Local for pinned guides, manual mattes and detail passes. |
 | Change camera angle | MiniMax H3 Max Camera | Animate an orbit from one selected frame. The result has a new performance. Use Local for tracked camera reprojection. |
 | Relight | Runway Aleph 2, LTX Shot Edit and shared LTX Ripple | Choose H3 or LTX in Relight for timed Cloud lighting frames. From Wan the hosted route uses one relit opening frame. |
@@ -42,9 +50,9 @@ For **Remove**, select a targeted repair or a full clean plate. Tracking, mask c
 | Watermark removal | Bria Video Eraser | Full-length matching mask video, 20–30 fps, clips up to 5.1 seconds. Bria may shorten the result. |
 | Extract alpha | LTX Alpha Gen | Up to 145 frames and 10 seconds, subject to the pixel budget. Studio applies the matte to the source locally. |
 | Extract passes | Single roto, normals or relative depth pass | Use Local for combined passes, metric depth or image sequences. |
-| SwitchLight passes | Shared NormalCrafter | Normals only. Local opens the original graph. Depth and roto remain bypassed in that graph. |
+| SwitchLight passes | Shared NormalCrafter | Normals only. Local opens the editable graph. Select **Clip has no audio** before opening a silent clip. |
 | Frame interpolation | Shared FILM or RIFE | The selected multiplier and frame rate determine duration. Sound stays local. |
-| Upscale video | LTX Upscale | Fit within 1080p, 4K or 8K. Choose MP4 or ProRes within the local conversion budget. The selected clip includes audio. |
+| Upscale video | LTX Upscale | Fit within 1080p, 4K or 8K. Choose MP4 or ProRes. The clip is sent silently and Studio restores the source timing and sound. |
 | Extend length | MiniMax H3 Max Extend | The selected video and sound go to the provider. The result includes the original portion rendered again plus 1–15 new seconds. |
 | Frame extension | MiniMax H3 Max Reframe | Automatic placement in the chosen aspect ratio. Use Local for manual placement and protection. |
 | Convert to HDR | LTX SDR to HDR | 10-bit BT.2020 HLG with locally restored sound. Native HDR inputs and float EXR exports require Local. |
@@ -65,11 +73,11 @@ New Cloud routes require the current Zura frontend and backend together. Availab
 4. Select **Check price**. Studio asks before sending the selected clip, stills and prompt to Comfy Router. Source audio stays on the computer. A second confirmation approves generation. A published price range is an estimate. It does not cap the charge.
 5. Studio checks the returned size, frame count and rate before saving ProRes and a browser preview. It restores the selected source soundtrack when available. Keep the original project and inputs available for **Recover video** if a download fails. Check Comfy usage before requesting another render.
 
-Use Local for a separate original footage reference, pose guidance, HDR, extra LoRAs or a different finished-frame position. Local LTX also requires ComfyUI-LTXVideo and Video Helper Suite. The hosted option requires FFmpeg, partner nodes enabled and a signed-in account. It does not provision a deployment. Live pricing was checked with synthetic inputs. Paid LTX Viewport delivery remains unverified.
+Use Local for a separate original footage reference, pose guidance, HDR, extra LoRAs or a different finished-frame position. Local LTX also requires ComfyUI-LTXVideo and Video Helper Suite. The hosted option requires FFmpeg, partner nodes enabled and a signed-in account. It does not provision a deployment. Guide positions refer to the 24 fps model timeline.
 
 ## Verification
 
-The new routes were checked with installed ComfyUI schemas, a read-only shared catalogue, synthetic inputs and simulated job responses. Private worker profiles were built and validated offline. Live paid renders, deployment compatibility, visual fidelity and final charges still need verification. The prior measurements below apply only to Director.
+Local and paid Cloud renders were compared on a generated product advert and portrait performance. Add, Remove and Replace each delivered 48 frames at 24 fps after conforming. These short examples do not establish tracking accuracy on other shots. Check text and identity especially closely in Paint VFX and character work. Private worker profiles have only been validated offline. The earlier measurements below apply only to Director.
 
 A paired 101-frame Director shot at 512 × 288 and 24 fps used the same synthetic source, direction, timed motion guide, sound cue and seed on local RTX 4080 and shared Cloud. Both engines delivered 101-frame ProRes 4444 files with the same 185,587 PCM samples per channel after local soundtrack restoration. Mean absolute RGB differences across all frames were 0.32 for H3 and 1.26 for LTX on a 0–255 scale. Shared receipt times from submission to saved result were about 19 and 14 seconds, compared with 31 and 33 seconds in the local API proxy. These measurements exclude preflight and input uploads. This is one small test per engine, not a guarantee of faster delivery or better image quality.
 

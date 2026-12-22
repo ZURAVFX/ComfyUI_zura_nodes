@@ -66,7 +66,11 @@ function confirmPrice(q,director,layout){
   line('p','Comfy Router · '+(layout?'LTX':q.provider||q.quoted_provider||'Default provider')+(q.compared>1?' · Lowest of '+q.compared+' quotes':''));
   if(layout)line('p','24 fps · '+q.references+' look reference'+(q.references===1?'':'s')+' · the same seed can produce different results.');
   else line('p','Cloud render · '+q.duration+' s at '+q.resolution+' · '+q.ratio);
-  line('p','Saved shot · '+q.seconds.toFixed(2)+' s at '+q.size);
+  const delivery=q.delivery;
+  if(delivery){
+    line('p','Saved shot · '+delivery.count+' frames at '+delivery.rate+' fps · '+q.size);
+    if(delivery.rate!=='24')line('small','The model works at 24 fps. Studio restores source timing locally. Frames may repeat or be skipped.');
+  }else line('p','Saved shot · '+q.seconds.toFixed(2)+' s at '+q.size);
   if(director)line('p','Timeline cues guide the model. Exact timing and framing can vary.');
   line('small','Final charges may vary. A run already in progress may still be billed if cancelled.');
   const actions=line('div','');

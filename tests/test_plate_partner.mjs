@@ -23,9 +23,9 @@ const info={
     const fields={};for(let n=1;n<=i+1;n++){fields['image_'+n]=['IMAGE'];fields['frame_'+n]=['INT'];}
     return option(String(i+1),fields);
   }))},{},'{"type":"range_usd","min_usd":0.1716,"max_usd":0.2431,"format":{"approximate":true,"suffix":"/second"}}'),
-  ZuraPartnerClip:node('VIDEO',{...assets,start_frame:['INT'],frame_count:['INT'],include_audio:['BOOLEAN']}),
+  ZuraPartnerClip:{...node('VIDEO',{...assets,start_frame:['INT'],frame_count:['INT'],include_audio:['BOOLEAN']}),output:['VIDEO','ZURA_PARTNER_SELECTION']},
   ZuraPartnerStill:node('IMAGE',{...assets,frame:['INT']}),
-  ZuraPartnerDelivery:node('VIDEO',{video:['VIDEO'],mode:[['restore']]},{original:['VIDEO']}),
+  ZuraPartnerDelivery:node('VIDEO',{video:['VIDEO'],mode:[['restore']]},{selection:['ZURA_PARTNER_SELECTION']}),
 };
 if(process.env.ZURA_TEST_SHARED_SCHEMA){
   const cloud=JSON.parse(readFileSync(process.env.ZURA_TEST_SHARED_SCHEMA,'utf8').replace(/^\uFEFF/,''));
@@ -39,7 +39,10 @@ const probe=async(file,kind)=>({name:file.split('/').at(-1),width:1280,height:72
   ...(kind==='video'?{frames:120,fps:24,hasAudio:true}:{})});
 const run=await partnerPlatePlan(config,info,probe),g=run.graph;
 assert.equal(g.source.inputs.start_frame,20);assert.equal(g.source.inputs.frame_count,65);
-assert.equal(g.source.inputs.include_audio,false);assert.equal(g.soundtrack.inputs.include_audio,true);
+assert.equal(g.source.inputs.include_audio,false);assert.deepEqual(g.save.inputs.selection,['source',1]);
+assert.equal(g.soundtrack,undefined);
+const silent=await partnerPlatePlan(config,info,async(...args)=>({...await probe(...args),hasAudio:false}));
+assert.deepEqual(silent.graph.save.inputs.selection,['source',1]);
 assert.deepEqual(g.render.inputs.keyframes,['guide_2',0]);assert.deepEqual(g.guide_2.inputs.keyframes,['guide_1',0]);
 assert.equal(g.guide_0.inputs['timing.seconds'],0);assert.equal(g.guide_1.inputs['timing.seconds'],.75);
 assert.equal(g.guide_2.inputs['timing.seconds'],64/24);assert.equal(g.edit_2.inputs.file,'C:/shots/84.png');

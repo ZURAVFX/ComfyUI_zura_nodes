@@ -1,5 +1,6 @@
 """Small streaming delivery adapter around ComfyUI's installed HDR/video nodes."""
 from .media_tools import find_media_tool
+from .media_access import LOCAL_VIDEO_INPUT
 from pathlib import Path
 import io
 import json
@@ -9,8 +10,35 @@ import torch
 import numpy as np
 from .paintout import resize, sdr_view
 
+def _delivery_rate(fps):
+    rate=Fraction(str(fps))
+    # Preserve an explicit rational source clock. Only approximate a legacy
+    # floating point clock whose decimal expansion cannot fit a MOV timescale.
+    if rate.numerator>2_147_483_647:
+        rate=rate.limit_denominator(1_000_000)
+    if rate<=0 or rate.numerator>2_147_483_647:
+        raise ValueError('Choose a supported video frame rate.')
+    return rate
+
+def _verify_delivery_clock(path, count, rate):
+    """Check the final mux, including every presentation timestamp, without decoding RGB."""
+    import av
+    with av.open(str(path)) as clip:
+        stream = clip.streams.video[0]
+        if stream.average_rate != rate:
+            raise ValueError(f'The delivered plate does not match its {rate} fps source.')
+        pts = []
+        for packet in clip.demux(stream):
+            if not packet.size:
+                continue
+            if packet.pts is None or not packet.time_base:
+                raise ValueError('A delivered plate frame is missing its presentation time.')
+            pts.append(packet.pts * packet.time_base)
+        if len(pts) != count or any(timestamp != i / rate for i, timestamp in enumerate(sorted(pts))):
+            raise ValueError(f'The delivered plate does not contain {count} consecutive frames at {rate} fps.')
+
 def correct_video_clock(path,fps,hdr=False,rec709=False):
-    rate=Fraction(str(fps)).limit_denominator(100000)
+    rate=_delivery_rate(fps)
     temp=path.with_name(path.stem+'_clock'+path.suffix)
     ticks=rate.denominator;timescale=rate.numerator
     # Native encoded chunks use millisecond clocks. Rebuild the continuous
@@ -34,17 +62,44 @@ def copy_source_audio(path,plate):
     """Trim original audio to the selected image range; preserve video samples."""
     source=plate.get('source',{})
     if source.get('kind')!='video':return False
-    probe=subprocess.run([find_media_tool('ffprobe'),'-v','error','-select_streams','a:0','-show_entries','stream=index','-of','csv=p=0',source['path']],check=True,capture_output=True,text=True)
-    if not probe.stdout.strip():return False
+    probe=subprocess.run([find_media_tool('ffprobe'),'-v','error',*LOCAL_VIDEO_INPUT,
+                          '-show_entries','stream=codec_type,time_base,start_pts,sample_rate',
+                          '-of','json',source['path']],check=True,capture_output=True,text=True)
+    streams=json.loads(probe.stdout)['streams']
+    audio=next((s for s in streams if s['codec_type']=='audio'),None)
+    if not audio:return False
+    video=next(s for s in streams if s['codec_type']=='video')
+    def origin(stream):
+        return int(stream.get('start_pts',0))*Fraction(stream['time_base'])
+    rate=_delivery_rate(plate.get('fps_rational',plate['fps']))
+    hz=int(audio['sample_rate'])
+    # Round both boundaries on the source sample grid, so adjacent trims
+    # share a boundary even when there are 1601.6 samples per frame.
+    first=round(plate['start']*hz/rate)
+    last=round((plate['start']+plate['count'])*hz/rate)
+    offset=round((origin(audio)-origin(video))*hz)
+    lead=min(last-first,max(0,offset-first))
+    begin=max(0,first-offset)
+    end=max(begin+1,last-offset)
+    filters=[f'apad=whole_len={end}',f'atrim=start_sample={begin}:end_sample={end}','asetpts=PTS-STARTPTS']
+    if lead:filters.append(f'adelay={lead}S:all=1')
+    filters.append(f'atrim=end_sample={last-first}')
     temporary=path.with_name(path.stem+'_audio'+path.suffix)
-    start=plate['start']/plate['fps'];duration=plate['count']/plate['fps']
-    subprocess.run([find_media_tool('ffmpeg'),'-v','error','-i',str(path),'-ss',str(start),'-i',source['path'],'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','pcm_s24le' if path.suffix.lower()=='.mov' else 'aac','-af','asetpts=PTS-STARTPTS','-t',str(duration),'-movflags','+faststart+write_colr','-y',str(temporary)],check=True,capture_output=True)
-    temporary.replace(path)
+    try:
+        subprocess.run([find_media_tool('ffmpeg'),'-v','error','-i',str(path),*LOCAL_VIDEO_INPUT,
+                        '-i',source['path'],'-map','0:v:0','-map','1:a:0','-c:v','copy',
+                        '-c:a','pcm_s24le' if path.suffix.lower()=='.mov' else 'aac',
+                        '-af',','.join(filters),'-movflags','+faststart+write_colr','-y',str(temporary)],
+                       check=True,capture_output=True)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
     return True
 
 class Delivery:
     def __init__(self,target,plate,format,preview):
         self.target=target;self.plate=plate;self.hdr='HLG' in format or 'ProRes' in format;self.sdr='SDR' in format;self.preview=preview
+        self.rate=_delivery_rate(plate.get('fps_rational',plate['fps']))
         self.sdr_encoding=plate.get('sdr_delivery_encoding','srgb_display')
         self.hdr_chunks=[];self.sdr_chunks=[];self.preview_chunks=[];self.pending=[]
 
@@ -66,14 +121,14 @@ class Delivery:
             h,w=sdr.shape[1:3]
             from ..artist_studio.hdr_prores import write_prores4444
             part=self.target/f'.prores_sdr_part_{len(self.sdr_chunks):05d}.mov'
-            self.sdr_chunks.append(write_prores4444(sdr,part,width=w,height=h,count=len(sdr),fps=self.plate['fps'],source_space=self.sdr_encoding))
+            self.sdr_chunks.append(write_prores4444(sdr,part,width=w,height=h,count=len(sdr),fps=self.rate,source_space=self.sdr_encoding))
         if self.hdr:
             from ..artist_studio.hdr_prores import write_prores4444
             h,w=x.shape[1:3]
             part=self.target/f'.prores_part_{len(self.hdr_chunks):05d}.mov'
             # HDR callers pass scene-linear ACEScg, even for a Rec.709/PQ/HLG input.
             self.hdr_chunks.append(write_prores4444(x,part,width=w,height=h,count=len(x),
-                fps=self.plate['fps'],source_space='acescg'))
+                fps=self.rate,source_space='acescg'))
         if self.preview:
             h,w=x.shape[1:3];scale=min(1,960/max(h,w))
             h=max(2,round(h*scale/2)*2);w=max(2,round(w*scale/2)*2)
@@ -120,9 +175,9 @@ class Delivery:
                 listing.write_text(''.join("file '"+part.resolve().as_posix().replace("'","'\\''")+"'\n" for part in chunks),encoding='utf-8')
                 try:
                     clipped=sum(json.loads(part.with_suffix('.mov.json').read_text(encoding='utf-8'))['clippedSamples'] for part in chunks)
-                    rate=Fraction(str(self.plate.get('fps_rational',self.plate['fps']))).limit_denominator(100000)
+                    rate=self.rate
                     subprocess.run([find_media_tool('ffmpeg'),'-v','error','-nostdin','-f','concat','-safe','0','-i',str(listing),'-c','copy','-movflags','+faststart+write_colr','-n',str(joined)],check=True,capture_output=True)
-                    correct_video_clock(joined,self.plate.get('fps_rational',self.plate['fps']),
+                    correct_video_clock(joined,rate,
                                         rec709=rec709 and '_SDR_' in name)
                     _publish_verified(joined,path)
                     receipt={'schemaVersion':1,'codec':'prores4444','colour':{'encoding':self.sdr_encoding if '_SDR_' in name else 'acescg','sceneLinear':'_SDR_' not in name},
@@ -136,8 +191,9 @@ class Delivery:
                 from comfy_api.latest import InputImpl, Types
                 video=InputImpl.VideoFromList(chunks,codec=Types.VideoCodec.H264)
                 video.save_to(str(path),format=Types.VideoContainer.MP4,codec=Types.VideoCodec.AUTO)
-                correct_video_clock(path,self.plate.get('fps_rational',self.plate['fps']),rec709=rec709)
+                correct_video_clock(path,self.rate,rec709=rec709)
             copy_source_audio(path,self.plate)
+            _verify_delivery_clock(path,self.plate['count'],self.rate)
             rel=path.relative_to(Path(folder_paths.get_output_directory()))
             results.append({'filename':rel.name,'subfolder':str(rel.parent).replace('\\','/'),'type':'output',
                             **{key:receipt[key] for key in ('colour','clippedSamples') if key in receipt}})

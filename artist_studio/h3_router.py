@@ -17,7 +17,7 @@ COVERAGE = "https://docs.comfy.org/development/comfy-router/providers.md"
 PROVIDERS = {"fal", "higgsfield", "minimax", "pika", "runware", "tencent", "wavespeed"}
 
 
-def validate_result_url(url):
+def validate_result_url(url, *, layout=False):
     """Only fetch provider output from Comfy or its signed partner storage."""
     error = "Unexpected cloud video host. Check the existing request in Comfy."
     if not isinstance(url, str) or len(url) > 16384 or any(ord(c) < 33 or ord(c) == 127 for c in url):
@@ -32,12 +32,27 @@ def validate_result_url(url):
         # The actual Router H3 output is a signed Google Cloud Storage URL.
         # Reject arbitrary buckets, encoded traversal and re-encoded paths.
         path = unquote(parsed.path, errors="strict")
+        ltx = layout and parsed.path.startswith("/ltxv-api-ephemeral-prd/")
         if (parsed.netloc != "storage.googleapis.com"
-                or not parsed.path.startswith("/partner-nodes-assets/")
+                or not (ltx or parsed.path.startswith("/partner-nodes-assets/"))
                 or "%" in path or chr(92) in path or any(ord(c) < 32 for c in path)
                 or any(part in ("", ".", "..") for part in path[1:].split("/"))):
             raise ValueError(error)
         params = parse_qs(parsed.query, max_num_fields=32)
+        if ltx:
+            # LTX Layout uses a GCS V4 signed MP4, separate from the H3 bucket.
+            if not re.fullmatch(r"/ltxv-api-ephemeral-prd/(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_-]+[.]mp4", parsed.path):
+                raise ValueError(error)
+            keys = {"X-Goog-" + k for k in ("Algorithm", "Credential", "Date", "Expires", "SignedHeaders", "Signature")}
+            if set(params) != keys or any(len(v) != 1 for v in params.values()):
+                raise ValueError(error)
+            if (params["X-Goog-Algorithm"] != ["GOOG4-RSA-SHA256"] or params["X-Goog-SignedHeaders"] != ["host"]
+                    or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", params["X-Goog-Date"][0])
+                    or not re.fullmatch(r"[^/]+/[0-9]{8}/auto/storage/goog4_request", params["X-Goog-Credential"][0])
+                    or not re.fullmatch(r"[0-9a-fA-F]{512}", params["X-Goog-Signature"][0])
+                    or not params["X-Goog-Expires"][0].isdigit()):
+                raise ValueError(error)
+            return url
         if not all(len(params.get(k, [])) == 1 for k in ("GoogleAccessId", "Signature", "Expires")):
             raise ValueError(error)
         if not params["Expires"][0].isdigit():
@@ -215,7 +230,7 @@ class Router:
         if status.get("error_type"):
             raise ValueError("Cloud generation did not complete. Check the request in Comfy before retrying.")
         result = await self.call(session, "GET", path)
-        url = validate_result_url(self.result_url(result))
+        url = validate_result_url(self.result_url(result), layout=self.model == LAYOUT_MODEL)
         # Keep signed query bytes intact and never forward the Comfy bearer.
         from yarl import URL
         async with session.get(URL(url, encoded=True), allow_redirects=False) as response:

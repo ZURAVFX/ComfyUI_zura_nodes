@@ -149,8 +149,12 @@ def _verify_png(path, record):
         png.verify()
     with Image.open(path, formats=["PNG"]) as png:
         png.load()
-        if png.mode == "RGBA" and png.getchannel("A").getextrema() != (255, 255):
-            raise ValueError("Unexpected transparency in the shared PNG.")
+        if png.mode == "RGBA":
+            # Qwen Image 2.1 decodes a native alpha channel, even on photographic edits.
+            # Preserve it just as Local does, but reject an entirely invisible result.
+            alpha = png.getchannel("A").getextrema()
+            if alpha[1] == 0 or (record.get("model") != "qwen21edit" and alpha[0] != 255):
+                raise ValueError("Unexpected transparency in the shared PNG.")
 
 
 class SharedImageJobs(SharedJobs):
@@ -198,6 +202,7 @@ class SharedImageJobs(SharedJobs):
                 "endpoint": ORIGIN,
                 "principal": principal,
                 "approved": digest,
+                "model": report["model"],
                 "graph": workflow,
                 "outputNode": "save_layer" if report["layered"] else "save",
                 "width": report["sourceWidth"] if report["layered"] else report["width"],

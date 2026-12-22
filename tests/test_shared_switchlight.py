@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -126,6 +127,77 @@ class SwitchLightTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "last readable frame"):
             m.compile_switchlight(self.graph, self.root, self.root / "short")
 
+    def test_fractional_sources_keep_first_and_last_selected_pixels(self):
+        for rate in (Fraction(24000, 1001), Fraction(30000, 1001)):
+            with self.subTest(rate=rate):
+                with av.open(str(self.clip), "w") as output:
+                    stream = output.add_stream("mpeg4", rate=rate)
+                    stream.width, stream.height, stream.pix_fmt = 128, 64, "yuv420p"
+                    for i in range(24):
+                        image = np.full((64, 128, 3), 16 + i * 8, dtype=np.uint8)
+                        output.mux(stream.encode(av.VideoFrame.from_ndarray(image, format="rgb24")))
+                    output.mux(stream.encode())
+                graph = {"switchlight": dict(self.graph["switchlight"], fps=round(float(rate), 3))}
+                folder = self.root / str(rate.numerator)
+                folder.mkdir()
+                workflow, files, _ = jobs.compile_shot(graph, self.root, folder, {})
+                self.assertEqual(Fraction(m.switchlight_rate(graph, folder / "source")), rate)
+                self.assertEqual(workflow["video"]["inputs"]["fps"], float(rate))
+                with av.open(str(files[m._CLIP])) as src:
+                    frames = [f.to_ndarray(format="rgb24") for f in src.decode(video=0)]
+                with av.open(str(self.clip)) as src:
+                    expected = [f.to_ndarray(format="rgb24") for f in src.decode(video=0)][6:18]
+                np.testing.assert_array_equal(frames, expected)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
+    def test_fractional_passes_preserve_packets_and_exact_preview_clock(self):
+        def packets(path):
+            with av.open(str(path)) as clip:
+                return [bytes(p) for p in clip.demux(video=0) if p.size]
+
+        for fps, cloud_fps, with_audio in (
+            ("24000/1001", "24", False),
+            ("30000/1001", "29.97", True),
+        ):
+            with self.subTest(fps=fps):
+                folder = self.root / fps.split("/")[0]
+                folder.mkdir()
+                raw, dest, mix = folder / "cloud.mov", folder / "master.mov", folder / "audio.wav"
+                subprocess.run(
+                    ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x64:rate=" + cloud_fps,
+                     "-frames:v", "12", "-c:v", "prores_ks", "-profile:v", "4",
+                     "-pix_fmt", "yuv444p10le", str(raw)],
+                    check=True,
+                )
+                if with_audio:
+                    subprocess.run(
+                        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                         "sine=frequency=420:duration=1:sample_rate=48000", str(mix)],
+                        check=True,
+                    )
+                original = packets(raw)
+                record = dict(jobs._delivery(self.graph), exact_rate=fps, mix_required=with_audio)
+                with self.assertRaisesRegex(ValueError, "frame count"):
+                    jobs.restore_master(raw, dest, dict(record, frames=11), mix)
+                jobs.restore_master(raw, dest, record, mix)
+                self.assertEqual(packets(dest), original)
+                manager = jobs.SharedJobs(folder / "jobs", self.root, folder)
+                identity = str(uuid4())
+                manager.persist(dict(record, id=identity))
+                preview = manager.make_preview(dest, identity)
+                for path in (dest, preview):
+                    with av.open(str(path)) as clip:
+                        self.assertEqual(bool(clip.streams.audio), with_audio)
+                        self.assertEqual(clip.streams.video[0].average_rate, Fraction(fps))
+                        self.assertEqual(
+                            [frame.pts * frame.time_base for frame in clip.decode(video=0)],
+                            [i / Fraction(fps) for i in range(12)],
+                        )
+                if with_audio:
+                    with av.open(str(dest)) as clip:
+                        self.assertEqual(sum(frame.samples for frame in clip.decode(audio=0)),
+                                         round(12 * 48000 / Fraction(fps)))
+
     @unittest.skipUnless(
         shutil.which("ffmpeg"), "FFmpeg is needed to exercise local audio restoration"
     )
@@ -177,6 +249,7 @@ class SwitchLightTests(unittest.IsolatedAsyncioTestCase):
         }
         await manager.begin(identity, approved)
         record = manager.read(identity)
+        self.assertEqual(Fraction(record["exact_rate"]), 24)
         self.assertTrue(record["mix_required"])
         async with manager.connection(record):
             workflow = await manager.stage(identity, record, client)

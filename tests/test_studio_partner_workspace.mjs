@@ -12,9 +12,9 @@ const source={file:'genj_studio/test/reference.mp4',name:'Test.mov',width:1280,h
 const asset={file:['STRING'],sha256:['STRING']};
 const inputs=(required,output,optional={})=>({input:{required,optional},output:[output]});
 const spec={
-  ZuraPartnerClip:inputs({...asset,start_frame:['INT'],frame_count:['INT'],include_audio:['BOOLEAN']},'VIDEO'),
+  ZuraPartnerClip:{...inputs({...asset,start_frame:['INT'],frame_count:['INT'],include_audio:['BOOLEAN']},'VIDEO'),output:['VIDEO','ZURA_PARTNER_SELECTION']},
   ZuraPartnerStill:inputs({...asset,frame:['INT']},'IMAGE'),
-  ZuraPartnerDelivery:inputs({video:['VIDEO'],mode:[['hdr','restore','provider']]},'VIDEO',{original:['VIDEO']}),
+  ZuraPartnerDelivery:inputs({video:['VIDEO'],mode:[['hdr','restore','provider']]},'VIDEO',{selection:['ZURA_PARTNER_SELECTION'],keep_provider_size:['BOOLEAN']}),
   LtxApiVideoSdrToHdr:{...inputs({video:['VIDEO'],seed:['INT']},'VIDEO'),api_node:true,python_module:'comfy_api_nodes.nodes_ltxv',
     price_badge:{engine:'jsonata',expr:'{"type":"range_usd","min_usd":0.572,"max_usd":2.288,"format":{"approximate":true,"suffix":"/second"}}'}}
 };
@@ -53,8 +53,8 @@ assert.equal(w.status().state,'ready',w.status().reason);
 assert.equal(studioRenderRoute(owner).label,'Comfy Credits');
 const plan=partnerPlan(w.config(),spec);
 assert.equal(plan.graph.source.inputs.include_audio,false);
-assert.deepEqual(plan.graph.save.inputs.original,['soundtrack',0]);
-assert.equal(plan.graph.soundtrack.inputs.include_audio,true);
+assert.deepEqual(plan.graph.save.inputs.selection,['source',1]);
+assert.equal(plan.graph.soundtrack,undefined);
 assert.equal(plan.graph.save.inputs.mode,'hdr');
 assert.equal(plan.graph.source.inputs.start_frame,12);
 assert.equal(plan.graph.source.inputs.frame_count,24);
@@ -85,4 +85,32 @@ for(const [mode,patch,expected] of [
 ]){
   assert.throws(()=>partnerPlan({mode,source,seed:42,start:0,count:120,size:PARTNER_MODES[mode].sizes?.[0],...patch},spec),expected);
 }
+const grow=(kind,prefix,max)=>['COMFY_AUTOGROW_V3',{template:{input:{required:{asset:[kind]}},min:0,
+  names:Array.from({length:max},(_,i)=>prefix+'_'+(i+1))}}];
+const swapSpec={...spec,
+  ZuraPartnerClip:{...spec.ZuraPartnerClip,input:{...spec.ZuraPartnerClip.input,optional:{recast:['BOOLEAN'],magi:['BOOLEAN']}}},
+  Magi2ReferenceToVideoApi:{...inputs({reference_images:grow('IMAGE','image',10),reference_videos:grow('VIDEO','video',5),
+    reference_audios:grow('AUDIO','audio',5),prompt:['STRING'],duration:['INT'],aspect_ratio:[['16:9','4:3']],
+    resolution:[['1080p']],generate_audio:['BOOLEAN'],seed:['INT']},'VIDEO'),api_node:true,python_module:'comfy_api_nodes.nodes_magi',
+    price_badge:{engine:'jsonata',expr:'{"type":"usd","usd":0.1144 * widgets.duration}'}},
+  ViggleVideoRemixNode:{...inputs({image:['IMAGE'],video:['VIDEO'],model:[['V4']],background:[['original']],seed:['INT']},'VIDEO'),
+    api_node:true,python_module:'comfy_api_nodes.nodes_viggle',price_badge:{engine:'jsonata',expr:'{"type":"usd","usd":0.0143,"format":{"suffix":"/second"}}'}}
+};
+const swapConfig={mode:'swap',source:{...source,width:640,height:416},refs:[source],start:0,count:120,seed:42,swapEngine:'magi2'};
+await verifyPartner('swap',swapSpec,'magi2');
+const magi=partnerPlan(swapConfig,swapSpec);
+assert.equal(magi.graph.source.inputs.magi,true);
+assert.equal(magi.graph.render.inputs.aspect_ratio,'4:3');
+assert.equal(magi.graph.render.inputs.generate_audio,false);
+assert.deepEqual(magi.graph.render.inputs['reference_videos.video_1'],['source',0]);
+assert.deepEqual(magi.graph.render.inputs['reference_images.image_1'],['still_0',0]);
+assert.match(magi.price,/0\.572 /);
+assert.throws(()=>partnerPlan({...swapConfig,count:115},swapSpec),/whole seconds/);
+assert.throws(()=>partnerPlan({...swapConfig,prompt:'Use @Video2'},swapSpec),/Video1/);
+await verifyPartner('swap',swapSpec,'viggle');
+const viggle=partnerPlan({...swapConfig,swapEngine:'viggle'},swapSpec);
+assert.equal(viggle.graph.render.inputs.background,'original');
+assert.equal(viggle.graph.render.inputs.model,'V4');
+assert.equal(viggle.graph.source.inputs.recast,undefined);
+assert.match(viggle.price,/0\.0715 /);
 console.log('Partner controls, media boundaries, price, changed review, cancellation and recovery passed.');

@@ -13,6 +13,7 @@ const partner=(fields,expr)=>({...node({video:['VIDEO'],seed:['INT'],...fields},
 const info={
   ZuraVideoCreditSource:node({asset_id:['STRING'],start_frame:['INT'],frame_count:['INT'],operation:[['alpha','upscale']],processing_scale:['FLOAT']},['VIDEO','ZURA_CREDIT_SELECTION']),
   ZuraVideoCreditAlphaOutput:node({video:['VIDEO'],selection:['ZURA_CREDIT_SELECTION']},[]),
+  ZuraVideoCreditUpscaleOutput:node({video:['VIDEO'],selection:['ZURA_CREDIT_SELECTION'],format:[['mp4','mov']]},[]),
   LtxApiVideoAlphaGen:partner({},'{"type":"range_usd","min_usd":0.143,"max_usd":1.43,"format":{"approximate":true,"suffix":"/second"}}'),
   LtxApiVideoUpscale:partner({resolution:[['1080p','4k','8k']]},'{"type":"usd","usd":$lookup({"1080p":0.1144,"4k":0.429,"8k":1.716},widgets.resolution),"format":{"suffix":"/second"}}'),
   SaveVideo:node({video:['VIDEO'],filename_prefix:['STRING'],format:[['mp4']],'format.codec':[['auto']]},[]),
@@ -50,8 +51,10 @@ assert.throws(()=>videoCreditPlan('passes',{...c,passes:['depth'],depthMethod:'d
 const upscale=videoCreditPlan('upscale',clip,info);
 assert.equal(upscale.graph.render.inputs.resolution,'4k');
 assert.match(upscale.price,/0.429/);
-assert.equal(upscale.graph.save.class_type,'SaveVideo');
-assert.equal(videoCreditPlan('upscale',{...clip,cloudDelivery:'mov'},info).graph.save.class_type,'ZuraSaveProRes4444');
+assert.equal(upscale.graph.save.class_type,'ZuraVideoCreditUpscaleOutput');
+assert.equal(upscale.graph.save.inputs.format,'mp4');
+assert.deepEqual(upscale.graph.save.inputs.selection,['source',1]);
+assert.equal(videoCreditPlan('upscale',{...clip,cloudDelivery:'mov'},info).graph.save.inputs.format,'mov');
 assert.throws(()=>videoCreditPlan('upscale',{...clip,cloudDelivery:'mov',cloudResolution:'8k'},info),/MP4/);
 assert.throws(()=>videoCreditPlan('upscale',{...clip,cloudResolution:'8k',start:0,frames:242,sourceFrames:242},info),/241/);
 assert.throws(()=>videoCreditPlan('upscale',clip,{...info,LtxApiVideoUpscale:{...info.LtxApiVideoUpscale,python_module:'custom'}}),/Enable/);

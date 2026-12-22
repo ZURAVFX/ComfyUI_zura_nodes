@@ -108,7 +108,13 @@ def describe(path,cancel=None):
     rotations = [s.get('tags', {}).get('rotate', 0)] + [item.get('rotation', 0) for item in s.get('side_data_list', [])]
     if any(abs(float(value) % 360) > .01 for value in rotations):
         raise ValueError('Bake the video rotation into the pixels before importing this shot. Export a constant-frame-rate video with normal orientation.')
-    fps=float(Fraction(s['avg_frame_rate'])); rate=float(Fraction(s['r_frame_rate']))
+    try:
+        source_rate=Fraction(s['avg_frame_rate'])
+        nominal_rate=Fraction(s['r_frame_rate'])
+        if min(source_rate,nominal_rate)<=0:raise ValueError()
+    except (KeyError,TypeError,ValueError,ZeroDivisionError) as exc:
+        raise ValueError('Missing video frame rate. Conform the plate to constant frame rate first.') from exc
+    fps=float(source_rate);rate=float(nominal_rate)
     if abs(fps-rate)>.02: raise ValueError('Variable frame rate: conform to constant frame rate first')
     count=s.get('nb_frames')
     if not count or str(count)=='N/A':
@@ -122,6 +128,42 @@ def describe(path,cancel=None):
 
 def resolve_input(path):
     return resolve_media(path, allow_relative=True)
+
+@lru_cache(maxsize=64)
+def _check_plate_clock(path, size, modified_ns, rate, start, count):
+    """Check presentation times before a model can turn a VFR source into CFR."""
+    import av
+    options = dict(zip((key.lstrip('-') for key in LOCAL_VIDEO_INPUT[::2]), LOCAL_VIDEO_INPUT[1::2]))
+    with av.open(path, options=options) as movie:
+        origin = previous = None
+        for index, frame in enumerate(movie.decode(video=0)):
+            if frame.pts is None or not frame.time_base:
+                raise ValueError('Missing source timestamps. Conform the plate to constant frame rate first.')
+            tick = Fraction(frame.time_base)
+            timestamp = frame.pts * tick
+            if origin is None:
+                origin = timestamp
+            if index >= start:
+                # Matroska, for example, can only store whole milliseconds.
+                # A non-zero first timestamp can itself be rounded by half a tick.
+                tolerance = tick if origin else tick / 2
+                if ((previous is not None and timestamp <= previous)
+                        or abs(timestamp - origin - index / rate) > tolerance):
+                    raise ValueError('Variable frame timing. Conform the plate and mask to constant frame rate first.')
+            if index == start + count - 1:
+                return
+            previous = timestamp
+    raise ValueError('The selected video ended before the requested frame range.')
+
+
+def _check_plate_interval(description, start, count):
+    if description['kind'] != 'video':
+        return
+    path = resolve_input(description['path'])
+    stat = path.stat()
+    rate = Fraction(description['fps_rational'])
+    _check_plate_clock(str(path), stat.st_size, stat.st_mtime_ns, rate, start, count)
+
 
 def prune_frame_cache(directory, reserve=0, keep=None):
     """Bound this application's disposable decoded RGB cache to 12 GiB / 24 h."""
@@ -450,8 +492,11 @@ class ZuraPaintoutCrop:
         if mask_black_floor:m={**m,'mask_black_floor':mask_black_floor}
         colour_space=selected_space(d,colour_space)
         if (m['width'],m['height'])!=(d['width'],d['height']):raise ValueError('Mask and plate dimensions must match exactly')
-        if d['kind']=='video' and m['kind']=='video' and abs(d['fps']-m['fps'])>.001:raise ValueError('Mask/plate fps mismatch')
+        if d['kind']=='video' and m['kind']=='video' and Fraction(d['fps_rational'])!=Fraction(m['fps_rational']):
+            raise ValueError('Mask/plate fps mismatch. Use the exact same source frame rate.')
         if d['count'] and start_frame+frame_count>d['count']:raise ValueError('Requested plate frame range is too long')
+        _check_plate_interval(d,start_frame,frame_count)
+        if m['kind']=='video' and m['count']!=1:_check_plate_interval(m,start_frame,frame_count)
         W,H=d['width'],d['height']
         grid=32 if framing_mode=='Full frame (stretch to working size)' else 64
         if render_width%grid or render_height%grid:raise ValueError(f'Render width and height must be multiples of {grid}')
@@ -504,13 +549,16 @@ class ZuraPaintoutCrop:
             estimate=padded*full_h*full_w*16*4 + W*H*12*2
             ensure_subtitle_memory(estimate)
         resampler=('comfy_lanczos' if processing_mode=='SDR (sRGB)' else 'float32_bicubic_antialias') if framing_mode!='Smart crop (experimental)' else 'bilinear'
-        c=dict(source=d,mask=m,space=colour_space,processing=processing_mode,start=start_frame,count=frame_count,fps=d.get('fps',sequence_fps),fps_rational=d.get('fps_rational',str(Fraction(str(sequence_fps)))),rect=[x0,y0,w,h],resized=[rh,rw],padded=[ph,pw],grow=repair_grow,feather=feather_pixels,framing_mode=framing_mode,resampler=resampler)
+        rate=d.get('fps_rational') or str(Fraction(str(d.get('fps',sequence_fps))).limit_denominator(1_000_000))
+        c=dict(source=d,mask=m,space=colour_space,processing=processing_mode,start=start_frame,count=frame_count,fps=d.get('fps',sequence_fps),fps_rational=rate,rect=[x0,y0,w,h],resized=[rh,rw],padded=[ph,pw],grow=repair_grow,feather=feather_pixels,framing_mode=framing_mode,resampler=resampler)
         ims=[];ms=[];progress=frame_progress(frame_count)
         for a,b in zip(frames(d,start_frame,frame_count),mask_frames(m,start_frame,frame_count)):
             if a.shape[:2]!=(H,W) or b.shape!=(H,W):raise ValueError('Sequence resolution changes mid-shot')
             if mask_black_floor:b=(b>.5).astype(np.float32)
             ims.append(crop_work(a,c,colour_space));ms.append(crop_work(b,c,colour_space,True)[...,0])
             progress(len(ims))
+        if len(ims)!=frame_count:
+            raise ValueError('The plate and mask must cover every selected source frame.')
         image=torch.cat(ims);mask=torch.cat(ms)
         # Grow the conditioning mask at inference scale; final matte is built in original pixels.
         grow=math.ceil(repair_grow*scale)

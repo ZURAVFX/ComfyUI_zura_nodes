@@ -8,7 +8,7 @@ import { stageProgress } from "./studio_progress.js";
 import { ContentDetection } from "./studio_content.js";
 import {runCloud} from "./studio_h3_cloud.js";
 import {hasCreditSession} from "./studio_credit_session.js";
-import {viewportBlocker, isLtxLayout, LTX_LAYOUT_MODEL, pendingViewport, submitViewport, recoverViewport, recoverViewportVideo} from "./studio_viewport_credits.js";
+import {viewportBlocker, isLtxLayout, layoutGuideCount, LTX_LAYOUT_MODEL, pendingViewport, submitViewport, recoverViewport, recoverViewportVideo} from "./studio_viewport_credits.js";
 import { clipLength, recoverClipLength } from "./studio_length.js";
 import { ShotComparison } from "./studio_compare.js";
 import { ClipTrimmer } from "./studio_trim.js";
@@ -886,7 +886,7 @@ export class ArtistStudio {
     } finally {video.pause();video.removeAttribute("src");video.load();}
   }
   viewportKeyframeLimit(){
-    const {frames}=clipLength(this.config,this.source?.duration,this.source?.fps);
+    const frames=this.layoutCloud()?layoutGuideCount(this.source,this.config):clipLength(this.config,this.source?.duration,this.source?.fps).frames;
     return Number.isFinite(frames)&&frames>0?Math.min(frames,360):360;
   }
   viewportKeyframeError(entries=this.config.viewport_keyframes,config=this.config){
@@ -1833,7 +1833,7 @@ export class ArtistStudio {
     const frameRange=clipLength(this.config,this.source?.duration,this.source?.fps);
     if(Number.isFinite(frameRange.frames))this.$("finished_frame_number").max=String(frameRange.frames);
     else this.$("finished_frame_number").removeAttribute("max");
-    this.$("frame-anchor-note").textContent=timedFrames?"Frame numbers start at 1 within the selected 24 fps output clip. The image guides that moment; the generated result may vary.":"This route uses the finished image as an appearance reference. Timed image anchors are available with H3 and whole-scene LTX.";
+    this.$("frame-anchor-note").textContent=timedFrames?"Frame numbers start at 1 on the selected 24 fps model timeline. The image guides that moment. The generated result may vary.":"This route uses the finished image as an appearance reference. Timed image anchors are available with H3 and whole-scene LTX.";
     this.updateModelStatus();
     const capacity=this.modelStatus?.hardware,guide=this.modelStatus?.model_guidance?.[this.config.engine];
     this.$("hardware-note").textContent=capacity?`${capacity.device}${capacity.vram_gib!=null?` · ${capacity.vram_gib} GB VRAM`:" · dedicated VRAM unavailable"}${capacity.ram_gib!=null?` · ${capacity.ram_gib} GB RAM`:""}`:"Checking this system…";

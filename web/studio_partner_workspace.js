@@ -1,4 +1,4 @@
-import {PARTNER_MODES,partnerPlan,verifyPartner} from './studio_partner_recipes.js';
+import {PARTNER_MODES,partnerPlan,partnerRecipe,verifyPartner} from './studio_partner_recipes.js';
 import {hasCreditSession} from './studio_credit_session.js';
 import {recoverCredits} from './director_cloud.js';
 import {cancelOwnedJob} from './studio_owned_jobs.js';
@@ -87,6 +87,21 @@ class HostedShot{
       }else wrap.lastChild.value=value;
       this.$('run').before(wrap);
     };
+    if(mode==='swap'){
+      add('engine','Model',['MiniMax H3 Recast','MAGI-2','Viggle Remix V4']);
+      const select=this.$('engine');
+      [...select.querySelectorAll('option')].forEach((o,i)=>o.value=['recast','magi2','viggle'][i]);
+      select.onchange=()=>{
+        if(this.busy())return;
+        this.swapEngine=select.value;
+        this.recipe=partnerRecipe(mode,this.swapEngine);
+        this.$('title').textContent=this.recipe.title+' · Comfy Credits';
+        this.$('size').parentElement.hidden=this.swapEngine!=='recast';
+        this.$('prompt').hidden=this.swapEngine==='viggle';
+        this.$('files').multiple=!!this.recipe.multiple;
+        this.info=null;this.message('');void this.check();
+      };
+    }
     add('start',mode==='camera'?'Source frame':'Start frame',0,99999999,0);
     if(mode!=='camera')add('count','Frames',2,7200,120);
     if(r.sizes)add('size','Resolution',r.sizes);
@@ -158,7 +173,7 @@ class HostedShot{
       const kinds=[this.recipe.node,'ZuraPartnerClip','ZuraPartnerStill','ZuraPartnerDelivery'];
       const [auth,...rows]=await Promise.all([hasCreditSession(this.api),...kinds.map(k=>this.fetch('/object_info/'+k))]);
       const info=Object.assign({},...rows);
-      await verifyPartner(this.mode,info);
+      await verifyPartner(this.mode,info,this.swapEngine);
       if(!kinds.every(k=>info[k]))throw Error('Update Zura Nodes and restart ComfyUI to load the cloud media tools.');
       if(this.checkToken===rev){this.info=info;this.creditSession=auth;}
     }catch(e){if(this.checkToken===rev)this.issue=e.message;}
@@ -211,7 +226,7 @@ class HostedShot{
   }
   async inherit(draft){
     this.uploading=true;this.message('');this.source=null;this.refs=[];
-    this.$('prompt').value=this.$('prompt').hidden?'':draft.prompt||'';
+    this.$('prompt').value=this.$('prompt').hidden&&this.mode!=='swap'?'':draft.prompt||'';
     if(this.$('duration')&&Number.isInteger(draft.duration))this.$('duration').value=draft.duration;
     try{
       if(draft.source)this.setSource(await this.probe(draft.source,'video'),draft);
@@ -244,6 +259,10 @@ class HostedShot{
     for(const id of fields){
       const el=this.$(id);
       if(el)c[id]=el.type==='number'?el.value===''?NaN:Number(el.value):el.value;
+    }
+    if(this.mode==='swap'){
+      c.swapEngine=this.swapEngine||'recast';
+      if(c.swapEngine==='viggle')c.prompt='';
     }
     return c;
   }
@@ -323,7 +342,11 @@ class HostedShot{
       const file=entry.outputs?.save?.images?.[0];
       this.job=null;this.stopPolling();
       if(entry.status.status_str==='success'&&file?.type==='output'&&file.preview?.type==='output'){
-        this.result=file;this.display(true);this.message('Master saved to ComfyUI output.');
+        this.result=file;this.display(true);
+        const timing=file.timing;
+        const note=timing?.sampling==='nearest'?' The provider changed cadence. Check repeated or skipped frames before tracking.':
+          timing?.sampling==='trimmed_tail'?' Extra frames at the end were trimmed.':'';
+        this.message((timing?'Saved '+timing.source_frames+' frames at '+timing.source_fps+' fps.':'Master saved to ComfyUI output.')+note);
       }else this.message(job.cancelPending?'Cancelled. Check Comfy usage for any charges.':'No master was saved. Check the original job in ComfyUI history before retrying.');
       this.save();this.render();
     }catch{this.message('Reconnecting to the existing job…');}

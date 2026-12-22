@@ -15,6 +15,7 @@ from aiohttp import web
 
 from . import h3_cloud_media as media
 from . import ltx_layout_media as layout_media
+from . import viewport_clock
 from .h3_router import LAYOUT_MODEL, LayoutRouter, Router
 
 
@@ -127,6 +128,7 @@ class CloudJobs:
         self.quotes[identity] = (router, payload, price, plan, project)
         asyncio.get_running_loop().call_later(120, self.quotes.pop, identity, None)
         return {"id": identity, **summary, **price, "seconds": plan["frames"] / plan["fps"],
+                **({"delivery": plan["clock"]} if plan.get("clock") else {}),
                 "size": f'{plan["width"]} × {plan["height"]}', "references": len(plan["refs"])}
 
     def confirm(self, identity, auth):
@@ -153,6 +155,8 @@ class CloudJobs:
                "duration": plan["frames"] / plan["fps"], "width": plan["width"], "height": plan["height"]}
         if project:
             job["viewport_key"] = _viewport_key(project, layout)
+            if plan.get("clock"):
+                job["delivery"] = plan["clock"]
         self.studio.store.save(job)
         # A failed receipt write must never strand a project in "working".
         if project:
@@ -201,6 +205,14 @@ class CloudJobs:
         # No encoding of media, pricing, upload or submission happens here.
         async with self.preparing:
             plan = await asyncio.to_thread(codec.viewport_plan, project)
+        if job.get("delivery") and job["delivery"] != plan.get("clock"):
+            raise ValueError("The source frame range or rate changed. Restore the original viewport.")
+        if plan.get("clock") and (job.get("legacy_clock") or "delivery" not in job):
+            # Legacy quotes rounded the guide length up to a whole 24 fps frame.
+            legacy = round(job["duration"] * plan["fps"])
+            if legacy == plan["frames"] + 1:
+                plan["frames"] = legacy
+                plan["legacy_clock"] = True
         if (plan["width"] != job.get("width") or plan["height"] != job.get("height")
                 or plan["frames"] / plan["fps"] != job.get("duration")):
             raise ValueError("The shot size or duration differs from the original paid render.")
@@ -209,6 +221,10 @@ class CloudJobs:
                     or self.studio.store.load(identity) != job):
                 raise ValueError("This shot changed or is already being recovered.")
             job.update(state="rendering", viewport_key=key)
+            if plan.get("legacy_clock"):
+                job["legacy_clock"] = True
+            if plan.get("clock"):
+                job["delivery"] = plan["clock"]
             job.pop("error", None)
             action.update(state="queued", recoverable=False)
             project.update(phase="working", error=None)
@@ -288,9 +304,14 @@ class CloudJobs:
         if job["state"] == "complete":
             file = job["file"]
             label = "LTX · Cloud" if _layout_receipt(job) else "H3 · Cloud"
+            raster = {"width": job["width"], "height": job["height"]}
+            seconds = job["duration"]
+            if clock := job.get("delivery"):
+                seconds = float(viewport_clock.duration(clock))
+                raster.update(frames=clock["count"], fps=clock["count"] / seconds, fps_rational=clock["rate"])
             append_result_once(project, {"stage": action["stage"], "label": label, "asset": file,
                 "url": media_url(file), "created": time.time(), "action_id": job["id"],
-                "duration": round(job["duration"], 3), "output_raster": {"width": job["width"], "height": job["height"]}})
+                "duration": seconds, "output_raster": raster})
             project.update(phase="done", error=None)
         elif job["state"] == "failed":
             project.update(phase="error", error=job["error"])

@@ -13,7 +13,7 @@ from .director_cloud_api import CloudError
 from .director_cloud_graph import shot_fingerprint
 from .director_cloud_jobs import job_id, public
 from .director_shared_api import ORIGIN
-from .director_shared_jobs import SharedJobs, register_shared_routes, verify_catalogue
+from .director_shared_jobs import SharedJobs, register_shared_routes, verify_cadence, verify_catalogue
 from .interpolation import MAX_OUTPUT_PIXELS, _audio_filters, interpolation_timing
 from .video_credit_source import (
     LOCAL_VIDEO_INPUT,
@@ -108,6 +108,10 @@ def restore(raw, path, record):
             "The returned dimensions or frame count differ from the reviewed shot."
         )
     fps = Fraction(delivery["fps"])
+    if record.get("exact_rate") and (
+        Fraction(record["exact_rate"]) != fps or record["frames"] != delivery["frames"]
+    ):
+        raise ValueError("The source timing changed after the interpolation was reviewed.")
     # Native interpolation covers intervals. Repeat the final source frame for
     # the remaining ticks, restoring exact fractional timing and local audio.
     pad = delivery["frames"] - delivery["native"]
@@ -167,6 +171,7 @@ def restore(raw, path, record):
             or final["has_audio"] != original["has_audio"]
         ):
             raise ValueError("Check the frame count, rate or soundtrack before saving.")
+        verify_cadence(result, delivery["frames"], fps)
         os.replace(result, path)
 
 
@@ -196,6 +201,8 @@ class InterpolationJobs(SharedJobs):
             monotonic() + 300,
             principal,
             shot_fingerprint(graph, {}, principal),
+            report["fps"],
+            report["frames"],
         )
         asyncio.get_running_loop().call_later(300, self.reviews.pop, token, None)
         return dict(report, configured=True, fingerprint=token)
@@ -212,7 +219,7 @@ class InterpolationJobs(SharedJobs):
             raise ValueError(
                 "This review expired or was already used. Check your history."
             )
-        _, principal, digest = ticket
+        _, principal, digest, rate, frames = ticket
         graph = body["graph"]
         if body.get("quality") or shot_fingerprint(graph, {}, principal) != digest:
             raise ValueError("The selected frames or settings changed. Review again.")
@@ -225,6 +232,8 @@ class InterpolationJobs(SharedJobs):
                 "principal": principal,
                 "approved": digest,
                 "selection": graph,
+                "exact_rate": rate,
+                "frames": frames,
                 "status": "preparing",
                 "message": "Preparing the selected video.",
             }
@@ -236,7 +245,9 @@ class InterpolationJobs(SharedJobs):
         graph = record["selection"]
         if shot_fingerprint(graph, {}, record["principal"]) != record["approved"]:
             raise ValueError("The reviewed settings changed.")
-        workflow, path, info, _ = await asyncio.to_thread(plan, graph)
+        workflow, path, info, delivery = await asyncio.to_thread(plan, graph)
+        if delivery["fps"] != record["exact_rate"] or delivery["frames"] != record["frames"]:
+            raise ValueError("The source timing changed. Review the interpolation again.")
         with tempfile.TemporaryDirectory(dir=self.root) as folder:
             clip = Path(folder) / "clip.mp4"
             await asyncio.to_thread(

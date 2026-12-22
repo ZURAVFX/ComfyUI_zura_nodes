@@ -8,7 +8,7 @@ from .switch_x_graph import (
     CONTROL, FAST_NATIVE_REFERENCE_SIDE, FAST_REFERENCE_SIDE, FAST_RENDER_SIDE,
     context_budget, context_windows, generation_graph, megapixel_size, model_length,
 )
-from .switch_x_media import STILLS, active_picture, canvas, input_path, opened, source_info
+from .switch_x_media import STILLS, active_picture, canvas, input_path, native_count, opened, source_info
 from .switch_x_refinement import face_model_path
 
 
@@ -57,13 +57,15 @@ def build(config):
         raise ValueError("Enable segmented rendering for the native SwitchX graph.")
     if masked:
         mask_file = input_path(config["matte"])
-        mw, mh, mcount, _ = source_info(mask_file)
-        if (mw, mh) != (w, h) or mask_file.suffix.lower() not in STILLS and mcount != source_frames:
-            raise ValueError("Match the source dimensions and frame count, or use a single still matte.")
+        mw, mh, mcount, mask_rate = source_info(mask_file)
+        if (mw, mh) != (w, h) or mask_file.suffix.lower() not in STILLS and (
+            mcount != source_frames or mask_rate != source_rate
+        ):
+            raise ValueError("Match the source dimensions, frame count and frame rate, or use a single still matte.")
     if source_frames < 1 or source_frames / source_rate > 20.05:
         raise ValueError("Choose a shot up to 20 seconds long.")
     rate = source_rate if masked else 24
-    total = source_frames if masked else round(source_frames * rate / source_rate)
+    total = source_frames if masked else native_count(source_frames, source_rate)
     if total < 1:
         raise ValueError("Choose a longer source clip.")
     side, gw, gh = processing_size(w, h, config)

@@ -63,6 +63,7 @@ export class SwitchLightCloud {
           <input type="file" accept=".mp4,.mov,.mkv,.webm" data-file hidden/>
           <button type="button" class="zc-tool" data-pick>Add video</button>
           <button type="button" class="zc-tool" data-clear>Remove</button>
+          <label class="zc-tool" data-silent-label hidden><input type="checkbox" data-silent/> Clip has no audio</label>
           <label class="zc-tool">Start frame <input type="number" data-start min="0" step="1" required style="width:7em"/></label>
           <label class="zc-tool">Frames <input type="number" data-count min="2" max="200" step="1" required style="width:6em"/></label>
           <label class="zc-tool">Seed <input type="number" data-seed min="0" max="9007199254740991" step="1" required style="width:9em"/></label>
@@ -204,6 +205,7 @@ export class SwitchLightCloud {
       this.$(key).disabled=!this.sharedMode||!!locked;
     }
     this.$('pick').hidden=!this.sharedMode;
+    this.$('silent-label').hidden=this.sharedMode;
     this.$('empty').hidden=!this.sharedMode||!!source||!!this.items.length;
     this.$('shared').hidden=!this.sharedMode||this.sharedConnection?.configured!==false;
     this.$('generate').disabled=!!locked||this.sharedMode&&status.state!=='ready';
@@ -215,5 +217,5 @@ export class SwitchLightCloud {
   startPolling(){if(this.timer)return;this.timer=setInterval(()=>this.poll(),1500);void this.poll();}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
   poll(){return pollSharedFrames(this);}
-  graph(){return openSwitchLightGraph(this.studio.app||this.owner.app,this.studio);}
+  graph(){return openSwitchLightGraph(this.studio.app||this.owner.app,this.studio,this.$('silent').checked);}
 }

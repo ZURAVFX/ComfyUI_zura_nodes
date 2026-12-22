@@ -28,7 +28,7 @@ record('image:openai_flare image:openai_flareedit image:openai_sunburst image:op
   'OpenAI bills the configured API account separately. Comfy Credits do not apply.',
   {route:'direct',deployment:'blocked'});
 
-record('video:swap','Cloud offers MiniMax Recast for whole people. Use Local for precise masks or replacement speech.',native('MinimaxHailuo03MaxRecastNode'));
+record('video:swap','Choose MiniMax Recast, MAGI-2 or Viggle for whole people. Use Local for precise masks or replacement speech.',native('MinimaxHailuo03MaxRecastNode','Magi2ReferenceToVideoApi','ViggleVideoRemixNode'));
 record('video:plate','Choose Add, Remove or Replace to check the selected edit.',family);
 record('video:environment_swap video:switch_x','Beeble SwitchX uses automatic subject isolation and one optional look image.',native('BeebleSwitchXVideoEdit'));
 record('video:viewport','Choose a viewport engine to check its camera and reference controls.',family);
@@ -73,6 +73,7 @@ export function observedPartnerNodes(id,info) {
   return row ? row.nodes.filter(name=>{
     const node=info?.[name];
     const module=name.startsWith('ComfyCloud')?'comfy_cloud':name.startsWith('LtxApi')?'ltxv':
+      name.startsWith('Magi2')?'magi':name.startsWith('Viggle')?'viggle':
       name.startsWith('Runway')?'runway':name.startsWith('Bria')?'bria':name.startsWith('Beeble')?'beeble':
       name.startsWith('ByteDance')?'bytedance':name.startsWith('HitPaw')?'hitpaw':'minimax';
     return node?.api_node===true && node.python_module==='comfy_api_nodes.nodes_'+module &&

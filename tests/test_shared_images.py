@@ -301,6 +301,21 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
         self.client.upload.assert_not_called()
         self.assertNotIn("Synthetic test image", json.dumps(record))
 
+    def test_qwen_21_native_alpha_is_preserved_only_for_that_recipe(self):
+        path = self.root / "native.png"
+        record = dict(width=32, height=32, model="qwen21edit")
+        native = Image.new("RGBA", (32, 32), (0, 128, 192, 255))
+        native.putpixel((0, 0), (0, 128, 192, 241))
+        native.save(path)
+        original = path.read_bytes()
+        images._verify_png(path, record)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaises(ValueError):
+            images._verify_png(path, dict(record, model="zimage"))
+        Image.new("RGBA", (32, 32), (0, 0, 0, 0)).save(path)
+        with self.assertRaises(ValueError):
+            images._verify_png(path, record)
+
     async def test_account_switch_blocks_submission(self):
         body = await self.review()
         self.client.principal.return_value = "account-B"

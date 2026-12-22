@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {confirmSwitchLight} from '../web/studio_switchlight_graph.js';
+import {confirmSwitchLight,silentSwitchLightTemplate} from '../web/studio_switchlight_graph.js';
 import {readFileSync} from 'node:fs';
 import {getFinishSetup,switchLightSetup} from '../web/studio_setup_finish.js';
 const studio={config:{workflow_mode:'relight',relight_engine:'wan21'},host:{kind:'comfy'}};
@@ -55,6 +55,16 @@ test('SwitchLight uses direct source audio and loaded FPS on every output',()=>{
     }
   }
   assert.equal(graph.nodes.filter(n=>!n.mode).length,4);
+});
+
+test('Silent SwitchLight skips audio extraction while retaining the source frame clock',()=>{
+  const graph=silentSwitchLightTemplate(JSON.parse(readFileSync(new URL('../web/assets/switchlight-passes-template.json',import.meta.url))));
+  const links=new Map(graph.links.map(link=>[link[0],link]));
+  assert.deepEqual(graph.nodes.find(n=>n.id===11).outputs[2].links,[]);
+  for(const node of graph.nodes.filter(n=>n.type==='VHS_VideoCombine')){
+    assert.equal(node.inputs.find(pin=>pin.name==='audio').link,null);
+    assert.deepEqual(links.get(node.inputs.find(pin=>pin.name==='frame_rate').link).slice(1,3),[13,5]);
+  }
 });
 
 test('SwitchLight offers inspection when active extensions are absent',async()=>{

@@ -49,7 +49,7 @@ def alpha_geometry(width, height, scale, count):
     return cw, ch, pw, ph
 
 
-def encode_selection(path, output, info, start, count, *, audio=False, geometry=None):
+def encode_selection(path, output, info, start, count, *, audio=False, geometry=None, canvas=None):
     if (
         type(start) is not int
         or type(count) is not int
@@ -68,6 +68,9 @@ def encode_selection(path, output, info, start, count, *, audio=False, geometry=
         )
     elif info["width"] % 2 or info["height"] % 2:
         raise ValueError("Use a clip with even dimensions for cloud rendering.")
+    if canvas:
+        w, h, x, y = canvas
+        video += f",pad={w}:{h}:{x}:{y}:color=black"
     args = [
         _tool("ffmpeg"),
         "-v",
@@ -113,7 +116,7 @@ def encode_selection(path, output, info, start, count, *, audio=False, geometry=
         encoded["source_frames"] != count
         or not audio
         and encoded["has_audio"]
-        or abs(encoded["fps"] - info["fps"]) > 0.001
+        or Fraction(encoded["fps_rational"]) != rate
     ):
         raise ValueError(
             "Could not isolate the selected clip at its original frame rate."
@@ -172,7 +175,7 @@ class ZuraVideoCreditSource:
                 info,
                 start_frame,
                 frame_count,
-                audio=operation == "upscale",
+                audio=False,
                 geometry=geometry,
             )
             if _pin(path) != pin or output.stat().st_size > 512 * 1024**2:
@@ -182,7 +185,8 @@ class ZuraVideoCreditSource:
             _check_cancelled()
             video = InputImpl.VideoFromFile(BytesIO(output.read_bytes()))
         return video, dict(
-            info, start_frame=start_frame, frame_count=frame_count, source_pin=pin
+            info, start_frame=start_frame, frame_count=frame_count, source_pin=pin,
+            asset_id=asset_id, operation=operation,
         )
 
 
@@ -203,25 +207,103 @@ class ZuraVideoCreditAlphaOutput:
 
         path = Path(selection["source_path"])
         parts = video.get_components()
-        expected = (
-            selection["frame_count"],
-            selection["working_height"],
-            selection["working_width"],
-        )
+        from .partner_media import source_frame_indices
+
+        expected = selection["working_height"], selection["working_width"]
         if (
-            tuple(parts.images.shape[:3]) != expected
-            or abs(float(parts.frame_rate) - selection["fps"]) > 0.001
+            tuple(parts.images.shape[1:3]) != expected
             or _pin(path) != selection["source_pin"]
         ):
             raise ValueError(
                 "The cloud matte and source no longer match. Check the clip in Comfy history."
             )
+        indices = source_frame_indices(selection["frame_count"], selection["fps_rational"],
+                                       len(parts.images), parts.frame_rate)
+        matte = parts.images if len(indices) == len(parts.images) else parts.images[indices]
         # A hosted matte has no local latent padding. Keep the same float, original-alpha,
         # source audio, preview, sequence and transparent MOV delivery as the local recipe.
         return ZuraAlphaVideoOutput()._deliver(
-            parts.images,
+            matte,
             selection,
             path,
             "ZURA STUDIO/alpha/cloud",
             input_args=LOCAL_VIDEO_INPUT,
         )
+
+
+class ZuraVideoCreditUpscaleOutput:
+    """Deliver a higher-resolution raster on the exact original shot clock."""
+
+    CATEGORY = "Zura Studio/video"
+    FUNCTION = "save"
+    OUTPUT_NODE = True
+    RETURN_TYPES = ()
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"video": ("VIDEO",), "selection": ("ZURA_CREDIT_SELECTION",),
+                             "format": (["mp4", "mov"],)}}
+
+    def save(self, video, selection, format):
+        import folder_paths
+        from secrets import token_hex
+        from .partner_media import _audio_trim, _conform_filters, _ff, _stream, _video, source_frame_indices
+        from .hdr_prores import make_sdr_preview
+
+        if selection.get("operation") != "upscale" or format not in ("mov", "mp4"):
+            raise ValueError("Select a reviewed upscale clip and delivery format.")
+        path = uploaded_video(selection["asset_id"])
+        if _pin(path) != selection["source_pin"]:
+            raise ValueError("Restore the original source before saving this result.")
+        original = _video(path)
+        rate = Fraction(original["fps_rational"])
+        count, start = selection["frame_count"], selection["start_frame"]
+        if not 0 <= start < start + count <= original["source_frames"] or count > 2401:
+            raise ValueError("The reviewed range no longer matches the original source.")
+        root = Path(folder_paths.get_output_directory()).resolve()
+        folder = root / "ZURA STUDIO" / "upscale" / "cloud" / token_hex(16)
+        if folder.resolve() != folder:
+            raise ValueError("Choose a local Studio output directory.")
+        folder.mkdir(parents=True)
+        dest = folder / ("result." + format)
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            src = _stream(video, Path(tmp) / "provider.mp4")
+            meta = _video(src)
+            w, h = meta["width"], meta["height"]
+            sw, sh = original["width"], original["height"]
+            if w <= sw or h <= sh or abs(w * sh - h * sw) > 2 * max(sw, sh):
+                raise ValueError("Cloud upscale changed the framing or did not increase resolution.")
+            clock = Fraction(meta["fps_rational"])
+            n = meta["source_frames"]
+            source_frame_indices(count, rate, n, clock)
+            filters = _conform_filters(count, rate, n, clock) + ["setsar=1"]
+            args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-filter_threads", "2",
+                    *LOCAL_VIDEO_INPUT, "-i", str(src)]
+            if original["has_audio"]:
+                args += [*LOCAL_VIDEO_INPUT, "-i", str(path), "-map", "1:a:0", "-af",
+                         _audio_trim(original, start / rate, count / rate),
+                         "-c:a", "pcm_s24le" if format == "mov" else "aac"]
+            args += ["-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1",
+                     "-video_track_timescale", str(rate.numerator)]
+            if format == "mp4" and n == count and rate == clock and meta["codec"] in ("h264", "hevc"):
+                # Preserve the existing compressed stream on an exact timing match.
+                args += ["-c:v", "copy"]
+            else:
+                args += ["-r", str(rate), "-vf", ",".join(filters), "-fps_mode", "cfr", "-threads:v", "4"]
+                args += (["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuv444p10le"]
+                         if format == "mov" else ["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p"])
+            candidate = Path(tmp) / dest.name
+            _ff([*args, "-movflags", "+faststart", str(candidate)], timeout=1800)
+            out = _video(candidate)
+            if (out["source_frames"] != count or Fraction(out["fps_rational"]) != rate
+                    or out["has_audio"] != original["has_audio"] or _pin(path) != selection["source_pin"]):
+                raise ValueError("The upscale result did not retain the source timing and audio.")
+            candidate.replace(dest)
+
+        def ref(p):
+            return {"type": "output", "filename": p.name, "subfolder": folder.relative_to(root).as_posix()}
+
+        file = ref(dest)
+        if format == "mov":
+            file["preview"] = ref(make_sdr_preview(dest))
+        return {"ui": {"images": [file], "animated": [True]}, "result": ()}

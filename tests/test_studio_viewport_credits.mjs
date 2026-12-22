@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {runCloud} from '../web/studio_h3_cloud.js';
 import {memoryStorage} from '../web/studio_storage.js';
-import {pendingViewport,recoverViewport,recoverViewportVideo,submitViewport,viewportBlocker} from '../web/studio_viewport_credits.js';
+import {layoutGuideCount,pendingViewport,recoverViewport,recoverViewportVideo,submitViewport,viewportBlocker} from '../web/studio_viewport_credits.js';
+
+for(const fps of [24000/1001,25,30000/1001]){
+  const source={fps,duration:Math.round(fps)*2/fps};
+  assert.equal(layoutGuideCount(source,{length_mode:'original'}),48);
+  assert.equal(layoutGuideCount(source,{length_mode:'custom',start:3/fps,duration:Math.round(fps)/fps}),24);
+}
 
 const {document,window}=parseHTML('<html><body></body></html>');
 globalThis.document=document;

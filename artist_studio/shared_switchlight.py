@@ -88,6 +88,16 @@ def switchlight_media(graph, root):
     return {name: path}
 
 
+def switchlight_rate(graph, root):
+    """Pin the original container clock from the same staged file used at review."""
+    path = next(iter(switchlight_media(graph, root).values()))
+    with path.open("rb") as file, av.open(
+        file, options={"protocol_whitelist": "pipe", "format_whitelist": _FORMATS}
+    ) as src:
+        stream = src.streams.video[0]
+        return str(stream.average_rate or stream.base_rate)
+
+
 def _workflow(s):
     def node(kind, **inputs):
         return {"class_type": kind, "inputs": inputs}
@@ -196,7 +206,10 @@ def _frames(path, dest, s):
         rate = track.average_rate or track.base_rate
         _require(
             rate
-            and math.isclose(float(rate), s["fps"], abs_tol=1e-6)
+            # A three-decimal UI display may round an NTSC rate. The
+            # exact track clock, never that hint, drives the trim and output.
+            and (math.isclose(float(rate), s["fps"], abs_tol=1e-6)
+                 or round(float(rate), 3) == s["fps"])
             and (track.width, track.height) == (s["width"], s["height"]),
             "Reload the source to check resolution and frame rate.",
         )
@@ -228,7 +241,9 @@ def _frames(path, dest, s):
                 if round(index) < start:
                     continue
                 _require(
-                    abs(index - start - written) < Fraction(1, 4),
+                    # Matroska can quantise PTS to milliseconds. Permit only
+                    # one container tick, and never a displaced frame.
+                    abs(index - start - written) <= min(track.time_base * rate, Fraction(1, 4)),
                     "Use a constant-frame-rate clip.",
                 )
                 clean = av.VideoFrame.from_ndarray(
@@ -245,7 +260,7 @@ def _frames(path, dest, s):
             )
             for packet in output.encode():
                 out.mux(packet)
-        return bool(src.streams.audio)
+        return bool(src.streams.audio), rate
 
 
 def compile_switchlight(graph, root, workdir):
@@ -255,7 +270,7 @@ def compile_switchlight(graph, root, workdir):
     folder.mkdir(parents=True, exist_ok=True)
     files = {_CLIP: folder / "switchlight.mkv"}
     try:
-        has_audio = _frames(path, files[_CLIP], s)
+        has_audio, rate = _frames(path, files[_CLIP], s)
         if has_audio:
             # The local queue persists this WAV for delivery and recovery, never for upload.
             mix = folder / "switchlight_mix.wav"
@@ -270,13 +285,13 @@ def compile_switchlight(graph, root, workdir):
                     "-format_whitelist",
                     _FORMATS,
                     "-ss",
-                    str(s["start"] / s["fps"]),
+                    f"{float(s['start'] / rate):.12f}",
                     "-i",
                     str(path),
                     "-map",
                     "0:a:0",
                     "-t",
-                    str(s["count"] / s["fps"]),
+                    f"{float(s['count'] / rate):.12f}",
                     "-map_metadata",
                     "-1",
                     "-c:a",
@@ -297,4 +312,4 @@ def compile_switchlight(graph, root, workdir):
         raise ValueError(
             "Could not prepare these frames. Check the source, FFmpeg and disk space."
         ) from exc
-    return _workflow(s), files
+    return _workflow(dict(s, fps=float(rate))), files

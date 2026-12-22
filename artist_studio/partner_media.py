@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import math
 import re
 import subprocess
 from collections import OrderedDict
@@ -18,6 +19,7 @@ from PIL import Image, ImageOps
 
 from ..paintout.media_access import LOCAL_VIDEO_INPUT, VIDEO_EXTENSIONS, resolve_media
 from .alpha_video import _check_cancelled, _tool
+from .cadence import _audio_trim, _conform_filters, source_frame_indices
 from .director_cloud_routes import local_request
 from .video_credit_source import encode_selection
 
@@ -146,6 +148,7 @@ def _video(path, hdr=False):
         count = json.loads(raw)["streams"][0].get("nb_read_frames")
     if not str(count).isdigit() or int(count) < 1:
         raise ValueError("The source has no readable video frames.")
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     return {
         "codec": v.get("codec_name"),
         "width": w,
@@ -153,7 +156,11 @@ def _video(path, hdr=False):
         "source_frames": int(count),
         "fps": float(rate),
         "fps_rational": str(rate),
-        "has_audio": any(s.get("codec_type") == "audio" for s in streams),
+        "has_audio": audio is not None,
+        "audio_rate": int(audio["sample_rate"]) if audio else None,
+        "audio_offset": (
+            Fraction(audio.get("start_time", "0")) - Fraction(v.get("start_time", "0")) if audio else None
+        ),
     }
 
 
@@ -265,9 +272,25 @@ def register(routes):
         return web.FileResponse(path, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+def _recast_canvas(width, height):
+    """Put off-ratio footage on a standard canvas without cropping the source."""
+    if width % 2 or height % 2:
+        raise ValueError("Use even dimensions for Recast.")
+    choices = []
+    for a, b in ((1, 1), (4, 3), (3, 4), (16, 9), (9, 16)):
+        units = 2 * max(math.ceil(width / (2 * a)), math.ceil(height / (2 * b)))
+        w, h = a * units, b * units
+        if max(w, h) <= 8192 and w * h <= 36_000_000:
+            choices.append((w * h, w, h))
+    if not choices:
+        raise ValueError("Choose a smaller source for Recast.")
+    _, w, h = min(choices)
+    return w, h, 2 * ((w - width) // 4), 2 * ((h - height) // 4)
+
+
 class ZuraPartnerClip:
     CATEGORY = _CATEGORY
-    RETURN_TYPES = ("VIDEO",)
+    RETURN_TYPES = ("VIDEO", "ZURA_PARTNER_SELECTION")
     FUNCTION = "prepare"
 
     @classmethod
@@ -279,14 +302,15 @@ class ZuraPartnerClip:
                 "start_frame": ("INT", {"min": 0}),
                 "frame_count": ("INT", {"min": 2, "max": 7200}),
                 "include_audio": ("BOOLEAN", {"default": False}),
-            }
+            },
+            "optional": {"recast": ("BOOLEAN", {"default": False}), "magi": ("BOOLEAN", {"default": False})},
         }
 
     @classmethod
     def IS_CHANGED(cls, **kwargs):
         return float("nan")
 
-    def prepare(self, file, sha256, start_frame, frame_count, include_audio):
+    def prepare(self, file, sha256, start_frame, frame_count, include_audio, recast=False, magi=False):
         from comfy_api.latest import InputImpl
 
         path = _check(file, "video", sha256)
@@ -299,17 +323,23 @@ class ZuraPartnerClip:
             raise ValueError("Select at most 60 seconds of footage.")
         with TemporaryDirectory(prefix="zura-partner-") as folder:
             output = Path(folder) / "selected.mp4"
-            encode_selection(path, output, info, start_frame, frame_count, audio=include_audio)
+            canvas = _recast_canvas(info["width"], info["height"]) if recast else None
+            encode_selection(path, output, info, start_frame, frame_count, audio=include_audio, canvas=canvas)
             _check(file, "video", sha256)
             if output.stat().st_size > 512 * 1024**2:
                 raise ValueError("Select a shorter clip under 512 MB.")
             _check_cancelled()
-            return (InputImpl.VideoFromFile(BytesIO(output.read_bytes())),)
+            selection = dict(file=file, sha256=sha256, start_frame=start_frame, frame_count=frame_count)
+            if recast:
+                selection["recast"] = True
+                if magi:
+                    selection["magi"] = True
+            return InputImpl.VideoFromFile(BytesIO(output.read_bytes())), selection
 
 
 class ZuraPartnerStill:
     CATEGORY = _CATEGORY
-    RETURN_TYPES = ("IMAGE",)
+    RETURN_TYPES = ("IMAGE", "ZURA_PARTNER_SELECTION")
     FUNCTION = "prepare"
 
     @classmethod
@@ -362,7 +392,9 @@ class ZuraPartnerStill:
             )
             pixels = np.frombuffer(raw, dtype="uint8").reshape(info["height"], info["width"], 3).copy()
         _check(file, kind, sha256)
-        return (torch.from_numpy(pixels).float().unsqueeze(0) / 255,)
+        # Camera animates one video frame, but must still inherit its exact source clock.
+        selection = None if frame == -1 else dict(file=file, sha256=sha256, start_frame=frame, frame_count=0)
+        return torch.from_numpy(pixels).float().unsqueeze(0) / 255, selection
 
 
 def _stream(video, dest):
@@ -379,22 +411,96 @@ def _stream(video, dest):
     return dest
 
 
-def _encode(src, original, movie, preview, mode):
+def _selection(selection, mode, target_seconds):
+    if not isinstance(selection, dict):
+        raise ValueError("Connect the original Studio video selection.")
+    path = _check(selection.get("file"), "video", selection.get("sha256"))
+    source = _video(path)
+    start, count = selection.get("start_frame"), selection.get("frame_count")
+    rate = Fraction(source["fps_rational"])
+    if (
+        type(start) is not int
+        or type(count) is not int
+        or not 0 <= start < source["source_frames"]
+        or count < 0
+        or count == 1
+        or start + count > source["source_frames"]
+        or count > 60 * rate
+        or type(target_seconds) not in (float, int)
+        or not math.isfinite(target_seconds)
+        or (mode == "provider" and not 1 <= target_seconds <= 15)
+        or (mode != "provider" and (count < 2 or target_seconds != 0))
+    ):
+        raise ValueError("Review the original trim, frame rate and requested duration.")
+    # A Camera still contributes no original frames. Extend adds to the reviewed trim.
+    count += round(Fraction(str(target_seconds)) * rate)
+    return path, source, start, count
+
+
+def _encode(src, original, movie, preview, mode, selection=None, keep_provider_size=False, target_seconds=0):
     hdr = mode == "hdr"
     info = _video(src, hdr)
-    rate = Fraction(info["fps_rational"])
-    duration = info["source_frames"] / rate
-    if duration > (75 if mode == "provider" else 60):
+    provider_rate = rate = Fraction(info["fps_rational"])
+    count = info["source_frames"]
+    width, height = info["width"], info["height"]
+    if count / rate > (75 if mode == "provider" else 60) + (1 / rate if selection else 0):
         raise ValueError("Provider footage exceeds the selected duration limit.")
     audio_index = None
+    audio_start = Fraction(0)
     cmd = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-filter_threads", "2", *LOCAL_VIDEO_INPUT, "-i", str(src)]
+    if selection is not None:
+        original, source, start, count = _selection(selection, mode, target_seconds)
+        rate = Fraction(source["fps_rational"])
+        available = info["source_frames"]
+        filters = []
+        # H3 Camera rounds the shot to 17k+5. Extend can append a tail on a
+        # separate 17-frame grid. Never accelerate the original performance.
+        requested = round(Fraction(selection["frame_count"], 1) * provider_rate /
+                          rate + Fraction(str(target_seconds)) * provider_rate)
+        prefix = round(selection["frame_count"] * provider_rate / rate)
+        on_grid = (available - prefix) % 17 == 0 if prefix else (available - 5) % 17 == 0
+        if (mode == "provider" and provider_rate == 24 and on_grid
+                and 0 < available - requested < 17):
+            available = requested
+            filters.append(f"trim=end_frame={available}")
+        if selection.get("magi") and provider_rate == 25:
+            # MAGI-2 can return 5.2 s for a 5 s request. Keep the performance
+            # at real speed and discard only the observed extra five frames.
+            intended = round(count / rate) * 25
+            if available == intended + 5 and abs(count - intended * rate / 25) <= Fraction(1, 2):
+                available = intended
+                filters.append(f"trim=end_frame={available}")
+        source_frame_indices(count, rate, available, provider_rate)
+        filters += _conform_filters(count, rate, available, provider_rate)
+        if selection.get("recast"):
+            sw, sh = source["width"], source["height"]
+            cw, ch, x, y = _recast_canvas(sw, sh)
+            if abs(width * ch - height * cw) > 2 * max(cw, ch):
+                raise ValueError("Recast changed the requested canvas. Check framing before delivery.")
+            if (width, height) != (cw, ch):
+                filters.append(f"scale={cw}:{ch}:flags=lanczos+accurate_rnd")
+            filters.append(f"crop={sw}:{sh}:{x}:{y}:exact=1")
+            width, height = sw, sh
+        elif not keep_provider_size and (width, height) != (source["width"], source["height"]):
+            # Allow at most two pixels of codec alignment, never a different crop.
+            if abs(width * source["height"] - height * source["width"]) > 2 * max(source["width"], source["height"]):
+                raise ValueError("The cloud result changed the shot aspect ratio. Check the framing before delivery.")
+            width, height = source["width"], source["height"]
+            filters.append(f"scale={width}:{height}:flags=lanczos+accurate_rnd")
+        filters.append("setsar=1")
+        audio_start = start / rate
+    duration = count / rate
     if mode in ("restore", "hdr") and original is not None:
-        source = _video(original)
+        if selection is None:
+            source = _video(original)
         if source["has_audio"]:
             cmd += [*LOCAL_VIDEO_INPUT, "-i", str(original)]
             audio_index = 1
     elif mode == "provider" and info["has_audio"]:
         audio_index = 0
+        audio_start = Fraction(0)
+    if selection is not None:
+        cmd += ["-vf", ",".join(filters), "-r", str(rate)]
     cmd += [
         "-map",
         "0:v:0",
@@ -411,7 +517,7 @@ def _encode(src, original, movie, preview, mode):
         "-pix_fmt",
         "yuv444p10le",
         "-fps_mode",
-        "passthrough",
+        "cfr" if selection is not None else "passthrough",
         "-video_track_timescale",
         str(rate.numerator),
     ]
@@ -431,21 +537,19 @@ def _encode(src, original, movie, preview, mode):
     if audio_index is None:
         cmd += ["-an"]
     else:
-        seconds = f"{float(duration):.12f}"
         cmd += [
             "-map",
             f"{audio_index}:a:0",
             "-af",
-            f"atrim=duration={seconds},asetpts=PTS-STARTPTS,apad=whole_dur={seconds},atrim=duration={seconds}",
+            _audio_trim(source if audio_index else info, audio_start, duration),
             "-c:a",
             "pcm_s24le",
         ]
     _ff([*cmd, "-movflags", "+faststart+write_colr", str(movie)], timeout=1200)
     saved = _video(movie, hdr)
-    if any(info[k] != saved[k] for k in ("width", "height", "source_frames", "fps_rational")) or saved[
-        "has_audio"
-    ] != (audio_index is not None):
-        raise ValueError("The ProRes master did not retain the provider frame clock or intended audio.")
+    expected = (width, height, count, str(rate), audio_index is not None)
+    if tuple(saved[k] for k in ("width", "height", "source_frames", "fps_rational", "has_audio")) != expected:
+        raise ValueError("The ProRes master did not retain the reviewed raster, frame clock or intended audio.")
     _check_cancelled()
     scale = "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
     if hdr:
@@ -485,11 +589,29 @@ def _encode(src, original, movie, preview, mode):
             "bt709",
             "-c:a",
             "aac",
+            "-video_track_timescale",
+            str(rate.numerator),
             "-movflags",
             "+faststart",
             str(preview),
         ]
     )
+    viewing = _video(preview)
+    if (viewing["fps_rational"], viewing["source_frames"]) != (str(rate), count):
+        raise ValueError("The viewing copy does not match the master frame clock.")
+    return {
+        "source_fps": str(rate),
+        "provider_fps": str(provider_rate),
+        "source_frames": count,
+        "provider_frames": info["source_frames"],
+        "provider_width": info["width"],
+        "provider_height": info["height"],
+        "width": width,
+        "height": height,
+        "sampling": "one_to_one" if count == info["source_frames"] else (
+            "trimmed_tail" if selection and count == available else "nearest"
+        ),
+    }
 
 
 class ZuraPartnerDelivery:
@@ -500,14 +622,26 @@ class ZuraPartnerDelivery:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"video": ("VIDEO",), "mode": (_MODES,)}, "optional": {"original": ("VIDEO",)}}
+        return {
+            "required": {"video": ("VIDEO",), "mode": (_MODES,)},
+            "optional": {
+                "original": ("VIDEO",),
+                "selection": ("ZURA_PARTNER_SELECTION",),
+                "keep_provider_size": ("BOOLEAN", {"default": False}),
+                "target_seconds": ("FLOAT", {"default": 0, "min": 0, "max": 15}),
+            },
+        }
 
-    def save(self, video, mode, original=None):
+    def save(self, video, mode, original=None, selection=None, keep_provider_size=False, target_seconds=0):
         import folder_paths
         from comfy_api.latest import InputImpl
 
         if mode not in _MODES:
             raise ValueError("Choose a partner delivery mode.")
+        if type(keep_provider_size) is not bool or (selection is not None and original is not None):
+            raise ValueError("Choose one original source for partner delivery.")
+        if selection is None and (keep_provider_size or target_seconds):
+            raise ValueError("Connect the original Studio video selection.")
         root = Path(folder_paths.get_output_directory()).resolve()
         folder = root / "zura_partner" / token_hex(16)
         if folder.resolve() != folder:
@@ -521,7 +655,12 @@ class ZuraPartnerDelivery:
                 if original is not None and mode in ("restore", "hdr")
                 else None
             )
-            _encode(src, audio, work / "result.mov", work / "preview.mp4", mode)
+            timing = _encode(
+                src, audio, work / "result.mov", work / "preview.mp4", mode,
+                selection, keep_provider_size, target_seconds,
+            )
+            if selection is not None:
+                _check(selection["file"], "video", selection["sha256"])
             for name in ("result.mov", "preview.mp4"):
                 (work / name).replace(folder / name)
         subfolder = folder.relative_to(root).as_posix()
@@ -529,6 +668,7 @@ class ZuraPartnerDelivery:
             "filename": "result.mov",
             "subfolder": subfolder,
             "type": "output",
+            "timing": timing,
             "colour": {"encoding": "hlg_rec2020" if mode == "hdr" else "rec709_oetf", "sceneLinear": False},
             "preview": {"filename": "preview.mp4", "subfolder": subfolder, "type": "output"},
         }

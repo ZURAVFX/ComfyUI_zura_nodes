@@ -55,10 +55,10 @@ export async function partnerPlatePlan(c,info,probe){
   const graph={},add=(id,class_type,inputs,title)=>{
     graph[id]={class_type,inputs,_meta:{title}};return [id,0];
   };
-  const clip=audio=>add(audio?'soundtrack':'source','ZuraPartnerClip',{
-    file:c.source,sha256:source.sha256,start_frame:start,frame_count:count,include_audio:audio,
-  },audio?'Restore original sound locally':'Prepare the silent trim');
-  const inputs={video:clip(false),prompt:c.prompt.trim(),seed:c.seed};
+  const clip=add('source','ZuraPartnerClip',{
+    file:c.source,sha256:source.sha256,start_frame:start,frame_count:count,include_audio:false,
+  },'Prepare the silent trim');
+  const inputs={video:clip,prompt:c.prompt.trim(),seed:c.seed};
   if(aleph)inputs.public_figure_threshold='low';
   else Object.assign(inputs,{stills:String(c.anchors.length),edit_strength:1});
   const timings=[];
@@ -78,7 +78,7 @@ export async function partnerPlatePlan(c,info,probe){
     }
   }
   const video=add('render',mode.node,inputs,mode.name);
-  add('save','ZuraPartnerDelivery',{video,mode:'restore',...(source.hasAudio?{original:clip(true)}:{})},'Save master and preview');
+  add('save','ZuraPartnerDelivery',{video,mode:'restore',selection:['source',1]},'Restore source timing, size and audio');
   const checked=checkGraph(graph,info);ensure(!checked.errors.length,checked.errors[0]);
   const seconds=count/source.fps;
   return {graph:checked.graph,title:mode.name,
