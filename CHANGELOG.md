@@ -1,9 +1,11 @@
 # Release notes
 
-## Unreleased | Cloud rendering across Studio
+## 1.8.0 | Cloud rendering across Studio
 
 - Add reviewed Comfy Credits routes to image generation, edits, audio separation and the remaining video workspaces. Preserve local drafts when switching render location.
 - Add Runway Aleph 2 and LTX Shot Edit to Add, Replace and Relight. Edited frames use their positions relative to the selected trim.
+- Choose MiniMax H3 Max Recast, MAGI-2 or Viggle Remix V4 for character replacement.
+- Match same-duration video edits to the source frame rate and frame count. Check tracking and lettering before delivery, especially when the model changes frame rate.
 - Add shared rendering for clean plates, targeted repairs, H3 references, Ripple, Paint VFX, normals, relative depth and interpolation. Add optional [private Plate workers](docs/DEPLOY_PLATE.md) for custom H3 and LTX workflows.
 - Include price and transfer reviews, local media checks, receipt recovery and synthetic regression coverage. See [Cloud routes](docs/STUDIO_CLOUD_ROUTES.md) for model imports, differences and verification limits.
 

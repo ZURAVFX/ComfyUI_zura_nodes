@@ -1,13 +1,13 @@
 {
   "hostSchema": 1,
-  "uiVersion": "1.7.0",
-  "backendVersion": "1.7.0",
-  "sourceSha256": "69077bbf1aafde77db923ff3010d43987cfd2ba34ec1d079c911900757363651",
+  "uiVersion": "1.8.0",
+  "backendVersion": "1.8.0",
+  "sourceSha256": "7e50efaeae96a59f63291f4dc0b931cc9a25f5e16de07bca9c35c6c902c6a4c7",
   "entrySha256": {
     "studio_ae.html": "6a3a8600f6b26868276fad65c464ac0dc876dc8815cf50a57a27f784773090a6",
     "studio_ae_probe.js": "cb91d33bb224a0531b83fec0a7d2ba40b91293ec0548e47a1a35cf528380d7a1",
     "studio_ae_entry.js": "174d86da26972d7be55df19c729a953277c91417a5987a2557ff06ce043ac2c4",
-    "studio_host_version.js": "2601b388617b0bd627c3f8758580269cd46d863d3dd2dba80ca8d7bf9eabbfef"
+    "studio_host_version.js": "72128cd7485eb624367258a6d570225f8f0c421b1b8bcc4ca3371ab8d505c9f7"
   },
   "assetSha256": {
     "assets/fonts/Geist-Variable.woff2": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1",
