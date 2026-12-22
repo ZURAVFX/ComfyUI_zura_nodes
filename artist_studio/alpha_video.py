@@ -21,6 +21,8 @@ import numpy as np
 from PIL import Image
 import torch
 
+from .alpha_sections import ALPHA_SECTION_NODES, ALPHA_SECTION_NAMES
+
 
 CATEGORY = "Zura Studio/video"
 SCHEMA = "zura.alpha-video/1"
@@ -134,6 +136,24 @@ def _read_exact(stream, count):
     return bytes(data)
 
 
+def _check_cancelled():
+    try:
+        from comfy.model_management import throw_exception_if_processing_interrupted
+    except ImportError:
+        return
+    throw_exception_if_processing_interrupted()
+
+
+def _bind_original(info, original_source):
+    if original_source:
+        import folder_paths
+        from .studio import Store,check_asset
+        from .alpha_original import bind_original
+        roots={key:getattr(folder_paths,f'get_{key}_directory')() for key in ('input','output','temp')}
+        binding=bind_original(original_source,info,Store(),check_asset,roots)
+        if binding:info['original_hdr']=binding
+
+
 class ZuraAlphaVideoInput:
     @classmethod
     def INPUT_TYPES(cls):
@@ -159,15 +179,22 @@ class ZuraAlphaVideoInput:
     def prepare(self, source_path, start_frame, frame_count, processing_scale, original_source=""):
         if type(start_frame) is not int or start_frame < 0 or type(frame_count) is not int or not 1 <= frame_count <= MAX_FRAMES:
             raise ValueError("Choose a frame range of 1 to 145 frames.")
+        return self._decode(source_path, start_frame, frame_count, processing_scale, original_source)
+
+    def _decode(self, source_path, start_frame, frame_count, processing_scale, original_source="", *, metadata=None):
         path = _source(source_path)
         pin = _pin(path)
-        info = probe_source(path)
+        info = dict(metadata) if metadata else probe_source(path)
         if start_frame + frame_count > info["source_frames"]:
             raise ValueError("The selected range extends past the source video. Trim the clip again.")
         cw, ch, pw, ph = processing_geometry(info["width"], info["height"], processing_scale)
         padded_frames = max(9, math.ceil((frame_count - 1) / 8) * 8 + 1)
-        vf = f"trim=start_frame={start_frame}:end_frame={start_frame + frame_count},setpts=PTS-STARTPTS,scale={cw}:{ch}:flags=lanczos,setsar=1,pad={pw}:{ph}:0:0:color=black,fillborders=right={pw-cw}:bottom={ph-ch}:mode=smear"
-        command = [_tool("ffmpeg"), "-v", "error", "-i", str(path), "-vf", vf, "-an", "-sn", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
+        # Accurate input seek with a short preroll avoids decoding the entire
+        # prefix again for each later section of a constant-rate source.
+        skip = max(0, start_frame - 64) if metadata else 0
+        seek = ["-ss", f"{float(Fraction(skip, 1) / Fraction(info['fps_rational'])):.12f}"] if skip else []
+        vf = f"trim=start_frame={start_frame-skip}:end_frame={start_frame-skip + frame_count},setpts=PTS-STARTPTS,scale={cw}:{ch}:flags=lanczos,setsar=1,pad={pw}:{ph}:0:0:color=black,fillborders=right={pw-cw}:bottom={ph-ch}:mode=smear"
+        command = [_tool("ffmpeg"), "-v", "error", *seek, "-i", str(path), "-vf", vf, "-an", "-sn", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
         # Scale in FFmpeg, before decoded frames enter Python memory.
         images = torch.empty((padded_frames, ph, pw, 3), dtype=torch.float32)
         update = _progress(frame_count)
@@ -175,6 +202,7 @@ class ZuraAlphaVideoInput:
             process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
             try:
                 for index in range(frame_count):
+                    _check_cancelled()
                     raw = _read_exact(process.stdout, pw * ph * 3)
                     if len(raw) != pw * ph * 3:
                         raise ValueError(f"Decoded only {index} of {frame_count} selected frames. Check the source footage.")
@@ -198,13 +226,7 @@ class ZuraAlphaVideoInput:
         info.update({"schema": SCHEMA, "source_pin": pin, "start_frame": start_frame, "frame_count": frame_count,
                      "content_width": cw, "content_height": ch, "working_width": pw, "working_height": ph,
                      "padded_frames": padded_frames, "processing_scale": float(processing_scale)})
-        if original_source:
-            import folder_paths
-            from .studio import Store,check_asset
-            from .alpha_original import bind_original
-            roots={key:getattr(folder_paths,f'get_{key}_directory')() for key in ('input','output','temp')}
-            binding=bind_original(original_source,info,Store(),check_asset,roots)
-            if binding:info['original_hdr']=binding
+        _bind_original(info, original_source)
         return images, info, pw, ph, padded_frames, info["fps"]
 
 
@@ -279,6 +301,9 @@ class ZuraAlphaVideoOutput:
 
     def save(self, images, info, filename_prefix="ZURA STUDIO/alpha", ae_frame_contract=""):
         source = _validate_info(info, images)
+        return self._deliver(images, info, source, filename_prefix, ae_frame_contract)
+
+    def _deliver(self, images, info, source, filename_prefix, ae_frame_contract=""):
         if not info.get('pixel_format'):info={**info,'pixel_format':probe_source(source).get('pixel_format')}
         from .alpha_matte import AlphaFloatWriter, final_alpha_frames
         try:
@@ -399,3 +424,6 @@ class ZuraAlphaVideoOutput:
 
 NODE_CLASS_MAPPINGS = {"ZuraAlphaVideoInput": ZuraAlphaVideoInput, "ZuraAlphaVideoOutput": ZuraAlphaVideoOutput}
 NODE_DISPLAY_NAME_MAPPINGS = {"ZuraAlphaVideoInput": "Prepare source for Alpha Gen", "ZuraAlphaVideoOutput": "Save source-matched alpha"}
+
+NODE_CLASS_MAPPINGS.update(ALPHA_SECTION_NODES)
+NODE_DISPLAY_NAME_MAPPINGS.update(ALPHA_SECTION_NAMES)

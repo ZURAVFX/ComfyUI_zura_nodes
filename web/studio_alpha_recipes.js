@@ -18,7 +18,8 @@ export function alphaProcessingSize(width,height,scale=1){
 
 export function alphaVideoValidation(c={}){
   if(typeof c.source!=='string'||!c.source.trim())return 'Add a source video.';
-  if(!Number.isInteger(c.startFrame)||c.startFrame<0||!Number.isInteger(c.frameCount)||c.frameCount<1||c.frameCount>ALPHA_VIDEO_LIMITS.maxFrames)return 'Trim the clip to between 1 and 145 frames.';
+  if(!Number.isSafeInteger(c.startFrame)||c.startFrame<0||!Number.isSafeInteger(c.frameCount)||c.frameCount<1)return 'Select at least one source frame.';
+  if(c.frameCount>ALPHA_VIDEO_LIMITS.maxFrames&&(c.passes||c.ae_frame_contract))return 'This workflow supports up to 145 frames. Use Extract alpha in Studio for longer clips.';
   if(Number.isInteger(c.sourceFrames)&&c.startFrame+c.frameCount>c.sourceFrames)return 'The selection extends past the end of the source video.';
   if(!Number.isFinite(c.sequenceFps)||c.sequenceFps<=0||c.sequenceFps>1000)return 'The source video needs a valid constant frame rate.';
   if(![c.sourceWidth,c.sourceHeight].every(v=>Number.isInteger(v)&&v>0))return 'The source video dimensions are unavailable. Load the clip again.';
@@ -34,6 +35,48 @@ export function alphaVideoAvailability(info={}){
   if(info.CLIPLoader&&!options(info,'CLIPLoader','type').includes('ltxv'))missing.push('ltxv text support');
   if(info.KSamplerSelect&&!options(info,'KSamplerSelect','sampler_name').includes('euler_ancestral'))missing.push('Euler ancestral sampler');
   return {ready:missing.length===0,missing:[...new Set(missing)]};
+}
+
+export function alphaFusionAvailable(info){
+  const guide=info?.LTXAddVideoICLoRAGuide?.input;
+  const options=info?.KSamplerSelect?.input?.required?.sampler_name;
+  return !!(info?.LTXVTiledFusionSampler?.input?.required?.tile_frames&&
+    (guide?.optional?.use_streaming||guide?.required?.use_streaming)&&
+    (Array.isArray(options?.[0])?options[0]:options?.[1]?.options||[]).includes('euler'));
+}
+
+// The ordinary graph is unchanged for short clips. For longer ones, Comfy owns
+// one cancellable prompt and loops over bounded batches without accumulating RGB.
+function longAlphaGraph(g,c,info,n,r){
+  const fusion=alphaFusionAvailable(info);
+  if(info&&!['ZuraAlphaPlan','ZuraAlphaSection','ZuraAlphaStage','ZuraAlphaFinish'].every(k=>info[k]))
+    throw Error('Update Zura Nodes and restart ComfyUI to use long alpha ranges.');
+  if(info&&(!info.StartLoop||!info.EndLoop||!info.LTXVImgToVideoInplace))
+    throw Error('Update ComfyUI for native loop and LTX frame support, then restart it.');
+  const {width,height}=alphaProcessingSize(c.sourceWidth,c.sourceHeight,c.processingScale??1);
+  const tile=width*height>1050000?33:width*height>550000?49:81;
+  n('plan','ZuraAlphaPlan',{...g.source.inputs,fusion},'Checking the complete source range');
+  n('loop','StartLoop',{mode:'simple','mode.num_iterations':r('plan',1),cache_iterations:false},'Processing alpha sections');
+  n('source','ZuraAlphaSection',{sequence:r('plan'),index:r('loop')},'Reading source frames and matching the preceding matte');
+  n('anchor','LTXVImgToVideoInplace',{vae:r('video_vae'),image:r('source',1),latent:r('empty_video'),strength:1,bypass:r('source',6)},'Pinning the same source frame to the preceding matte');
+  g.guide.inputs.latent=r('anchor');
+  if(fusion){
+    // One noise field, fresh RGB guides per window and fusion at every sigma.
+    // No spatial split or independent ancestral noise in overlapping frames.
+    for(const id of ['empty_audio','av_latent','audio_vae','noise','guider','separate','crop_guides'])delete g[id];
+    Object.assign(g.guide.inputs,{use_tiled_encode:false,use_streaming:true,tile_frames:tile});
+    g.sampler.inputs.sampler_name='euler';
+    n('sample','LTXVTiledFusionSampler',{model:r('attention'),positive:r('guide'),negative:r('guide',1),
+      latents:r('guide',2),sigmas:r('sigmas'),sampler:r('sampler'),seed:c.seed??42,cfg:1,
+      tile_width:Math.max(256,width),tile_height:Math.max(256,height),overlap_frac:.5,blend_var:.05,
+      grid_cycle:1,tile_frames:tile,vae:r('video_vae'),canvas_device:'cpu'},'Fusing overlapping alpha predictions');
+    g.decode.inputs.samples=r('sample');
+  }
+  g.decode.inputs.temporal_overlap=24;
+  n('stage','ZuraAlphaStage',{sequence:r('plan'),index:r('loop'),images:r('decode')},'Checking foreground continuity');
+  if(c.stabiliseBackground!==false)g.stage.inputs.reference=r('source');
+  n('end','EndLoop',{output_value:r('stage'),accumulate:false},'Completing the selected range');
+  n('save','ZuraAlphaFinish',{sequence:r('end'),filename_prefix:g.save.inputs.filename_prefix},'Saving the complete matte and transparent video');
 }
 
 /** Official native-resolution, single-stage V2V recipe. Alpha is promptless. */
@@ -64,6 +107,7 @@ export function buildAlphaVideoGraph(c,info){
   n('crop_guides','LTXVCropGuides',{positive:r('guide'),negative:r('guide',1),latent:r('separate')},'Removing conditioning frames');
   n('decode','VAEDecodeTiled',{samples:r('crop_guides',2),vae:r('video_vae'),tile_size:512,overlap:64,temporal_size:64,temporal_overlap:8},'Decoding the alpha matte');
   n('save','ZuraAlphaVideoOutput',{images:r('decode'),info:r('source',1),filename_prefix:c.savePrefix||'ZURA STUDIO/alpha'},'Saving source-sized alpha and transparent video');
+  if(c.frameCount>ALPHA_VIDEO_LIMITS.maxFrames)longAlphaGraph(g,c,info,n,r);
   return applyAvailableAttention(g,info);
 }
 
@@ -72,5 +116,5 @@ export function alphaVideoOutput(entry,config){
   const matteFile=find('matte',/matte.*\.(mp4|mov)$/i),mattePreview=files.find(f=>f.role==='matte_preview'),matte=matteFile&&!matteFile.preview&&mattePreview?{...matteFile,preview:mattePreview}:matteFile,preview=files.find(f=>f.role==='preview')||files.find(f=>f.role!=='matte_preview'&&/(checker|preview).*\.mp4$/i.test(f.filename)),alpha=find('alpha',/(alpha|transparent).*\.mov$/i),sequence=find('sequence',/\.zip$/i),ae_float=files.find(f=>f.role==='ae_float'&&f.filename==='manifest.json'),alpha_float=files.find(f=>f.role==='alpha_float'&&f.filename==='alpha_manifest.json');
   if(!matte||!preview||!alpha)return null;
   const native_hdr=files.find(f=>f.role==='native_hdr'&&/\.zip$/i.test(f.filename));
-  return {matte,preview,alpha,...(sequence?{sequence}:{}),...(ae_float?{ae_float}:{}),...(alpha_float?{alpha_float}:{}),...(native_hdr?{native_hdr}:{}),config};
+  return {matte,preview,alpha,...(output.alpha_review_frames?.length?{reviewFrames:output.alpha_review_frames}:{}),...(sequence?{sequence}:{}),...(ae_float?{ae_float}:{}),...(alpha_float?{alpha_float}:{}),...(native_hdr?{native_hdr}:{}),config};
 }

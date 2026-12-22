@@ -8,7 +8,6 @@ import torch
 import torch.nn.functional as F
 
 MAX_ALPHA_PIXELS=64*1024*1024
-MAX_ALPHA_FRAMES=145
 
 def _alpha_component(pixel_format):
     import av
@@ -54,7 +53,7 @@ class AlphaFloatWriter:
     def __init__(self,output,info):
         self.output=Path(output).resolve();self.info=info
         count,width,height=info['frame_count'],info['width'],info['height']
-        if any(type(v) is not int or v<1 for v in (count,width,height)) or count>MAX_ALPHA_FRAMES or width*height>MAX_ALPHA_PIXELS:raise ValueError('Alpha FLOAT output exceeds its bounded source dimensions or frame count.')
+        if any(type(v) is not int or v<1 for v in (count,width,height)) or width*height>MAX_ALPHA_PIXELS:raise ValueError('Alpha FLOAT output exceeds its bounded source dimensions or frame count.')
         rate=Fraction(info['fps_rational'])
         if not 0<rate<=1000:raise ValueError('Invalid alpha FLOAT frame rate.')
         self.parent=self.output/'genj'/'alpha';assert self.parent.resolve().is_relative_to(self.output);self.parent.mkdir(parents=True,exist_ok=True)

@@ -145,6 +145,99 @@ class AlphaVideoTests(unittest.TestCase):
             self.assertEqual(int(video["nb_frames"]), 9)
             self.assertEqual(video["avg_frame_rate"], "30000/1001")
 
+    def test_long_plans_preserve_phase_and_avoid_tiny_tail_sections(self):
+        from zura_test_alpha_video_package.alpha_sections import section_plan, PIXEL_BUDGET
+        self.assertEqual(section_plan(586, 544, 960, True), [(0, 586)])
+        self.assertGreater(len(section_plan(586, 544, 960, True, PIXEL_BUDGET//4)), 1)
+        for w, h in [(544,960),(1920,1088),(288,480)]:
+            for count in (146, 161, 586, 642, 1200, 1202, 10001, 100000):
+                for fusion in (True, False):
+                    sections = section_plan(count, w, h, fusion)
+                    self.assertEqual(sections[0][0], 0)
+                    self.assertEqual(sum(sections[-1]), count)
+                    for i, (start, n) in enumerate(sections):
+                        self.assertEqual(start % 8, 0)
+                        self.assertGreater(n, 25)
+                        self.assertLessEqual(n, 1201 if fusion else 81)
+                        self.assertLessEqual(w*h*(((n+6)//8)*8+1), PIXEL_BUDGET)
+                        if i:
+                            self.assertEqual(sum(sections[i-1])-start, 25)
+
+    def test_continuation_pins_and_preserves_every_selected_frame(self):
+        from zura_test_alpha_video_package.alpha_sections import ZuraAlphaPlan, ZuraAlphaSection, ZuraAlphaStage, ZuraAlphaFinish
+        self.folder_paths.get_temp_directory = lambda: str(self.directory)
+        # A changing frame counter makes an off-by-one seek or duplicate visible.
+        source = self.directory / "clock.mkv"
+        values = np.arange(220, dtype=np.uint8)
+        pixels = np.broadcast_to(values[:,None,None,None], (220,64,96,3))
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                        "-s", "96x64", "-r", "30000/1001", "-i", "pipe:0", "-f", "lavfi", "-i",
+                        "sine=frequency=440:sample_rate=48000:duration=8", "-c:v", "ffv1", "-pix_fmt",
+                        "bgr0", "-c:a", "pcm_s16le", str(source)], input=pixels.tobytes(), check=True)
+        run, count = ZuraAlphaPlan().plan(str(source), 11, 199, 1, False)
+        self.addCleanup(run.close)
+        self.assertGreater(count, 2)
+        for i, (start, n) in enumerate(run.sections):
+            images, anchor, _, _, padded, _, bypass = ZuraAlphaSection().prepare(run, i)
+            self.assertEqual(bypass, i == 0)
+            self.assertEqual(padded % 8, 1)
+            expected = (np.arange(n)+start+11)/255
+            np.testing.assert_allclose(images[:n,0,0,0].numpy(), expected, atol=.00001)
+            if i:
+                self.assertAlmostEqual(float(anchor[0,0,0,0]), expected[0], places=5)
+            ZuraAlphaStage().stage(run, i, images)
+        self.assertEqual(run.written, 199)
+        self.assertEqual(run.review, [])
+        result = ZuraAlphaFinish().save(run, 'alpha_long_test')
+        self.assertTrue(run.file.closed)
+        files = result['ui']['images']
+        movie = next(f for f in files if f['role']=='alpha')
+        streams = self.probe(self.output / movie['subfolder'] / movie['filename'])
+        self.assertEqual(int(streams[0]['nb_frames']), 199)
+        self.assertEqual(streams[0]['avg_frame_rate'], '30000/1001')
+        self.assertAlmostEqual(float(streams[1]['duration']), 199*1001/30000, delta=.025)
+        archive = next(f for f in files if f['role']=='sequence')
+        with zipfile.ZipFile(self.output / archive['subfolder'] / archive['filename']) as z:
+            self.assertEqual(json.loads(z.read('timing.json'))['start_frame'], 11)
+            for i in range(199):
+                with Image.open(io.BytesIO(z.read(f'{i:06d}.png'))) as frame:
+                    self.assertEqual(frame.getpixel((0,0)), (i+11)*257)
+
+    def test_overlap_rejects_nonfinite_and_flags_subject_change(self):
+        from zura_test_alpha_video_package.alpha_sections import MatteSequence, ZuraAlphaStage
+        info = dict(working_width=32, working_height=32, start_frame=20,
+                    source_path=str(self.source), source_pin=alpha._pin(self.source))
+        run = MatteSequence(info, [(0,81),(56,81)], io.BytesIO())
+        run.stage(torch.zeros(81,32,32,1),0)
+        run.stage(torch.ones(81,32,32,1),1)
+        self.assertEqual(run.written,137)
+        self.assertEqual(run.review,[88])
+        ramp = [float(run.read(i)[0,0]) for i in range(56,81)]
+        self.assertEqual((ramp[0],ramp[-1]),(0.,1.))
+        self.assertEqual(ramp, sorted(ramp))
+        run.close()
+        run = MatteSequence(info,[(0,9)],io.BytesIO())
+        with self.assertRaisesRegex(ValueError, 'invalid pixels'):
+            ZuraAlphaStage().stage(run,0,torch.full((9,32,32,3),float('nan')))
+        self.assertTrue(run.file.closed)
+
+    def test_background_hold_rejects_drift_but_releases_for_motion(self):
+        from zura_test_alpha_video_package.alpha_stability import BackgroundHold
+        rgb = np.full((128, 192, 3), .4, np.float32)
+        initial = np.zeros((128, 192), np.float32)
+        initial[10:110, 100:155] = 1
+        drift = initial.copy()
+        drift[60:100, 20:90] = .96
+        hold = BackgroundHold([(rgb, initial), (rgb, drift), (rgb, drift)])
+        self.assertLess(hold.apply(rgb, drift)[80,50], .001)
+        changed = rgb.copy()
+        changed[55:105, 10:95] = .8
+        np.testing.assert_array_equal(hold.apply(changed, drift), drift)
+        np.testing.assert_array_equal(hold.apply(rgb, initial), initial)
+        empty = np.zeros_like(initial)
+        self.assertFalse(BackgroundHold([(rgb, empty), (rgb, drift), (rgb, drift)]).regions)
+        self.assertFalse(BackgroundHold([(rgb, initial), (rgb, drift), (rgb, initial)]).regions)
+
     def test_hdr_footage_is_rejected(self):
         base = {"streams": [{"codec_type": "video", "color_transfer": "smpte2084", "width": 1920, "height": 1080,
                               "avg_frame_rate": "24/1", "r_frame_rate": "24/1", "nb_frames": "9"}]}

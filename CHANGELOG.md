@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.7.0 | Long clips in Extract alpha
+
+- Generate a matte for the full video or a selected range in a single local job. Long clips use overlapping windows with temporal fusion on supported installations.
+- Larger ranges carry the previous matte into the next section. Studio checks the overlap and flags joins worth reviewing.
+- Use **Stabilise background** to reduce stationary objects fading into the matte in locked-off shots.
+- Link a local video on Windows to work directly from disk, including files over 2 GB.
+- Update ComfyUI for native loop support. The existing Alpha Gen 0.9 weights still apply. [Read the guide](docs/LTX_ALPHA.md).
+
 ## 1.6.1 | Extract alpha video import
 
 - Drop a video onto Add video or the Extract alpha viewer. Studio handles the file without passing it to the graph editor.
