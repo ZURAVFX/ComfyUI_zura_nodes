@@ -85,6 +85,16 @@ async def _playback_file(source):
         _playback_jobs[key]=asyncio.create_task(prepare())
     return await asyncio.shield(_playback_jobs[key])
 
+class _PreviewResponse(web.FileResponse):
+    """Keep paused movie ranges from occupying Windows TransmitFile slots."""
+
+    async def _sendfile(self, request, fobj, offset, count):
+        # Preserve aiohttp's conditional requests, byte ranges and file cleanup.
+        # Use its backpressured reader only for Studio previews, never globally.
+        writer = await web.StreamResponse.prepare(self, request)
+        return await self._sendfile_fallback(writer, fobj, offset, count)
+
+
 async def media(request):
     from ..media_source import require_same_origin
     require_same_origin(request)
@@ -99,7 +109,8 @@ async def media(request):
         try:path=await _playback_file(path)
         except (OSError,subprocess.SubprocessError):
             raise web.HTTPUnprocessableEntity(text='Could not prepare browser playback. Scrub the source timeline to inspect individual frames.') from None
-    response=web.FileResponse(path,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+    response_type = _PreviewResponse if os.name == 'nt' and path.suffix.lower() in VIDEO_EXTENSIONS else web.FileResponse
+    response=response_type(path,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
     if path.suffix.lower() in IMAGE_EXTENSIONS:
         # Exported EXRs are downloads, not browser-decoded colour previews.
         response.headers['Content-Disposition']='attachment; filename="'+path.name.replace('"','')+'"'

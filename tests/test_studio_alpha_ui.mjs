@@ -49,6 +49,32 @@ const imported={...source,path:'C:/input/genj_studio/proxy/model.mkv',studioAsse
 ui.setSource(imported);assert.deepEqual(ui.config().originalSource,{asset_id:'original-hdr',proxy_id:'proxy-id'});ui.close();
 const normalFetch=owner.fetch;owner.fetch=async(path,body)=>path==='/zura/studio/media-import/describe'?(assert.equal(body.asset_id,'proxy-id'),{mediaInfo:imported}):normalFetch(path,body);
 const importedRestore=new AlphaWorkspace(owner);await importedRestore.restoreSource();assert.deepEqual(importedRestore.config().originalSource,{asset_id:'original-hdr',proxy_id:'proxy-id'});assert.equal(importedRestore.video.src,'/browser-preview');importedRestore.dispose();ui.reset();owner.fetch=normalFetch;
+// File drops on the button text or viewer must never reach the graph editor.
+const clip=new File(['video'],'drop.MP4',{type:'video/mp4'});
+let leaked=0,uploads=0;
+owner.root.addEventListener('drop',()=>leaked++);
+const upload=api.fetchApi;api.fetchApi=async(...args)=>{uploads++;return upload(...args);};
+const drag=(target,type,files)=>{
+  const event=new window.Event(type,{bubbles:true,cancelable:true});
+  event.dataTransfer={types:['Files'],files};
+  target.dispatchEvent(event);assert.equal(event.defaultPrevented,true);
+};
+const sourceLabel=ui.$('source').querySelector('span');
+drag(sourceLabel,'dragover',[]);assert.ok(ui.$('source').classList.contains('is-dragging'));
+drag(sourceLabel,'drop',[clip]);assert.ok(ui.picking);assert.equal(ui.$('cancel').textContent,'Cancel loading');
+drag(ui.video,'drop',[clip]);assert.equal(uploads,1,'Busy drops are consumed without a second upload');
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(ui.source.name,'drop.MP4');assert.equal(ui.$('progress').hidden,true);
+drag(ui.video,'drop',[new File(['text'],'bad.txt')]);assert.match(ui.messageText,/MP4/);
+drag(ui.video,'drop',[clip,clip]);assert.match(ui.messageText,/one video/);
+assert.equal(uploads,1);assert.equal(leaked,0);assert.equal(ui.source.name,'drop.MP4');
+ui.reset();
+let release,uploadSignal;
+api.fetchApi=async(path,{signal})=>{uploadSignal=signal;return new Promise(resolve=>{release=resolve;});};
+drag(ui.video,'drop',[clip]);await ui.cancel();assert.equal(uploadSignal.aborted,true);
+assert.equal(ui.busy(),false);assert.equal(ui.$('progress').hidden,true);
+release(await upload());await new Promise(resolve=>setTimeout(resolve,0));assert.equal(ui.source,null);
+api.fetchApi=upload;
 delayedSource=true;const loading=ui.uploadSource(new File(['video'],'late.mp4',{type:'video/mp4'}));
 await new Promise(resolve=>setTimeout(resolve,0));assert.equal(typeof delayedSource,'function');
 assert.equal(ui.reset(),true);delayedSource(source);await loading;assert.equal(ui.source,null,'Late upload metadata cannot resurrect cleared inputs');

@@ -15,6 +15,23 @@ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const rate=fps=>String(Number(Number(fps||0).toFixed(3)));
 const savedState=(storage,key)=>{try{return JSON.parse(storage.getItem(key))||{};}catch{return {};}};
 
+// A mounted/cloud file can be very slow when the media player seeks through it
+// at the same time as Chromium streams the multipart body. Read once in order,
+// then share the local Blob. Keep large files on the bounded streaming path.
+function readVideo(file,signal,progress){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    const abort=()=>reader.abort();
+    signal.addEventListener('abort',abort,{once:true});
+    reader.onloadend=()=>signal.removeEventListener('abort',abort);
+    reader.onprogress=event=>progress(event.loaded);
+    reader.onabort=()=>reject(signal.reason);
+    reader.onerror=()=>reject(Error('Could not read this clip. Save a local copy and try again.'));
+    reader.onload=()=>resolve(new Blob([reader.result],{type:file.type}));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
 /** Automatic video matting, with source footage kept visible throughout a run. */
 export class AlphaWorkspace {
   constructor(owner,{key=KEY,title='Extract alpha',kind='alpha'}={}){this.storage=workspaceStorage(owner);this.storageKey=key;this.title=title;this.kind=kind;
@@ -31,7 +48,7 @@ export class AlphaWorkspace {
       <div class="zalpha-viewer" aria-label="Alpha video preview"><video data-video controls playsinline preload="metadata" hidden></video><div data-still role="img" aria-label="Selected source frame" hidden></div><div data-empty class="zalpha-empty"><strong>Remove the background from a video</strong><span>Add a clip. Alpha Gen finds the foreground automatically.</span></div></div>
       <section data-progress class="zalpha-progress" role="status" aria-live="polite" hidden><div><strong data-progress-title>Preparing</strong><button type="button" data-cancel>Cancel run</button></div><progress data-bar max="100" aria-label="Alpha generation progress"></progress><span data-progress-detail></span></section>
       <details data-trim class="zalpha-trim" hidden><summary><span>Trim clip</span><span data-selection-range></span></summary><div class="zalpha-trim-panel" aria-label="Trim source clip"><div data-trimmer></div><div class="zalpha-trim-fields"><label>First frame<input type="number" data-start min="0" step="1" aria-label="First source frame"/></label><label>Frames<input type="number" data-count min="1" max="145" step="1" aria-label="Selected frame count"/></label><button type="button" data-full-clip>Use full clip</button></div></div></details>
-      <div class="zalpha-composer zc-prompt-card"><div class="zalpha-attachments"><button type="button" class="zc-attachment" data-source>Add video</button><input type="file" data-source-file accept="video/*,.mov,.mkv,.mxf,.avi" hidden/><span data-source-meta></span><button type="button" data-clear-source aria-label="Remove source video" title="Remove source video" hidden>×</button></div>
+      <div class="zalpha-composer zc-prompt-card"><div class="zalpha-attachments"><button type="button" class="zc-attachment" data-source>Add video</button><input type="file" data-source-file accept=".mp4,.mov,.mkv,.webm" hidden/><span data-source-meta></span><button type="button" data-clear-source aria-label="Remove source video" title="Remove source video" hidden>×</button></div>
         <p class="zalpha-description">Automatic foreground matte. No prompt or painted mask needed.</p>
         <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><span class="zc-tool zalpha-model">LTX 2.5 · Alpha Gen</span><label class="zc-tool zalpha-scale"><span class="zc-sr-only">Processing resolution</span><select data-scale aria-label="Alpha processing resolution"><option value="1">Full resolution</option><option value="0.75">75% resolution</option><option value="0.5">50% resolution</option><option value="0.25">25% resolution</option></select></label><span data-size class="zalpha-size"></span><details data-model-downloads class="zc-tool-popup gs-model-help" hidden></details></div><div class="zalpha-actions"><button type="button" class="gs-primary" data-generate>Generate alpha</button></div></div>
         <p data-status class="zalpha-status" role="status" aria-live="polite"></p>
@@ -46,6 +63,21 @@ export class AlphaWorkspace {
     this.trimmer=new ClipTrimmer(this.$('trimmer'),{onCommit:range=>this.setTrim(range),onSeek:seconds=>this.seek(seconds)});
     this.$('source').onclick=()=>{if(this.source)this.showView('source');else this.$('source-file').click();};
     this.$('source-file').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file)void this.uploadSource(file);};
+    // Own file drops before ComfyUI can interpret video metadata as a graph.
+    const button=this.$('source'),zone=this.kind==='alpha'?this.page:button.parentElement;
+    const handleDrop=event=>{
+      const data=event.dataTransfer;
+      if(!data||(!data.files?.length&&!Array.from(data.types||[]).includes('Files')))return;
+      event.preventDefault();event.stopPropagation();
+      const dropping=event.type==='drop';
+      button.classList.toggle('is-dragging',!dropping&&!this.busy());
+      if(this.busy()){data.dropEffect='none';return;}
+      if(!dropping){data.dropEffect='copy';return;}
+      if(data.files?.length!==1){this.message('Drop one video at a time.');return;}
+      void this.uploadSource(data.files[0]);
+    };
+    for(const type of ['dragenter','dragover','drop'])zone.addEventListener(type,handleDrop,true);
+    zone.addEventListener('dragleave',event=>{if(!zone.contains(event.relatedTarget))button.classList.remove('is-dragging');});
     this.$('scale').value=String(this.state.processingScale);this.$('scale').onchange=()=>{if(this.busy())return;this.state.processingScale=Number(this.$('scale').value);this.message('');this.save();this.render();};
     this.$('view').onchange=()=>this.showView(this.$('view').value);
     this.$('start').onchange=this.$('count').onchange=()=>this.setFrameRange();
@@ -70,17 +102,52 @@ export class AlphaWorkspace {
   config(){const view=this.source?.processingView;return {source:this.source?.path||'',sourceWidth:Number(this.source?.width)||0,sourceHeight:Number(this.source?.height)||0,sourceFrames:this.source?.frames,startFrame:this.state.startFrame,frameCount:this.state.frameCount,processingScale:Number(this.state.processingScale),sequenceFps:this.fps(),seed:this.state.seed??42,...(view?.originalAssetId&&this.source?.studioAssetId?{originalSource:{asset_id:view.originalAssetId,proxy_id:this.source.studioAssetId}}:{})};}
   releaseLocalPreview(){if(this.localPreview){URL.revokeObjectURL?.(this.localPreview);this.localPreview=null;}}
   async uploadSource(file){
-    if(this.busy()||this.disposed)return;const revision=++this.revision;this.picking=true;this.uploadController=new AbortController();
-    if(typeof URL.createObjectURL==='function'){try{this.releaseLocalPreview();this.localPreview=URL.createObjectURL(file);this.video.src=this.localPreview;this.video.hidden=false;this.still.hidden=true;this.$('empty').hidden=true;this.video.load();}catch{/* Server playback remains available after upload. */}}
-    this.message('');this.setProgress({title:'Loading video',detail:'Preparing the source footage'});this.render();
+    if(this.busy()||this.disposed)return;
+    if(!/\.(mp4|mov|mkv|webm)$/i.test(file?.name)||!file.size){this.message('Choose a non-empty MP4, MOV, MKV or WebM video.');return;}
+    if(file.size>2*1024**3){this.message('Use a source video smaller than 2 GB.');return;}
+    const revision=++this.revision,controller=this.uploadController=new AbortController(),{signal}=controller;
+    this.picking=true;
+    const current=()=>!this.disposed&&revision===this.revision;
+    const size=(file.size/1024**2).toFixed(1)+' MB',started=Date.now();
+    let timeout,stage='',percent=null;
+    const progress=()=>{
+      if(current())this.setProgress({title:stage,detail:`${file.name} · ${size} · ${Math.floor((Date.now()-started)/1000)}s`,value:percent});
+    };
+    const watch=ms=>{
+      clearTimeout(timeout);
+      timeout=setTimeout(()=>{
+        if(!current())return;
+        void this.cancel();
+        this.message('Video loading timed out. Save a local copy and try again.');
+      },ms);
+    };
+    const ticker=setInterval(progress,1000);
+    const stop=()=>{clearInterval(ticker);clearTimeout(timeout);};
+    signal.addEventListener('abort',stop,{once:true});
     try{
-      const body=new FormData();body.append('file',file,file.name);const response=await this.api.fetchApi('/zura/studio/upload?kind=video',{method:'POST',body,signal:this.uploadController.signal,timeoutMs:null});
-      const asset=await response.json();if(!response.ok)throw Error(asset.error||'Could not upload this video.');if(!asset.id)throw Error('The uploaded video could not be identified.');
-      if(this.disposed||revision!==this.revision)return;
-      const info=await this.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+'/ripple',{});if(this.disposed||revision!==this.revision)return;
+      this.message('');this.render();
+      let upload=file;
+      if(file.size<=128*1024**2&&typeof FileReader==='function'){
+        stage='Reading video';progress();watch(120000);
+        upload=await readVideo(file,signal,loaded=>{
+          if(!current())return;
+          percent=Math.floor(100*loaded/file.size);progress();watch(120000);
+        });
+        if(!current())return;
+        this.releaseLocalPreview();this.localPreview=URL.createObjectURL(upload);
+        this.video.src=this.localPreview;this.video.hidden=false;this.still.hidden=true;this.$('empty').hidden=true;this.video.load();
+      }
+      stage='Uploading video';percent=null;progress();watch(600000);
+      const body=new FormData();body.append('file',upload,file.name);
+      const response=await this.api.fetchApi('/zura/studio/upload?kind=video',{method:'POST',body,signal,timeoutMs:null});
+      const asset=await response.json();if(!response.ok)throw Error(asset.error?.message||asset.error||'Could not upload this video.');if(!asset.id)throw Error('The uploaded video could not be identified.');
+      if(!current())return;
+      stage='Checking video timing';progress();watch(120000);
+      const info=await this.owner.fetch('/zura/studio/assets/'+encodeURIComponent(asset.id)+'/ripple',{},signal);
+      if(!current())return;
       this.setSource({...info,thumbnail_url:asset.thumbnail_url||info.thumbnail_url,name:asset.name||file.name||info.name});
-    }catch(error){if(!this.disposed&&revision===this.revision){this.releaseLocalPreview();this.showView(this.state.view);this.message(error.name==='AbortError'?'Video upload cancelled.':error.message||'Could not open this video.');}}
-    finally{if(!this.disposed&&revision===this.revision){this.picking=false;this.uploadController=null;this.clearProgress();this.render();}}
+    }catch(error){if(current()){this.releaseLocalPreview();this.showView(this.state.view);this.message(error.name==='AbortError'?'Video upload cancelled.':error.message||'Could not open this video.');}}
+    finally{stop();signal.removeEventListener('abort',stop);if(current()){this.picking=false;this.uploadController=null;this.clearProgress();this.render();}}
   }
   setSource(info){
     if(this.job||this.pendingSubmission||this.submitting)throw Error('Finish or cancel the current run before replacing the source.');
@@ -177,7 +244,7 @@ export class AlphaWorkspace {
     this.$('start').value=String(this.state.startFrame);this.$('count').value=String(this.state.frameCount);this.$('start').max=String(Math.max(0,(this.source?.frames||1)-1));this.$('count').max=String(Math.min(145,this.source?.frames||145));
     for(const key of ['start','count','full-clip'])this.$(key).disabled=busy||!has;
     this.$('full-clip').hidden=!has||this.source.frames>145;this.$('selection-range').textContent=has?`${this.state.frameCount} frames · ${(this.state.frameCount/this.fps()).toFixed(2)}s · 145 frames max`:'';
-    this.$('generate').disabled=busy||!has||!!error;this.$('generate').textContent=busy?'Generating…':this.actionLabel();this.$('cancel').disabled=!this.picking&&!this.pendingSubmission&&!this.job||!!(this.job?.cancelPending&&!this.job.cancelRetryAvailable);this.$('cancel').textContent=this.job?.cancelRetryAvailable?'Retry cancellation':'Cancel run';
+    this.$('generate').disabled=busy||!has||!!error;this.$('generate').textContent=this.picking?'Loading…':busy?'Generating…':this.actionLabel();this.$('cancel').disabled=!this.picking&&!this.pendingSubmission&&!this.job||!!(this.job?.cancelPending&&!this.job.cancelRetryAvailable);this.$('cancel').textContent=this.picking?'Cancel loading':this.job?.cancelRetryAvailable?'Retry cancellation':'Cancel run';
     for(const option of this.$('view').querySelectorAll('option'))option.disabled=option.value!=='source'&&!this.result?.[option.value];
     this.$('view').closest('label').hidden=!this.result;
     this.$('view').value=this.state.view;this.$('view').disabled=!has&&!this.result;

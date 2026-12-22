@@ -90,6 +90,32 @@ class PaintoutBrowserTests(unittest.TestCase):
         self.assertEqual(response._path,self.video.resolve())
         with self.assertRaises(web.HTTPNotFound):asyncio.run(self.browser.media(self.request({'file':str(self.video)})))
 
+    def test_preview_stream_preserves_ranges_without_native_sendfile(self):
+        from aiohttp.test_utils import TestClient, TestServer
+
+        async def exercise():
+            async def preview(request):
+                return self.browser._PreviewResponse(self.video)
+            app = web.Application()
+            app.router.add_get('/preview', preview)
+            async with TestClient(TestServer(app)) as client:
+                with patch.object(asyncio.get_running_loop(), 'sendfile',
+                                  side_effect=AssertionError('Native sendfile would block other previews')):
+                    response = await client.get('/preview', headers={'Range':'bytes=2-5'})
+                    self.assertEqual(response.status, 206)
+                    self.assertEqual(response.headers['Content-Range'], 'bytes 2-5/11')
+                    self.assertEqual(await response.read(), b'cal ')
+                    response = await client.get('/preview', headers={'Range':'bytes=-5'})
+                    self.assertEqual(await response.read(), b'video')
+                    response = await client.get('/preview', headers={'Range':'bytes=12-'})
+                    self.assertEqual(response.status, 416)
+                    response = await client.head('/preview')
+                    self.assertEqual(response.content_length, 11)
+                    self.assertEqual(await response.read(), b'')
+                    response = await client.get('/preview')
+                    self.assertEqual(await response.read(), b'local video')
+        asyncio.run(exercise())
+
     def test_unsupported_file_is_not_probed_or_served(self):
         private=self.root/'private.json';private.write_text('{"secret":true}',encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'supported'):self.browser.describe_media(str(private))

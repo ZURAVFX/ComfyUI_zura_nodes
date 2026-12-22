@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.6.1 | Extract alpha video import
+
+- Drop a video onto Add video or the Extract alpha viewer. Studio handles the file without passing it to the graph editor.
+- Loading now shows the current step, clip size and elapsed time. Studio avoids competing reads from shared drives and lets you cancel or retry a stalled import.
+- On Windows, paused previews and timeline seeks no longer hold up other files served by ComfyUI.
+
 ## 1.6.0 | FastH3 OmniRef for local video
 
 - Local H3 video defaults to the eight-step OmniRef INT8 checkpoint. Standard local generation uses Euler, a simple schedule and native video sparse attention.

@@ -475,8 +475,8 @@ export class CreativeWorkspace {
     this.imageAttachmentPreview??=new AttachmentPreview(this.root.querySelector(".zc-image-scroll"));
     this.imageAttachmentPreview.show({kind:"image",url:attachmentFileURL(this.api,asset),name:asset.name||button.textContent.trim()},button);
   }
-  async fetch(path,body){
-    const request=async()=>{const r=await this.api.fetchApi(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data;try{data=await r.json();}catch{if(r.ok)return {};const e=new Error("ComfyUI is unavailable. Reconnect and try again.");e.status=r.status;throw e;}if(!r.ok){const e=new Error(data.error?.message||data.error||"ComfyUI could not complete this request.");e.status=r.status;throw e;}return data;};
+  async fetch(path,body,signal){
+    const request=async()=>{const r=await this.api.fetchApi(path,body===undefined?{}:{method:"POST",signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data;try{data=await r.json();}catch{if(r.ok)return {};const e=new Error("ComfyUI is unavailable. Reconnect and try again.");e.status=r.status;throw e;}if(!r.ok){const e=new Error(data.error?.message||data.error||"ComfyUI could not complete this request.");e.status=r.status;throw e;}return data;};
     if(path!=='/zura/studio/model-downloads'||body!==undefined)return request();
     // These panels share an in-flight read, never a cached or mutating result.
     return this.imageCatalogueRequest??=request().finally(()=>{this.imageCatalogueRequest=null;});
