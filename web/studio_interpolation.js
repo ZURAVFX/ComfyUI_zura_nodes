@@ -122,7 +122,7 @@ export class InterpolationWorkspace extends AlphaWorkspace {
     const file=this.result?.file, link=this.$('download-result');
     if(!link)return;
     this.$('exports').hidden=!file;
-    if(file){link.href=this.fileURL(file);link.download=file.filename;}
+    if(file){link.href=this.fileURL(file);link.download=file.filename;link.textContent=this.result?.config?.sharedInterpolation?'Save interpolated ProRes MOV':'Save interpolated MP4';}
     else link.removeAttribute('href');
   }
   render(){

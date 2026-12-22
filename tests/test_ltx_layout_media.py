@@ -10,6 +10,7 @@ import sys
 import tempfile
 import types
 import unittest
+from fractions import Fraction
 from unittest.mock import patch
 
 import av
@@ -158,6 +159,62 @@ class MediaTests(unittest.TestCase):
         Image.new("RGB", (320, 320), "orange").save(path)
         with self.assertRaisesRegex(ValueError, "aspect ratio"):
             layout._image(path, self.plan, 11)
+
+    def test_fractional_and_25fps_guides_return_to_the_source_clock(self):
+        for rate in (Fraction(24000, 1001), Fraction(25), Fraction(30000, 1001)):
+            with self.subTest(rate=rate):
+                count = round(rate)
+                path = self.folder / f"source-{count}.mov"
+                # Two excluded red margins and a green final frame expose trim errors.
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                f"color=red:s=128x72:r={rate}:d=2,drawbox=c=blue:t=fill:enable='between(n,3,{count+2})',"
+                                f"drawbox=c=green:t=fill:enable='eq(n,{count+2})'",
+                                "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
+                                "-c:v", "libx264", "-c:a", "pcm_s16le", str(path)], check=True)
+                video = dict(self.project["source"], duration=float(2 * count / rate),
+                             fps_num=rate.numerator, fps_den=rate.denominator,
+                             file=path.name, sha=hashlib.sha256(path.read_bytes()).hexdigest())
+                config = dict(self.project["config"], start=float(3/rate), duration=float(count/rate))
+                plan = layout.viewport_plan(dict(self.project, source=video, config=config))
+                self.assertEqual(plan["clock"], dict(first=3, count=count, rate=str(rate)))
+                self.assertEqual(plan["frames"], 24)
+                plan.update(width=128, height=72)
+                body = json.loads(layout.prepare(plan)[0])
+                self.assertEqual(body["keyframes"][0]["time"], 10/24)
+                proxy = self.folder / f"layout-{count}.mp4"
+                proxy.write_bytes(decode(body["video_uri"]))
+                with av.open(str(proxy)) as movie:
+                    self.assertFalse(movie.streams.audio)
+                    frames = [f.to_image().getpixel((60, 36)) for f in movie.decode(video=0)]
+                self.assertEqual(len(frames), 24)
+                self.assertGreater(frames[0][2], 220)
+                self.assertGreater(frames[-1][1], 95)
+                self.assertTrue(all(rgb[0] < 30 for rgb in frames))
+                output = layout.deliver(proxy, plan, f"job-{count}", self.folder)
+                folder = self.folder / output["subfolder"]
+                with av.open(str(folder / output["filename"])) as master:
+                    self.assertEqual(master.streams.video[0].average_rate, rate)
+                    self.assertEqual(master.streams.video[0].frames, count)
+                    self.assertEqual(sum(f.samples for f in master.decode(audio=0)), round(48000 * count / rate))
+                layout.viewport_clock.verify_clock(folder / output["preview"]["filename"], plan["clock"])
+
+    def test_local_conforms_only_unlinked_non_native_viewport_videos(self):
+        project = dict(self.project, source=dict(self.project["source"], fps=24))
+        asset = {"filename": "result.mov", "type": "output", "subfolder": "test"}
+        info = dict(frames=24, fps=24, width=320, height=180, audio_tracks=1)
+        original = self.folder / "clip.mp4"
+        self.assertEqual(layout.viewport_clock.local_result(project, original, asset, info), (asset, original, info))
+        project["source"]["fps"] = 25
+        project["config"] = dict(self.project["config"], ae_frame_contract={"frameCount": 24})
+        self.assertEqual(layout.viewport_clock.local_result(project, original, asset, info), (asset, original, info))
+        source = self.folder / "twentyfive.mp4"
+        layout.media.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=1", "-c:v", "libx264", source)
+        project["config"] = dict(self.project["config"], length_mode="original")
+        project["source"].update(file=source.name, sha=hashlib.sha256(source.read_bytes()).hexdigest(), has_audio=False)
+        saved, path, actual = layout.viewport_clock.local_result(project, original, asset, info)
+        self.assertEqual((actual["fps"], actual["frames"]), (25, 25))
+        self.assertEqual(path.name, saved["filename"])
+        self.assertTrue(path.exists() and original.exists())
 
     def test_bad_result_or_changed_still_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "frame count"):

@@ -260,10 +260,10 @@ def review_graph(plate):
     }
 
 
-def timed_guide(file, frames, label):
+def timed_guide(file, frames, label, fps=Fraction(24)):
     path = input_path(file)
     width, height, count, rate = source_info(path)
-    if round(count * 24 / rate) != frames:
+    if int(count * fps / rate + Fraction(1, 2)) != frames:
         raise ValueError(f"Match the {label} to the wide pass timing.")
     return path, width, height, count
 
@@ -275,21 +275,19 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
     if review["signature"] != plate_signature(path) or review["frames"] != total:
         raise ValueError("The generated wide pass changed. Track the subject again.")
     x, y, w, h = validate_crop(review["rect"], width, height)
-    if fps != Fraction(24):
-        raise ValueError("Use a 24 fps Environment Swap wide pass.")
     performance_crop = None
     if performance:
-        source, _, _, frames = timed_guide(performance, total, "performance reference")
+        source, _, _, frames = timed_guide(performance, total, "performance reference", fps)
         performance_crop = active_picture(source, frames)
     if face:
-        timed_guide(face, total, "face reference")
+        timed_guide(face, total, "face reference", fps)
     pose_crop = None
     if pose:
         import folder_paths
 
         if not folder_paths.get_full_path("model_patches", CONTROL):
             raise ValueError("Install H3 Fun ControlNet Union to render with a pose guide.")
-        _, pw, ph, _ = timed_guide(pose, total, "pose guide")
+        _, pw, ph, _ = timed_guide(pose, total, "pose guide", fps)
         if abs((pw / ph) / (width / height) - 1) > .025:
             raise ValueError("Match the pose guide framing to the generated wide pass.")
         pose_crop = (floor(x * pw / width), floor(y * ph / height),
@@ -328,12 +326,12 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
         window["scene"]["inputs"]["ref_videos.ref_video_0"] = ["plates", 2]
         if performance:
             window["performance"] = {"class_type": "ZuraSwitchXNativeReference", "inputs": {"source": performance,
-                                      "start": start, "count": count, "reference_side": 672,
+                                      "start": start, "count": count, "reference_side": 672, "target_fps": str(fps),
                                       **({"active_picture": ",".join(map(str, performance_crop))} if performance_crop else {})}}
             window["scene"]["inputs"].update({"ref_videos.ref_video_0": ["performance", 0], "ref_videos.ref_video_1": ["plates", 2]})
         if face:
             window["expression"] = {"class_type": "ZuraSwitchXNativeReference", "inputs": {
-                "source": face, "start": start, "count": count, "reference_side": 320}}
+                "source": face, "start": start, "count": count, "reference_side": 320, "target_fps": str(fps)}}
             window["scene"]["inputs"][f"ref_videos.ref_video_{2 if performance else 1}"] = ["expression", 0]
         window["encode"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["plates", 0], "vae": ["vae", 0]}}
         window["region"] = {"class_type": "ZuraH3PreserveBackground", "inputs": {"latent": ["scene", 1],
@@ -350,7 +348,15 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
         if dialogue:
             audio = f"detail_{index}_voice_window"
             graph[audio] = {"class_type": "ZuraSwitchXAudioWindow", "inputs": {"audio": ["source_dialogue", 0],
-                            "start": start/24, "duration": model_length(count)/24, "source_duration": count/24}}
+                            "start": float(start/fps), "duration": float(model_length(count)/fps),
+                            "source_duration": float(count/fps)}}
+            if fps != 24:
+                # The denoiser consumes one latent per plate frame at H3's
+                # native clock. Only its conditioning audio changes speed.
+                clock = f"detail_{index}_voice_clock"
+                graph[clock] = {"class_type": "ZuraComfyLinkRateAudio", "inputs": {
+                    "audio": [audio, 0], "speed": float(24/fps)}}
+                audio = clock
             voice = f"detail_{index}_voice_guide"
             graph[voice] = {"class_type": "MiniMaxH3AddGuide", "inputs": {"positive": guide["conditioning"],
                             "latent": [ids["scene"], 1], "audio_vae": ["audio_vae", 0], "audio": [audio, 0], "frame_idx": 0}}
@@ -358,7 +364,7 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
         if pose:
             pose_id, motion = f"detail_{index}_pose", f"detail_{index}_motion"
             graph[pose_id] = {"class_type": "ZuraSwitchXNativeReference", "inputs": {"source": pose, "start": start,
-                              "count": count, "active_picture": ",".join(map(str, pose_crop))}}
+                              "count": count, "target_fps": str(fps), "active_picture": ",".join(map(str, pose_crop))}}
             graph[motion] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": guide["model"], "vae": ["vae", 0],
                              "model_patch": ["pose_patch", 0], "control_video": [pose_id, 0],
                              "strength": .45, "start_percent": 0., "end_percent": .72}}

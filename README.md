@@ -1,12 +1,14 @@
 # Zura Nodes for ComfyUI
 
-Local video, image and audio tools, with a guided **Zura Studio** interface and editable native ComfyUI graphs.
+Video, image and audio tools with a guided **Zura Studio** interface and editable native ComfyUI graphs.
+
+**Cloud preview on this branch** adds a Local / Cloud choice across Studio. In **Video > Add, remove & replace**, choose Add or Replace and select **Cloud > Runway Aleph 2** for up to five timed edits, or **LTX Shot Edit** for up to ten. [Compare routes, models and limits](docs/STUDIO_CLOUD_ROUTES.md) before rendering with Comfy Credits.
 
 [Zura Nodes product page](https://zuravfx.com/products/zura-nodes/)
 
 **New here?** [Install or update Studio](INSTALL_STUDIO.md) with ComfyUI Manager. If Manager does not show the current version, [get the Windows setup ZIP or the manual package](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest). Open **Zura Studio → Setup** to check what your workflow needs.
 
-For first-frame object edits, choose **Video > Object replacement · Ripple**. See the [Ripple guide](docs/RIPPLE_OBJECT_REPLACEMENT.md) for masking, image review and model setup.
+For first-frame object edits, choose **Video > Add, remove & replace > Replace**. See the [Ripple guide](docs/RIPPLE_OBJECT_REPLACEMENT.md) for masking, image review and model setup.
 
 - **Video:** character replacement, camera changes, reference-to-video, relighting and speech replacement.
 - **Extract alpha:** automatic LTX video matting with transparent ProRes 4444 and 16-bit matte exports. See the [alpha guide](docs/LTX_ALPHA.md).

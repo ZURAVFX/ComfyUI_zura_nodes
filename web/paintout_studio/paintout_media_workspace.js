@@ -185,5 +185,5 @@ export class PaintoutMediaWorkspace {
     this.comparison.show(this.url(playback),this.outputURL(preview),offset,{resultLabel:this.watermark?'Result':'Clean plate'});
   }
 
-  close(){this.previewRequest=(this.previewRequest||0)+1;this.openRequest=(this.openRequest||0)+1;this.modelDownloads?.close();this.editor?.close();this.save();this.stopPolling();this.previewZoom?.stopDraw();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.comparison?.hide();this.$('video').pause();}
+  close(){this.sharedPlate?.dialog?.close('cancel');this.previewRequest=(this.previewRequest||0)+1;this.openRequest=(this.openRequest||0)+1;this.modelDownloads?.close();this.editor?.close();this.save();this.stopPolling();this.previewZoom?.stopDraw();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.comparison?.hide();this.$('video').pause();}
 }

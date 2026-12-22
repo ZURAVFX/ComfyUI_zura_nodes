@@ -25,12 +25,12 @@ export function environmentGeneration(config){
 
 export function panoramaGenerationBlocker({busy,canvasBusy,model,connected,prompt,references=[],dimensionError}){
   if(busy)return 'Finish or cancel the current operation before generating a panorama.';
-  if(canvasBusy)return 'The 360� canvas is opening. Generation will be available when it is ready.';
+  if(canvasBusy)return 'The 360° canvas is opening. Generation will be available when it is ready.';
   if(!model?.ready)return 'Set up the selected image model, then refresh models.';
   if(!connected)return 'Sign in to your website account before generating.';
   if(!String(prompt||'').trim())return 'Describe the environment below to generate a panorama.';
   if(dimensionError)return dimensionError;
-  // The 360� canvas supplies Image 1; additional references retain their slots.
+  // The 360° canvas supplies Image 1; additional references retain their slots.
   const count=Math.max(1,references.length);
   if(!model.referenceReady)return 'Choose an image model with reference-image support for the panorama canvas.';
   if(count<(model.minReferences||0))return `Add ${model.minReferences-count} more reference image${model.minReferences-count===1?'':'s'} for this model.`;
@@ -89,8 +89,16 @@ export class HDRIBuilder{
     if(!this.active())return;
     const o=this.owner,config=o.config(),model=o.models.find(item=>item.id===config.model);let dimensionError='';
     try{imageDimensions(config);}catch(error){dimensionError=error.message;}
+    if(o.sharedImage?.active){
+      const busy=!!(o.job||o.pendingSubmission||o.submitting||o.uploading||o.rippleImage?.importing);
+      const reason=panoramaGenerationBlocker({canvasBusy:!!(this.loading||this.composing),busy,
+        model:model&&{...model,ready:true,referenceReady:!!model.maxReferences},connected:true,prompt:config.prompt,references:config.references,dimensionError});
+      o.sharedImage.controls(config,busy,reason);
+      const status=this.root.querySelector('[data-hdri-generation-status]');if(status)status.hidden=true;
+      return;
+    }
     const reason=panoramaGenerationBlocker({canvasBusy:!!(this.loading||this.composing),busy:!!(o.job||o.pendingSubmission||o.submitting||o.uploading||o.rippleImage?.importing),model,connected:o.browserConnection.connected(model),prompt:config.prompt,references:config.references,dimensionError});
-    const button=o.$('generate');button.disabled=!!reason;button.title=reason||'Generate the composed 360� panorama';
+    const button=o.$('generate');button.disabled=!!reason;button.title=reason||'Generate the composed 360° panorama';
     let status=this.root.querySelector('[data-hdri-generation-status]');
     if(!status){status=this.root.ownerDocument.createElement('span');status.dataset.hdriGenerationStatus='';status.setAttribute('role','status');this.root.querySelector('.zhe-feedback').prepend(status);}
     status.textContent=reason;status.hidden=!reason;
@@ -148,8 +156,12 @@ export class HDRIBuilder{
     const result=await this.composeForGeneration(environmentGeneration(config));
     if(!result.hdri_prepared&&result.references[0]&&result.references[0].width!==2*result.references[0].height){const scene=await this.owner.fetch('/zura/studio/hdri/scene',{file:{...result.references[0],type:'input'},color_space:'srgb_display'});const response=await this.owner.api.fetchApi(view(scene.file));result.references=[await this.uploadReference(new File([await response.blob()],'Panorama layout.png',{type:'image/png'}),scene.file.width||scene.width,scene.file.height||scene.height),...result.references.slice(1)];result.edit_area=null;}
     if(['flux2','flux2bf16'].includes(result.model)||result.model.startsWith('klein9b')){
-      await this.checkModels();if(!this.adapter){this.setup.panel.open=true;throw Error('Install the 360° panorama adapter below, or choose another image model.');}
-      if(!result.loras.some(lora=>lora.name.endsWith(ERP))){if(result.loras.length>=4)throw Error('Use at most three other LoRAs with the panorama adapter.');result.loras=[...result.loras,{name:this.adapter,strength:.9,confirm_unknown:true}];}
+      const cloud=this.owner.sharedImage?.active;
+      if(!cloud)await this.checkModels();
+      const adapter=cloud?this.owner.sharedImage.status?.panoramaAdapter&&ERP:this.adapter;
+      if(!adapter&&cloud)throw Error('The 360° panorama adapter is missing from Cloud. Choose another image model or use Local.');
+      if(!adapter){this.setup.panel.open=true;throw Error('Install the 360° panorama adapter below, or choose another image model.');}
+      if(!result.loras.some(lora=>lora.name.endsWith(ERP))){if(result.loras.length>=4)throw Error('Use at most three other LoRAs with the panorama adapter.');result.loras=[...result.loras,{name:adapter,strength:.9,confirm_unknown:true}];}
     }
     result.hdri_prepared=true;Object.assign(config,result);return config;
   }

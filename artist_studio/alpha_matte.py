@@ -14,13 +14,13 @@ def _alpha_component(pixel_format):
     try:return any(component.is_alpha for component in av.VideoFormat(pixel_format).components)
     except (ValueError,TypeError):return False
 
-def final_alpha_frames(images,info,source,ffmpeg,*,check_cancelled=lambda:None):
+def final_alpha_frames(images,info,source,ffmpeg,*,check_cancelled=lambda:None,input_args=()):
     """Resize in FLOAT, then multiply the source's existing alpha if present."""
     count,width,height=info['frame_count'],info['width'],info['height']
     process=None
     if _alpha_component(info.get('pixel_format')):
         trim=f"trim=start_frame={info['start_frame']}:end_frame={info['start_frame']+count},setpts=PTS-STARTPTS,alphaextract,format=grayf32le"
-        process=subprocess.Popen([str(ffmpeg),'-v','error','-i',str(source),'-vf',trim,'-an','-sn','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','grayf32le','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        process=subprocess.Popen([str(ffmpeg),'-v','error',*input_args,'-i',str(source),'-vf',trim,'-an','-sn','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','grayf32le','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
     try:
         for index in range(count):
             check_cancelled()

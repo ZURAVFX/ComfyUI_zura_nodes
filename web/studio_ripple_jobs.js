@@ -1,3 +1,5 @@
+import {recoverCredits} from './director_cloud.js';
+import {isPrivateRippleJob,isSharedRippleJob,submitSharedRipple,pollSharedRipple,cancelSharedRipple} from './studio_ripple_shared.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {buildRippleStudioGraph, rippleStudioAvailability, rippleStudioValidation} from './studio_ripple_recipes.js';
 import {submitOwnedGraph, recoverOwnedSubmission, cancelOwnedJob} from './studio_owned_jobs.js';
@@ -20,13 +22,17 @@ export function rippleOutput(entry, config) {
 export function installRippleJobs(ui){
   if(ui.rippleJobs)return ui.rippleJobs;
   let disposed=false,modelRequest=null;
+  ui.privateMode=isPrivateRippleJob(ui.job);
+  ui.sharedMode=isSharedRippleJob(ui.job)&&!ui.privateMode;
   const listeners=[];
   const listen=(name,callback)=>{ui.api.addEventListener?.(name,callback);listeners.push([name,callback]);};
   const clear=()=>{ui.clearProgress();ui.render();};
 
   async function checkModels(engine=ui.state.engine,config=ui.config()){
+    if(ui.intent!=='relight'&&engine!=='ltx'&&!ui.job)ui.sharedMode=false;
+    if(ui.sharedMode||ui.privateMode||ui.partnerMode)return null;
     const isCurrent=()=>{
-      if(disposed||ui.state.engine!==engine)return false;
+      if(disposed||ui.sharedMode||ui.partnerMode||ui.privateMode||ui.state.engine!==engine)return false;
       const current=ui.config();
       return current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction;
     };
@@ -50,9 +56,11 @@ export function installRippleJobs(ui){
   ui.stopPolling=()=>{clearInterval(ui.timer);ui.timer=null;};
   ui.poll=async()=>{
     if(disposed||ui.polling)return;
+    if(isSharedRippleJob(ui.job))return pollSharedRipple(ui);
     if(ui.pendingSubmission&&!ui.job){
       const pending=ui.pendingSubmission;
-      await recoverOwnedSubmission(ui);
+      if(pending.config?.comfyCredits){await recoverCredits(ui);ui.render();}
+      else await recoverOwnedSubmission(ui);
       if(pending.cancelRequested&&ui.job)await cancelOwnedJob(ui);
       return;
     }
@@ -82,6 +90,7 @@ export function installRippleJobs(ui){
       const queue=await ui.fetch('/queue');if(disposed||ui.job!==job)return;
       const running=(queue.queue_running||[]).some(item=>item[1]===job.id);
       const position=(queue.queue_pending||[]).findIndex(item=>item[1]===job.id);
+      if(running||position>=0)delete job.receiptMissing;
       if(!running&&position<0){
         // Queue and history updates are not atomic. Keep tracking through a short
         // handoff and check history again before deciding that a job disappeared.
@@ -89,6 +98,9 @@ export function installRippleJobs(ui){
         if(Date.now()-job.missingSince<6000)return;
         const again=await ui.fetch('/history/'+encodeURIComponent(job.id));
         if(disposed||ui.job!==job||again?.[job.id])return;
+        if(job.config?.comfyCredits&&!job.cancelPending){
+          job.receiptMissing=true;ui.render();ui.message('Cloud receipt missing. Check Comfy history before trying again.');return;
+        }
         ui.job=null;ui.stopPolling();ui.save();clear();
         ui.message(job.cancelPending?'The run left the queue after cancellation. Earlier results remain saved.':'This run is no longer in the ComfyUI queue. Check its output folder before starting again.');
         return;
@@ -108,6 +120,7 @@ export function installRippleJobs(ui){
 
   ui.onGenerate=async config=>{
     if(ui.job||ui.pendingSubmission||ui.submitting)return;
+    if(ui.sharedMode||ui.privateMode)return submitSharedRipple(ui,config);
     const invalid=rippleStudioValidation(config);if(invalid)throw Error(invalid);
     ui.submitting=true;ui.message('');ui.setProgress({title:'Checking models',detail:'Preparing your Ripple run'});ui.render();
     try{
@@ -124,6 +137,17 @@ export function installRippleJobs(ui){
     finally{ui.submitting=false;ui.render();}
   };
   ui.onCancel=async()=>{
+    if(isSharedRippleJob(ui.job))return cancelSharedRipple(ui);
+    const paid=ui.job||ui.pendingSubmission;
+    if(paid?.config?.comfyCredits){
+      if(paid.receiptMissing||!ui.job&&Date.now()-paid.started>30000){
+        if(globalThis.confirm('Check the Comfy queue and history first. Stop tracking this paid request? This will not cancel the render or refund credits.')){
+          ui.stopPolling();ui.job=null;ui.pendingSubmission=null;ui.save();clear();
+        }
+        return;
+      }
+      if(!globalThis.confirm('Cancel the queued video edit? An active render can still use credits.'))return;
+    }
     if(ui.job)return cancelOwnedJob(ui);
     if(!ui.pendingSubmission)return;
     // A failed POST response may still have queued a prompt. Resolve its nonce
@@ -156,7 +180,7 @@ export function installRippleJobs(ui){
   for(const type of ['execution_success','execution_error','execution_interrupted'])listen(type,event=>{if(event.detail?.prompt_id===ui.job?.id)void ui.poll();});
 
   ui.graph=async()=>openStudioGraph(ui.owner.studio,buildRippleStudioGraph(ui.config(),ui.modelInfo||{}),'Ripple · Current settings','ripple');
-  const controller={dispose(){if(disposed)return;disposed=true;ui.stopPolling();removeExecuting();for(const [name,callback] of listeners)ui.api.removeEventListener?.(name,callback);}};
+  const controller={dispose(){if(disposed)return;disposed=true;ui.rippleDisposed=ui.disposed=true;ui.stopPolling();removeExecuting();for(const [name,callback] of listeners)ui.api.removeEventListener?.(name,callback);}};
   ui.rippleJobs=controller;
   return controller;
 }

@@ -4,6 +4,13 @@ import {recoverCloudVideo} from './studio_h3_cloud.js';
 export const LTX_LAYOUT_MODEL='ltx/ltx-video-layout-to-render';
 export const isLtxLayout=c=>c?.workflow_mode==='viewport'&&c.engine==='local';
 
+export function layoutGuideCount(source,c){
+  const fps=source?.fps||24,first=c.length_mode==='original'?0:Math.round((c.start||0)*fps);
+  const available=Math.round(source?.duration*fps)-first;
+  const count=c.length_mode==='original'?available:Math.min(available,Math.round(c.duration*fps));
+  return Math.round(count*24/fps);
+}
+
 export function layoutBlocker(studio,c){
   const source=studio.source;
   if(!source||source.asset_kind!=='video')return 'Add your viewport video first.';
@@ -22,8 +29,7 @@ export function layoutBlocker(studio,c){
   if(!w||!h)return 'Reimport the viewport video to check its dimensions.';
   if(2*Math.round(Math.min(w,h)*c.resolution/Math.max(w,h)/2)<512)
     return 'LTX Cloud needs a short side of at least 512 pixels. Choose 1080p or use Local.';
-  const seconds=c.length_mode==='original'?source.duration:Math.min(c.duration,source.duration-c.start);
-  const frames=Math.ceil(seconds*24-1e-6);
+  const frames=layoutGuideCount(source,c);
   if(!Number.isInteger(frames)||frames<2||frames>360)return 'Choose 2 to 360 frames at 24 fps, up to 15 seconds.';
   if((c.viewport_keyframes||[]).length>3)return 'Choose up to three additional finished frames or use Local.';
   if(c.prompt?.trim().length>5000)return 'Shorten the prompt to 5,000 characters or fewer.';
@@ -67,7 +73,7 @@ export function viewportBlocker(studio,c=studio.config){
   const audio=c.viewport_audio==='auto'?studio.viewportAudioMode():c.viewport_audio;
   const track={reference:studio.audio,viewport:studio.source,footage:studio.viewportFootage}[audio];
   const offset=audio==='reference'?Number(c.audio_start||0):audio==='viewport'?Number(c.start||0):0;
-  const outputSeconds=Math.ceil(seconds*24-1e-6)/24;
+  const outputSeconds=still?Math.ceil(seconds*24-1e-6)/24:Math.round(seconds*(studio.source.fps||24))/(studio.source.fps||24);
   if(track?.duration && track.duration-offset<outputSeconds-.001)
     return 'The soundtrack is shorter than the shot. Choose a longer track or Generate audio.';
   if(audio==='reference'&&!studio.audio)return 'Add a soundtrack or choose Generate audio.';
@@ -104,7 +110,7 @@ export function confirmViewportQuote(studio){
     return review(studio.container.ownerDocument,'Send the layout for pricing?',
       'Comfy Router will receive your selected viewport clip at 24 fps, your prompt and your finished first frame'+
       (extra?' and '+extra+' additional still'+(extra===1?'':'s'):'')+'. The first image may be centre-cropped to fit.',
-      'Source audio stays on this computer. You approve the render separately. The final charge can vary.',
+      'Guide numbers use the 24 fps model timeline. Studio restores the source frame rate and sound locally. You approve the render separately. The final charge can vary.',
       'Send and check price',true);
   }
   const still=!!studio.viewportStillAsset();

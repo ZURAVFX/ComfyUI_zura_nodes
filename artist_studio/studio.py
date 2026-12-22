@@ -1966,6 +1966,9 @@ class Studio:
             actual = inspect_video(path, expected_frames=expected_frames,
                 expected_width=width, expected_height=height, expected_fps=24,
                 expected_audio_tracks=0 if plan["scenario"] == "silent" else 1)
+            if plan["basis"].get("route") == "viewport_layout_to_render":
+                from .viewport_clock import local_result
+                asset, path, actual = local_result(p, path, asset, actual)
             append_result_once(p, {"stage": "restyle", "label": "LTX 2.5", "url": media_url(asset),
                 "asset": asset, "created": time.time(), "action_id": action["id"],
                 "resolution": action["resolution"], "duration": actual["frames"] / actual["fps"],
@@ -2348,6 +2351,10 @@ class Studio:
                                        expected_width=action.get("base_output_raster", {}).get("width"),
                                        expected_height=action.get("base_output_raster", {}).get("height"),
                                        expected_fps=24, expected_audio_tracks=1 if native_viewport_export else None)
+                if native_viewport_export and p["config"].get("workflow_mode") == "viewport":
+                    from .viewport_clock import local_result
+                    video, path, actual = local_result(p, path, video, actual, h3=True)
+                    item.update(asset=video, url=media_url(video))
                 item.update(label=("H3 · Viewport render" if native_viewport_export else "H3 · Camera angle" if action.get("h3_preset") == "camera_ref2va_8step" else "H3 · Head & face" if action.get("h3_preset") == "head_face_8step" else "Native H3 · 1080p" if action.get("resolution") == 1920
                                    else "H3 · 720p"),
                             delivery_mode=action.get("delivery_mode", "native"),
@@ -2897,6 +2904,14 @@ def register():
     register_shared_director(routes)
     from .shared_images import register as register_shared_images
     register_shared_images(routes)
+    from .shared_plate import register as register_shared_plate
+    register_shared_plate(routes)
+    from .private_ripple import register as register_private_ripple
+    register_private_ripple(routes)
+    from .shared_interpolation import register as register_shared_interpolation
+    register_shared_interpolation(routes)
+    from .partner_media import register as register_partner_media
+    register_partner_media(routes)
     from .display_view_routes import register as register_display_views
     register_display_views(studio, routes, response, check_asset)
     from .model_view import register as register_model_views

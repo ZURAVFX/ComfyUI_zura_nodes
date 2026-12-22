@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased | Cloud rendering across Studio
+
+- Add reviewed Comfy Credits routes to image generation, edits, audio separation and the remaining video workspaces. Preserve local drafts when switching render location.
+- Add Runway Aleph 2 and LTX Shot Edit to Add, Replace and Relight. Edited frames use their positions relative to the selected trim.
+- Add shared rendering for clean plates, targeted repairs, H3 references, Ripple, Paint VFX, normals, relative depth and interpolation. Add optional [private Plate workers](docs/DEPLOY_PLATE.md) for custom H3 and LTX workflows.
+- Include price and transfer reviews, local media checks, receipt recovery and synthetic regression coverage. See [Cloud routes](docs/STUDIO_CLOUD_ROUTES.md) for model imports, differences and verification limits.
+
 ## 1.7.0 | Long clips in Extract alpha
 
 - Generate a matte for the full video or a selected range in a single local job. Long clips use overlapping windows with temporal fusion on supported installations.

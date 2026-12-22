@@ -1,8 +1,8 @@
-"""Native ComfyUI node for optional local Gabox FV4 vocal separation."""
+"""Local Gabox FV4 separation and local WAV delivery for Studio audio jobs."""
+import re
 from functools import lru_cache
 from hashlib import file_digest
 from pathlib import Path
-import re
 from uuid import uuid4
 
 SAMPLE_RATE = 44100
@@ -12,14 +12,14 @@ MAX_SECONDS = 600
 CHECKPOINT = "voc_fv4.ckpt"
 DIGEST = "1a9657de5fd3ed87ad4fd1a9d2069743ecb33424836973ad0f3288e2a64e90bc"
 MODEL_SOURCE = "https://huggingface.co/GaboxR67/MelBandRoformers/blob/d80e1b4/melbandroformers/vocals/voc_fv4.ckpt"
-MODEL_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1,
-    time_transformer_depth=1, freq_transformer_depth=1, linear_transformer_depth=0, num_bands=60,
-    dim_head=64, heads=8, attn_dropout=0, ff_dropout=0, flash_attn=False,
-    dim_freqs_in=1025, sample_rate=SAMPLE_RATE, stft_n_fft=2048,
-    stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
-    mask_estimator_depth=2, multi_stft_resolution_loss_weight=1.0,
-    multi_stft_resolutions_window_sizes=(4096,2048,1024,512,256),
-    multi_stft_hop_size=147, multi_stft_normalized=False)
+MODEL_CONFIG = {"dim": 384, "depth": 6, "stereo": True, "num_stems": 1,
+    "time_transformer_depth": 1, "freq_transformer_depth": 1, "linear_transformer_depth": 0, "num_bands": 60,
+    "dim_head": 64, "heads": 8, "attn_dropout": 0, "ff_dropout": 0, "flash_attn": False,
+    "dim_freqs_in": 1025, "sample_rate": SAMPLE_RATE, "stft_n_fft": 2048,
+    "stft_hop_length": 441, "stft_win_length": 2048, "stft_normalized": False,
+    "mask_estimator_depth": 2, "multi_stft_resolution_loss_weight": 1.0,
+    "multi_stft_resolutions_window_sizes": (4096,2048,1024,512,256),
+    "multi_stft_hop_size": 147, "multi_stft_normalized": False}
 
 
 def _fixed_path(root, *parts):
@@ -174,27 +174,116 @@ class ZuraSaveAudioStems:
         return {"required": {"vocals": ("AUDIO",), "instrumental": ("AUDIO",)}}
 
     def save(self, vocals, instrumental):
-        import folder_paths
-        import soundfile
-        subfolder = f"ZURA STUDIO/audio/stems/{uuid4().hex}"
-        folder = _fixed_path(folder_paths.get_output_directory(), *subfolder.split("/"))
-        folder.mkdir(parents=True, exist_ok=False)
-        tracks = []
-        for name, audio in (("vocals", vocals), ("instrumental", instrumental)):
-            filename = f"{name}.wav"
-            soundfile.write(folder / filename, audio["waveform"][0].detach().cpu().T.numpy(),
-                            audio["sample_rate"], subtype="FLOAT")
-            tracks.append(dict(filename=filename, subfolder=subfolder, type="output"))
-        return {"ui": {"audio": tracks}}
+        return _write_tracks({"vocals": vocals, "instrumental": instrumental})
 
 
-NODE_CLASS_MAPPINGS = {"ZuraSplitAudioStems": ZuraSplitAudioStems, "ZuraSaveAudioStems": ZuraSaveAudioStems}
-NODE_DISPLAY_NAME_MAPPINGS = {"ZuraSplitAudioStems": "Zura · Separate Stems (Gabox FV4)", "ZuraSaveAudioStems": "Zura · Save Stem WAVs"}
+class ZuraSaveDialogueStems:
+    CATEGORY = "Zura/Audio"
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+    FUNCTION = "save"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"vocals": ("AUDIO",), "effects": ("AUDIO",), "music": ("AUDIO",)}}
+
+    def save(self, vocals, effects, music):
+        return _write_tracks({"vocals": vocals, "effects": effects, "music": music})
+
+
+def _write_tracks(tracks):
+    import folder_paths
+    import soundfile
+    import torch
+
+    prepared = {}
+    for name, audio in tracks.items():
+        wave = audio["waveform"]
+        rate = audio["sample_rate"]
+        if (wave.ndim != 3 or wave.shape[0] != 1 or wave.shape[1] not in (1, 2)
+                or not isinstance(rate, int) or not 8000 <= rate <= 192000
+                or not 0 < wave.shape[-1] <= rate * MAX_SECONDS or not torch.isfinite(wave).all()):
+            raise ValueError("Expected a single, finite mono or stereo WAV stem for each track.")
+        prepared[name] = (wave[0].detach().float().cpu().T.numpy(), rate)
+    subfolder = f"ZURA STUDIO/audio/stems/{uuid4().hex}"
+    folder = _fixed_path(folder_paths.get_output_directory(), *subfolder.split("/"))
+    folder.mkdir(parents=True, exist_ok=False)
+    files = []
+    for name, (samples, rate) in prepared.items():
+        filename = f"{name}.wav"
+        soundfile.write(folder / filename, samples, rate, subtype="FLOAT")
+        files.append({"filename": filename, "subfolder": subfolder, "type": "output"})
+    return {"ui": {"audio": files}}
+
+
+NODE_CLASS_MAPPINGS = {
+    "ZuraSplitAudioStems": ZuraSplitAudioStems,
+    "ZuraSaveAudioStems": ZuraSaveAudioStems,
+    "ZuraSaveDialogueStems": ZuraSaveDialogueStems,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "ZuraSplitAudioStems": "Zura · Separate Stems (Gabox FV4)",
+    "ZuraSaveAudioStems": "Zura · Save Stem WAVs",
+    "ZuraSaveDialogueStems": "Zura · Save Vocals, Effects and Music WAVs",
+}
+
+
+def inspect_cloud_track(root, name):
+    """Count decoded samples locally before reviewing the provider's per-minute rate."""
+    import av
+
+    formats = {"wav": "wav", "mp3": "mp3", "m4a": "mov", "aac": "aac", "ogg": "ogg",
+               "flac": "flac", "aif": "aiff", "aiff": "aiff"}
+    if not isinstance(name, str) or not re.fullmatch(r"[a-f0-9-]{36}\.[a-z0-9]{3,4}", name):
+        raise ValueError("Choose the uploaded Studio audio file again.")
+    path = _fixed_path(root, "zura_stem_inputs", name)
+    fmt = formats.get(path.suffix[1:])
+    if (not fmt or not path.is_file() or path.stat().st_nlink != 1
+            or not 0 < path.stat().st_size <= 100 * 1024**2):
+        raise ValueError("Choose a supported audio file up to 100 MB.")
+    samples = 0
+    with path.open("rb") as source, av.open(source, format=fmt, options={"protocol_whitelist": ""}) as media:
+        if len(media.streams.audio) != 1:
+            raise ValueError("Choose a single audio track.")
+        audio = media.streams.audio[0]
+        rate = audio.codec_context.sample_rate
+        if not 8000 <= rate <= 192000 or audio.codec_context.channels not in (1, 2):
+            raise ValueError("Choose mono or stereo audio from 8 to 192 kHz.")
+        for frame in media.decode(audio):
+            if frame.sample_rate != rate:
+                raise ValueError("Use a single sample rate throughout the source track.")
+            samples += frame.samples
+            if samples > rate * 360:
+                break
+    if not rate * 2 <= samples <= rate * 360:
+        raise ValueError("Cloud separation requires 2 seconds to 6 minutes of audio.")
+    return {"seconds": samples / rate, "bytes": path.stat().st_size}
 
 
 def register_routes(server):
-    from aiohttp import web
     from importlib.util import find_spec
+
+    from aiohttp import web
+
+    @server.routes.post("/zura/audio/stems/inspect")
+    async def inspect_track(request):
+        import asyncio
+
+        import folder_paths
+
+        from .artist_studio.director_cloud_routes import local_request
+
+        local_request(request)
+        if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 1024:
+            raise web.HTTPBadRequest()
+        try:
+            data = await request.json()
+            name = data.get("name") if isinstance(data, dict) else None
+            report = await asyncio.to_thread(inspect_cloud_track, folder_paths.get_input_directory(), name)
+            return web.json_response(report, headers={"Cache-Control": "no-store"})
+        except (ValueError, OSError, RuntimeError) as exc:
+            reason = str(exc) if type(exc) is ValueError else "Could not read this track. Try a WAV file."
+            return web.json_response({"error": reason}, status=400)
 
     @server.routes.get("/zura/audio/stems/readiness")
     async def readiness(request):

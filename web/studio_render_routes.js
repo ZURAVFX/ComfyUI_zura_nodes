@@ -10,21 +10,16 @@ function record(ids, detail, {route='local', credits='blocked', deployment='cand
     rows[id]=Object.freeze({id,route,credits,deployment,nodes:Object.freeze(nodes),detail});
   }
 }
-const candidate=(...nodes)=>({credits:'candidate',nodes});
+const native=(...nodes)=>({credits:'native',nodes});
+const shared={credits:'shared'};
 const family={route:'selection',credits:'selection',deployment:'selection'};
 const graphOnly={route:'graph',deployment:'blocked'};
 const h3Nodes=['ComfyCloudMiniMaxH3TextToVideoNode','ComfyCloudMiniMaxH3ImageToVideoNode','ComfyCloudMiniMaxH3FirstLastFrameToVideoNode'];
 const ltxNodes=['LtxApi25TextToVideo','LtxApi25ImageToVideo'];
 
 // The release inventory deliberately includes a parent row and per-engine rows.
-record('image:flux2','The local Klein checkpoint and reference controls have no verified hosted match.',candidate('ComfyCloudFlux2TextToImageNode'));
-record('image:flux2bf16 image:flux3bf16 image:klein9bbf16 image:flux3editbf16','Keep the selected BF16 weights and precision on this machine.');
-record('image:flux3','Hosted Flux 3 has different generation controls. Studio keeps the selected Klein recipe.',candidate('Flux3ImageNode'));
-record('image:zimage','The hosted node has a different size and sampling interface.',candidate('ComfyCloudZImageTurboNode'));
-record('image:qwen2511 image:qwen21edit','The selected Qwen checkpoint and reference order need the local edit graph.');
-record('image:ph3edit','Keep the P-H3 prompt expansion and edit references on this machine.');
-record('image:klein9b image:flux2devedit','The selected checkpoint, masks and layers need the local edit graph.');
-record('image:flux3edit','Studio uses the local Klein graph to retain the source area, mask and layers.',candidate('Flux3ImageNode'));
+record('image:flux2 image:flux2bf16 image:flux3 image:flux3bf16 image:zimage image:klein9bbf16 image:flux3editbf16 image:qwen2511 image:qwen21edit image:ph3edit image:klein9b image:flux2devedit image:flux3edit',
+  'Shared Cloud checks the exact checkpoint and ordered references. Use Local for custom LoRAs and unsupported masks.',shared);
 for (const [id,name] of [['chatgpt','ChatGPT'],['gemini','Gemini']]) {
   record('image:'+id+' image:'+id+'edit','The unofficial '+name+' connector sends inputs through your browser account and uses its allowance.',
     {route:'browser',deployment:'blocked'});
@@ -33,28 +28,28 @@ record('image:openai_flare image:openai_flareedit image:openai_sunburst image:op
   'OpenAI bills the configured API account separately. Comfy Credits do not apply.',
   {route:'direct',deployment:'blocked'});
 
-record('video:swap','Character tracking, identity and background controls depend on the selected local engine.',candidate('MinimaxHailuo03MaxRecastNode'));
+record('video:swap','Choose MiniMax Recast, MAGI-2 or Viggle for whole people. Use Local for precise masks or replacement speech.',native('MinimaxHailuo03MaxRecastNode','Magi2ReferenceToVideoApi','ViggleVideoRemixNode'));
 record('video:plate','Choose Add, Remove or Replace to check the selected edit.',family);
-record('video:environment_swap','The scene replacement and subject detail passes require the local workflow.');
+record('video:environment_swap video:switch_x','Beeble SwitchX uses automatic subject isolation and one optional look image.',native('BeebleSwitchXVideoEdit'));
 record('video:viewport','Choose a viewport engine to check its camera and reference controls.',family);
-record('video:camera','The camera path and projection depend on the prepared scene.');
+record('video:camera','Cloud animates a single source frame. Local uses your video and camera path.',native('MinimaxHailuo03MaxCameraControlNode'));
 record('video:relight','Choose a relighting engine to check its guide requirements.',family);
-record('video:switchlight switchlight:graph_import','Open the workflow in Graph View. Depth and roto remain bypassed.',graphOnly);
-record('video:switch_x','Google Colab is a separate experimental option and requires a prepared runtime.');
-record('video:face_fix','Face tracking and restoration use the local Face Fix workflow.');
-record('video:watermark','Tracked masks and protected frames require the local repair workflow.');
-record('video:alpha','Keep the local matte, foreground and alpha exports together.',candidate('LtxApiVideoAlphaGen'));
-record('video:passes','The selected passes need their own models and export formats.');
-record('video:interpolation','The local FILM workflow controls cadence, cuts and frame count.');
-record('video:upscale','The selected weights, tile settings and output size require the local upscaler.',candidate('LtxApiVideoUpscale'));
-record('video:extend_length','The selected model, splice frame and soundtrack need the local continuation graph.',candidate('MinimaxHailuo03MaxExtendVideoNode'));
-record('video:outpaint','Source protection and extension guides use the local canvas.',candidate('LtxApiVideoReframe'));
-record('video:hdr','Keep the working colour space, EXR frames and audio in the local delivery workflow.',candidate('LtxApiVideoSdrToHdr'));
-record('video:paint_vfx','Painted guides and effect timing require the local workflow.',candidate('LtxApiVideoCompositing'));
+record('switchlight:graph_import','Open the workflow in Graph View. Depth and roto remain bypassed.',graphOnly);
+record('video:switchlight','Shared NormalCrafter processes the selected range. Depth and roto stay bypassed.',shared);
+record('video:face_fix','HitPaw restores portraits across the shot. Use Local for a specific face track.',native('HitPawVideoEnhance'));
+record('video:watermark','Bria Video Eraser takes a source clip and matching mask video.',native('BriaVideoEraser'));
+record('video:alpha','Hosted LTX Alpha Gen returns a matte for local delivery. Use Local for longer clips.',native('LtxApiVideoAlphaGen'));
+record('video:passes','Cloud can run a single normals, relative depth or roto pass. Use Local for combined outputs.',native('LtxApiVideoAlphaGen'));
+record('video:interpolation','Shared FILM and RIFE preserve your frame multiplier and audio timing.',shared);
+record('video:upscale','LTX Upscale returns video at the selected size. Local refinement has separate controls.',native('LtxApiVideoUpscale'));
+record('video:extend_length','MiniMax H3 Max extends the shot and renders the full clip at your chosen resolution.',native('MinimaxHailuo03MaxExtendVideoNode'));
+record('video:outpaint','MiniMax Reframe generates the surroundings with automatic framing.',native('MinimaxHailuo03MaxReframeVideoNode'));
+record('video:hdr','LTX converts SDR to 10-bit HLG. Studio restores the source soundtrack.',native('LtxApiVideoSdrToHdr'));
+record('video:paint_vfx','Shared LTX uses the painted control frames and the AInVFX fluid adapter.',shared);
 record('video:director','Choose a Director model to check the shot and its timeline cues.',family);
 record('video:frames','The selected model, endpoint frames and timing use the local workflow.',
   {credits:'native',nodes:[h3Nodes[2],ltxNodes[1]]});
-record('video:references','Reference order, strengths and sound need the selected local graph.',candidate('MinimaxHailuo03ReferenceNode'));
+record('video:references','Shared MiniMax H3 uses Ref2VA with ordered references and optional sound guidance.',shared);
 
 record('viewport:h3','Comfy Router can price a direct H3 shot. Keep clay, depth and locked frames on Local.',
   {credits:'router'});
@@ -63,12 +58,11 @@ for(const [engine,nodes] of [['h3',h3Nodes],['ltx',ltxNodes]]) {
   record('director:'+engine,'Shared timeline checks your cues before submission. Hosted models accept prompts and endpoint stills.',
     {credits:'native',deployment:'adapter',nodes});
 }
-record('relight:wan21','The Wan 2.1 animation pass uses your approved lighting frame.');
-record('relight:ltx relight:h3','The selected relight model propagates your approved lighting frame locally.',candidate('LtxApiVideoShotEdit'));
-record('plate:ltx_full','Full clean plate uses the refined LTX workflow without a mask.');
-record('plate:ltx_masked','The local clean plate keeps the mask, feathering and anchors together.');
-record('plate:add plate:replace','The selected edit graph needs its painted frames, masks and tracking controls.',candidate('LtxApiVideoShotEdit'));
-record('audio:gabox_fv4','FV4 separates the whole track locally and handles overlap between sections.');
+record('relight:wan21','Cloud uses LTX Shot Edit with the relit opening frame. Choose Local for chained Wan.',native('LtxApiVideoShotEdit'));
+record('relight:ltx relight:h3','Cloud offers timed lighting frames with Aleph 2 or LTX Shot Edit, plus shared LTX Ripple for a single guide.',native('RunwayAleph2VideoToVideoNode','LtxApiVideoShotEdit'));
+record('plate:ltx_full plate:ltx_masked','Review a shared or private clean plate render. Mask work and delivery stay local.',{credits:'shared',deployment:'adapter'});
+record('plate:add plate:replace','Runway Aleph 2 and LTX Shot Edit accept timed edits. A private worker can run the Studio recipe.',{...native('RunwayAleph2VideoToVideoNode','LtxApiVideoShotEdit'),deployment:'adapter'});
+record('audio:gabox_fv4','Cloud separates vocals, effects and music with Seed Audio. Local uses Gabox FV4.',native('ByteDanceSeedAudio15StemSeparation'));
 
 export const STUDIO_RENDER_ROUTES=Object.freeze(rows);
 
@@ -79,9 +73,11 @@ export function observedPartnerNodes(id,info) {
   return row ? row.nodes.filter(name=>{
     const node=info?.[name];
     const module=name.startsWith('ComfyCloud')?'comfy_cloud':name.startsWith('LtxApi')?'ltxv':
-      name.startsWith('Flux')?'bfl':'minimax';
+      name.startsWith('Magi2')?'magi':name.startsWith('Viggle')?'viggle':
+      name.startsWith('Runway')?'runway':name.startsWith('Bria')?'bria':name.startsWith('Beeble')?'beeble':
+      name.startsWith('ByteDance')?'bytedance':name.startsWith('HitPaw')?'hitpaw':'minimax';
     return node?.api_node===true && node.python_module==='comfy_api_nodes.nodes_'+module &&
-      node.output?.[0]===(id.startsWith('image:')?'IMAGE':'VIDEO') && !!node.input?.required;
+      node.output?.[0]===(id.startsWith('audio:')?'AUDIO':'VIDEO') && !!node.input?.required;
   }) : [];
 }
 
@@ -134,6 +130,19 @@ export function studioRenderRoute(creative) {
   if(!id)return null;
   const {route,detail}=rows[id], {studio,director}=creative;
   const describe=(label,text=detail)=>({id,label,detail:text});
+  const page=creative.mode==='references'?creative.referencesVideo:creative[creative.mode];
+  const plate=creative.mode==='paintout'?creative.plate:null;
+  const remove=plate?.action==='remove'&&!plate.legacyH3Remove?.()?creative.paintout?.sharedPlate:null;
+  if(creative.mode==='passes'&&page?.creditMode&&page.sharedPass)return describe('Shared Cloud');
+  if(plate?.privateActive?.()||remove?.active&&remove.privateWorker)
+    return describe('Private worker','Review the configured deployment and its compute and storage charges before sending the shot.');
+  if(creative.partner?.active||plate?.partnerActive?.()||creative.mode==='ripple'&&page?.hostedRelight?.()||creative.mode==='audio'&&page?.cloud||
+     ['upscale','passes','alpha'].includes(creative.mode)&&page?.creditMode)
+    return describe('Comfy Credits',creative.partner?.active?.recipe?.hint||detail);
+  if(page?.sharedMode&&['references','switchlight','paint_vfx','ripple'].includes(creative.mode)||
+    creative.mode==='interpolation'&&page?.creditMode||plate?.sharedActive?.()||remove?.active)
+    return describe('Shared Cloud',detail);
+  if(id==='video:switchlight')return describe('Graph only');
   if(route==='graph')return describe('Graph only');
   if(route==='browser')return describe('Browser sign-in');
   if(route==='direct')return describe('OpenAI API');

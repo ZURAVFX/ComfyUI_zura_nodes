@@ -325,6 +325,13 @@ from .artist_studio.switch_x_nodes import NODE_CLASS_MAPPINGS as SWITCH_X_NODES
 NODE_CLASS_MAPPINGS.update(SWITCH_X_NODES)
 from .artist_studio.subject_detail import NODE_CLASS_MAPPINGS as SUBJECT_DETAIL_NODES
 NODE_CLASS_MAPPINGS.update(SUBJECT_DETAIL_NODES)
+from .artist_studio.video_credit_source import ZuraVideoCreditSource, ZuraVideoCreditAlphaOutput, ZuraVideoCreditUpscaleOutput
+from .artist_studio.partner_media import PARTNER_NODES
+from .artist_studio.plate_guide_file import ZuraPlateGuideFile
+NODE_CLASS_MAPPINGS["ZuraPlateGuideFile"] = ZuraPlateGuideFile
+NODE_CLASS_MAPPINGS.update(PARTNER_NODES)
+NODE_CLASS_MAPPINGS.update(ZuraVideoCreditSource=ZuraVideoCreditSource, ZuraVideoCreditAlphaOutput=ZuraVideoCreditAlphaOutput,
+                           ZuraVideoCreditUpscaleOutput=ZuraVideoCreditUpscaleOutput)
 if getattr(PromptServer, "instance", None) is not None:
     from .artist_studio.switch_x_routes import register as register_switch_x
     register_switch_x(PromptServer.instance.routes)

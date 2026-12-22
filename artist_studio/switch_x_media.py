@@ -11,6 +11,36 @@ import numpy as np
 STILLS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
 
 
+def native_count(count, rate):
+    """Number of real 24 fps frames before H3's final-frame padding."""
+    return int(Fraction(count * 24, 1) / rate + Fraction(1, 2))
+
+
+def sample_index(index, count, rate, target_count, target_rate):
+    """Nearest presentation time, with both endpoints pinned to real frames."""
+    if index == 0:
+        return 0
+    if index == target_count - 1:
+        return count - 1
+    return min(count - 1, int(index * Fraction(rate) / target_rate + Fraction(1, 2)))
+
+
+def native_frames(frames, count, rate):
+    """Return one unblended H3 sample per source timestamp, ignoring its padded tail."""
+    real = native_count(count, rate)
+    if real < 1:
+        raise ValueError("Choose a longer source clip.")
+    current = -1
+    for index in range(count):
+        target = sample_index(index, real, 24, count, rate)
+        while current < target:
+            frame = next(frames, None)
+            if frame is None:
+                raise ValueError("The H3 decode ended before the last source frame.")
+            current += 1
+        yield frame
+
+
 def input_path(name):
     import folder_paths
 

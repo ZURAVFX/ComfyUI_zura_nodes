@@ -37,8 +37,18 @@ export async function confirmSwitchLight(root,registry=globalThis.LiteGraph?.reg
   });
 }
 
-// Open the exact cleaned graph in its own native Comfy editor tab.
-export async function openSwitchLightGraph(app,studio){
+// VHS attempts to decode any connected audio port even for a silent source.
+export function silentSwitchLightTemplate(graph){
+  const ids=new Set(graph.links.filter(([,from,slot,,,type])=>from===11&&slot===2&&type==='AUDIO').map(link=>link[0]));
+  graph.links=graph.links.filter(link=>!ids.has(link[0]));
+  for(const node of graph.nodes){
+    for(const input of node.inputs||[])if(ids.has(input.link))input.link=null;
+    if(node.id===11)node.outputs[2].links=[];
+  }
+  return graph;
+}
+
+export async function openSwitchLightGraph(app,studio,silent=false){
   if(studio.aeSession)throw Error('Open SwitchLight in standalone ComfyUI, not in an After Effects handoff.');
   const service=app?.extensionManager?.workflow,original=service?.activeWorkflow;
   if(!original?.path||!service?.openWorkflows?.some(item=>item.path===original.path)||typeof app.handleFile!=='function')
@@ -46,7 +56,7 @@ export async function openSwitchLightGraph(app,studio){
   if(!await confirmSwitchLight(studio.container))return;
   const result=await fetch(new URL('./assets/switchlight-passes-template.json',import.meta.url),{credentials:'same-origin',redirect:'error'});
   if(!result.ok)throw Error('The SwitchLight graph file is missing.');
-  const template=await result.blob();
+  const template=silent?JSON.stringify(silentSwitchLightTemplate(await result.json())):await result.blob();
   if(service.activeWorkflow?.path!==original.path)throw Error('The active workflow changed. Open SwitchLight again from the current tab.');
   await app.handleFile(new File([template],'SwitchLight passes '+crypto.randomUUID().slice(0,8)+'.json',{type:'application/json'}));
   for(let i=0;i<50&&service.activeWorkflow?.path===original.path;i++)await new Promise(resolve=>setTimeout(resolve,20));

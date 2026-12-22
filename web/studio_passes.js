@@ -108,7 +108,7 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     super.render();
     const controls=this.$('pass-controls');if(!controls)return;
     const config=this.config();
-    controls.disabled=this.busy();
+    controls.hidden=!!this.creditMode;controls.disabled=this.busy();
     for(const check of controls.querySelectorAll('[data-pass]'))check.checked=config.passes.includes(check.value);
     this.page.querySelector('[data-format="depth"]').textContent=config.depthMethod==='apple'?'EXR · metres':'EXR · relative';
     for(const option of this.$('view').options)option.hidden=option.value!=='source'&&!this.result?.[option.value];
@@ -138,6 +138,7 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     for(const kind of Object.keys(PASS_NAMES)){
       const link=this.$('save-'+kind);if(!link)continue;
       const file=files[kind];link.hidden=!file;
+      link.textContent='Save '+PASS_NAMES[kind].toLowerCase()+' '+(result?.config?.sharedPass===kind?'ProRes MOV':kind==='depth'?'EXRs':'PNGs');
       if(file){link.href=this.fileURL(file);link.download=file.filename;}else link.removeAttribute('href');
     }
   }

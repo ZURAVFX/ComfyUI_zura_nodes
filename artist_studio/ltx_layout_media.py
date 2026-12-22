@@ -6,11 +6,13 @@ import math
 from pathlib import Path
 import re
 import tempfile
+from fractions import Fraction
 
 import av
 from PIL import Image, ImageOps
 
 from . import h3_cloud_media as media
+from . import viewport_clock
 from .ltx25 import resolve_finished_frame
 
 FPS = 24
@@ -62,7 +64,9 @@ def viewport_plan(project):
         seconds = min(duration - start, _seconds(c.get("duration")))
     else:
         raise ValueError("Choose original length or a custom range for the viewport.")
-    frames = math.ceil(seconds * FPS - 1e-6)
+    clock = viewport_clock.selection(source, start, seconds, original=c.get("length_mode") == "original")
+    frames = viewport_clock.provider_frames(clock)
+    start = float(clock["first"] / Fraction(clock["rate"]))
     if not 2 <= frames <= 360:
         raise ValueError("Choose a viewport selection of 2 to 360 frames at 24 fps.")
     if resolve_finished_frame(c, frames) != 0:
@@ -97,7 +101,7 @@ def viewport_plan(project):
     check_asset(source)
     for ref in refs:
         check_asset(ref["asset"])
-    return {"source": source, "start": start, "seconds": seconds, "frames": frames,
+    return {"source": source, "start": start, "seconds": seconds, "frames": frames, "clock": clock,
             "fps": FPS, "width": width, "height": height, "prompt": prompt.strip() or DEFAULT_PROMPT,
             "refs": refs, "track": (source, start) if source.get("has_audio") else None}
 
@@ -132,7 +136,8 @@ def _verify_video(path, plan, *, master=False):
             raise ValueError("Expected one LTX video stream.")
         video = movie.streams.video[0]
         if ((video.width, video.height) != (plan["width"], plan["height"])
-                or video.average_rate != FPS or video.frames != plan["frames"]):
+                or video.average_rate != (Fraction(plan["clock"]["rate"]) if master else FPS)
+                or video.frames != (plan["clock"]["count"] if master else plan["frames"])):
             raise ValueError("The LTX video size, rate or frame count does not match the selected shot.")
         if master and bool(movie.streams.audio) != bool(plan["track"]):
             raise ValueError("Could not restore the selected LTX soundtrack.")
@@ -152,9 +157,13 @@ def prepare(plan):
             body.setdefault("keyframes", []).append({"image_uri": uri, "time": index / FPS, "strength": 1.0})
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "layout.mp4"
-        media.ffmpeg("-ss", plan["start"], "-t", plan["seconds"], *media.local_input(check_asset(plan["source"])),
+        path = check_asset(plan["source"])
+        viewport_clock.verify_clock(path, plan["clock"], selected=True)
+        filters = viewport_clock.guide_filters(plan["clock"], plan["frames"])
+        media.ffmpeg(*media.local_input(path),
                      "-map", "0:v:0", "-an", "-map_metadata", "-1", "-map_chapters", "-1",
-                     "-vf", f"fps={FPS}:round=up,scale={w}:{h}:flags=lanczos,setsar=1",
+                     "-vf", ",".join([*filters, f"scale={w}:{h}:flags=lanczos,setsar=1"]),
+                     "-r", FPS, "-fps_mode", "cfr",
                      "-frames:v", plan["frames"], "-c:v", "libx264", "-pix_fmt", "yuv420p",
                      "-preset", "veryfast", "-crf", "18", target)
         _verify_video(target, plan)
@@ -179,20 +188,17 @@ def deliver(source, plan, identity, root):
     destination.mkdir(parents=True, exist_ok=True)
     master = destination / f"ltx_{identity}.mov"
     _verify_video(source, plan)
-    duration = plan["frames"] / FPS
-    audio = []
+    track = None
     if plan["track"]:
         asset, offset = plan["track"]
-        audio = ["-ss", offset, *media.local_input(check_asset(asset))]
+        track = (check_asset(asset), offset)
     with tempfile.TemporaryDirectory(dir=destination) as tmp:
         candidate = Path(tmp) / master.name
-        media.ffmpeg(*media.local_input(source), *audio, "-map", "0:v:0",
-                     *(["-map", "1:a:0", "-af", f"apad=whole_dur={duration:.9f}", "-c:a", "pcm_s24le"]
-                       if audio else ["-an"]),
-                     "-t", duration, "-map_metadata", "-1", "-map_chapters", "-1",
-                     "-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuv444p10le", candidate)
+        viewport_clock.encode(source, candidate, plan["clock"], plan["frames"], plan["width"], plan["height"],
+                              track, layout=True)
         _verify_video(candidate, plan, master=True)
         browser = make_sdr_preview(candidate, executable=media.find_ffmpeg())
+        viewport_clock.verify_clock(browser, plan["clock"])
         preview = destination / browser.name
         candidate.replace(master)
         browser.replace(preview)

@@ -8,10 +8,13 @@ import shutil
 import subprocess
 import tempfile
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import av
 from PIL import Image, ImageOps
+
+from . import viewport_clock
 
 RATIOS = ("21:9", "16:9", "4:3", "1:1", "3:4", "9:16")
 MAX_BODY = 100 * 1024**2
@@ -80,6 +83,12 @@ def viewport_plan(project):
     start = 0 if still or c["length_mode"] == "original" else c["start"]
     seconds = c["duration"] if still or c["length_mode"] != "original" else source["duration"]
     frames = max(1, math.ceil(seconds * 24 - 1e-6))
+    clock = None
+    if not still:
+        clock = viewport_clock.selection(source, start, seconds, original=c["length_mode"] == "original")
+        start = float(clock["first"] / Fraction(clock["rate"]))
+        seconds = float(viewport_clock.duration(clock))
+        frames = viewport_clock.provider_frames(clock)
     images = {a["file"]: a for a in [source, *snapshot["viewport_references"]]}
     refs = []
     for i in range(9):
@@ -108,13 +117,15 @@ def viewport_plan(project):
         selected = {"reference": project.get("audio"), "footage": project.get("viewport_footage"),
                     "viewport": source}[c["viewport_audio"]]
         offset = graph.get("h3_audio_window", {}).get("inputs", {}).get("start_index", 0)
+        if selected is source:
+            offset = start
         track = (check_asset(selected), offset)
         if selected.get("duration") and selected["duration"] - offset < seconds - .001:
             raise ValueError("The selected soundtrack is shorter than this shot. Choose a longer track or Generate audio.")
     elif "h3_generated_audio" not in graph:
         raise ValueError("Choose a soundtrack or Generate audio before using Cloud.")
     return dict(prompt=native["prompt"], seed=c["seed"], width=width, height=height, frames=frames,
-                fps=24, refs=refs, track=track, high=c["resolution"] > 1280)
+                fps=24, refs=refs, track=track, high=c["resolution"] > 1280, clock=clock)
 
 
 def director_plan(config, store):
@@ -159,7 +170,7 @@ def director_plan(config, store):
                 fps=fps, refs=refs, track=track, high=max(width, height) > 1408)
 
 
-def media_bytes(kind, path, start, seconds):
+def media_bytes(kind, path, start, seconds, *, clock=None):
     if kind == "image":
         with Image.open(path, formats=("JPEG", "PNG", "WEBP")) as image:
             if image.width * image.height > 64_000_000 or not .4 <= image.width / image.height <= 2.5:
@@ -178,7 +189,16 @@ def media_bytes(kind, path, start, seconds):
                     "fps=24,scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p"]
                    if video else ["-map", "0:a:0", "-vn", "-c:a", "libmp3lame", "-b:a", "192k"])
-        ffmpeg("-ss", start, *local_input(path), "-t", seconds, "-map_metadata", "-1", *options, target)
+        if clock:
+            viewport_clock.verify_clock(path, clock, selected=True)
+            count = viewport_clock.provider_frames(clock)
+            filters = viewport_clock.guide_filters(clock, count)
+            options[4] = ",".join([*filters, options[4].removeprefix("fps=24,")])
+            ffmpeg(*local_input(path), "-map_metadata", "-1", "-map_chapters", "-1", *options,
+                   "-r", 24, "-fps_mode", "cfr", "-frames:v", count, target)
+            viewport_clock.verify_clock(target, {"rate": "24", "count": count})
+        else:
+            ffmpeg("-ss", start, *local_input(path), "-t", seconds, "-map_metadata", "-1", *options, target)
         with av.open(str(target)) as container:
             if not container.duration or container.duration / av.time_base < seconds - .08:
                 raise ValueError("A reference ends before its selected range. Shorten the clip.")
@@ -214,8 +234,13 @@ def prepare(plan):
     body = {"content": content, "duration": max(4, math.ceil(seconds)), "ratio": ratio,
             "resolution": "2K" if plan["high"] else "768P", "seed": plan["seed"]}
     size = 0
+    clock = plan.get("clock")
     for kind, path, start, duration in plan["refs"]:
-        mime, data = media_bytes(kind, path, start, duration)
+        if kind == "video" and clock:
+            mime, data = media_bytes(kind, path, start, duration, clock=clock)
+            clock = None  # Only the primary viewport owns the output timeline.
+        else:
+            mime, data = media_bytes(kind, path, start, duration)
         size += len(data)
         if size > MAX_BODY * .75:
             raise ValueError("Reduce the references to fit Comfy Router's 100 MiB request limit.")
@@ -238,6 +263,18 @@ def deliver(source, plan, identity, root):
     master = directory / f"h3_{identity}.mov"
     fps, frames = plan["fps"], plan["frames"]
     width, height = plan["width"], plan["height"]
+    if plan.get("clock"):
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            candidate = Path(tmp) / master.name
+            viewport_clock.encode(source, candidate, plan["clock"], frames, width, height,
+                                  plan["track"], generated=not plan["track"])
+            browser = make_sdr_preview(candidate, executable=find_ffmpeg())
+            viewport_clock.verify_clock(browser, plan["clock"])
+            preview = directory / browser.name
+            candidate.replace(master)
+            browser.replace(preview)
+        return {"filename": master.name, "type": "output", "subfolder": folder,
+                "preview": {"filename": preview.name, "type": "output", "subfolder": folder}}
     audio = []
     if plan["track"]:
         path, offset = plan["track"]

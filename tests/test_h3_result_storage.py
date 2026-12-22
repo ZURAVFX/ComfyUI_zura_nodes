@@ -12,6 +12,18 @@ SIGNED = 'https://storage.googleapis.com/partner-nodes-assets/group/task?Expires
 
 
 class ResultStorage(unittest.IsolatedAsyncioTestCase):
+    def test_layout_v4_is_scoped_to_the_layout_route(self):
+        url = ("https://storage.googleapis.com/ltxv-api-ephemeral-prd/example/shot/video.mp4?"
+               "X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=test%2F20261222%2Fauto%2Fstorage%2Fgoog4_request"
+               "&X-Goog-Date=20261222T181901Z&X-Goog-Expires=600&X-Goog-SignedHeaders=host&X-Goog-Signature=" + "a"*512)
+        self.assertEqual(router.validate_result_url(url, layout=True), url)
+        with self.assertRaises(ValueError):
+            router.validate_result_url(url)
+        for bad in (url[:-1], url.replace('/example/', '/%2E%2E/'), url.replace('-prd/', '-other/'),
+                    url.replace('.mp4?', '.txt?'), url + '&X-Goog-SignedHeaders=host'):
+            with self.assertRaises(ValueError):
+                router.validate_result_url(bad, layout=True)
+
     def test_rejects_lookalikes(self):
         for bad in (
             SIGNED.replace('https:', 'http:'), SIGNED.replace('googleapis.com', 'googleapis.com.invalid'),

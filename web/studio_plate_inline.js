@@ -25,6 +25,7 @@ export class PlateInlineEditor {
     move(area.paintPalette,colourDock);
     move(area.colour.closest('label'),colourDock);
     move(o.$('progress'),s.root.querySelector('.zpx-stage'));
+    move(o.sharedImage?.target,s.root.querySelector('.zpx-header'));
     const resolution=o.$('quick-settings')?.closest('details');
     if(resolution){resolution.open=false;move(resolution,s.$('image-resolution'));}
     move(o.browserConnection?.host,s.$('account'));move(o.root.querySelector('.zc-image-settings'),s.$('image-settings-body'));

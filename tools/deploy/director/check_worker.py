@@ -1,4 +1,4 @@
-"""Inspect a Director worker through read-only Comfy CLI commands.
+"""Inspect a Director or Plate worker through read-only Comfy CLI commands.
 
 No job submission, deployment changes, model transfer or secret collection.
 Use the Python environment containing comfy-cli. See docs/DEPLOY_DIRECTOR.md.
@@ -65,7 +65,7 @@ def read_spec(folder):
     except ImportError:
         raise CheckError("Use the Python environment containing comfy-cli and PyYAML.") from None
     if not isinstance(spec, dict) or spec.get("schema") != "comfy-build/1":
-        raise CheckError("Select a Director candidate folder containing comfy-build.yaml.")
+        raise CheckError("Select a candidate folder containing comfy-build.yaml.")
     return spec
 
 
@@ -73,7 +73,7 @@ def local_package(folder):
     from comfy_cli.command.build_package import package_node
     receipt = json.loads((folder / "build-receipt.json").read_text(encoding="utf-8-sig"))
     if receipt.get("engine") not in ("h3", "ltx", "both"):
-        raise CheckError("The build receipt does not specify a Director engine.")
+        raise CheckError("The build receipt does not specify a supported engine.")
     worker = folder / "custom_nodes" / PACK
     hashes = receipt.get("workerSha256")
     if not worker.is_dir() or worker.is_symlink() or not isinstance(hashes, dict) or not hashes:
@@ -150,7 +150,7 @@ def check(candidate, linked_folder, deployment_id=None, draft=None):
     if listed.get("scope") != "workspace" or not isinstance(entries, list) or any(not isinstance(d, dict) for d in entries):
         raise CheckError("Could not verify workspace deployments.")
     matches = [d for d in entries if d.get("releaseId") in ids and d.get("deletedAt") is None]
-    print(f"Director {receipt['engine'].upper()} - {len(matches)} deployment(s) for this build")
+    print(f"{PACK} {receipt['engine'].upper()} - {len(matches)} deployment(s) for this build")
     for item in matches:
         status = item.get("status")
         if not isinstance(status, str) or not re.fullmatch(r"[a-z_]+", status):
@@ -204,7 +204,10 @@ if __name__ == "__main__":
     parser.add_argument("--linked", type=Path, help="Original synced build folder, if separate")
     parser.add_argument("--deployment", help="Specific deployment ID for this build")
     parser.add_argument("--draft", type=Path, help="New, unverified inventory file to create only if checks pass")
+    parser.add_argument("--plate", action="store_true", help="Check a private Add, Remove and Replace build")
     args = parser.parse_args()
+    if args.plate:
+        PACK = "zura_plate_worker_v1"
     try:
         result = check(args.candidate, args.linked or args.candidate, args.deployment, args.draft)
     except (OSError, ValueError, KeyError, TypeError, ImportError, AttributeError) as error:

@@ -217,6 +217,10 @@ class DirectorJobs:
         if not path.is_file():
             await client.download(master, path)
 
+    def make_preview(self, path, identity):
+        from .hdr_prores import make_sdr_preview
+        return make_sdr_preview(path)
+
     async def refresh_result(self, client, identity, remote):
         result = await client.status(remote)
         status = result.get("status")
@@ -239,9 +243,8 @@ class DirectorJobs:
             if await self.save_master(client, master, path, identity) is False:
                 return
             file = {"filename": path.name, "subfolder": subfolder, "type": "output"}
-            from .hdr_prores import make_sdr_preview
             try:
-                preview = await asyncio.to_thread(make_sdr_preview, path)
+                preview = await asyncio.to_thread(self.make_preview, path, identity)
             except Exception:
                 message = "Master saved. Local playback preview is unavailable."
             else:

@@ -9,29 +9,51 @@ test('ordinary SwitchX restores the selected output size and keeps the selected 
   const g=nativeSwitchGraph(cfg,{...src,width:704,height:320,outputWidth:686,outputHeight:294,hasAudio:true});
   assert.deepEqual([g.restore_size.inputs.width,g.restore_size.inputs.height],[686,294]);
   assert.equal(g.restore_size.inputs.crop,'disabled');
-  assert.deepEqual(g.video.inputs.images,['restore_size',0]);
-  assert.deepEqual(g.video.inputs.audio,g.vocal_guide.inputs.audio);
+  assert.deepEqual(g.finish.inputs.images,['restore_size',0]);
+  assert.equal(g.finish.inputs.generated_canvas,true);
+  assert.equal(g.finish.inputs.audio_file,cfg.source);
 });
 test('the preferred visual graph is the native Ref2VA recipe',()=>{
   const expected=buildReferenceVideoGraph({model:'ref2va',speedup:'turbo',width:1024,height:576,
     frames:124,steps:8,seed:42,images:[{file:'carriage.jpg'}],videos:[{file:'performance.mov',start:0,duration:124/24}],prompt:cfg.prompt});
-  delete expected.decode_audio;
-  delete expected.video.inputs.audio;
-  expected.save.inputs.filename_prefix='switch_x_native/Ref2VA-source-video';
-  assert.deepEqual(nativeSwitchGraph(cfg,src),expected);
+  const actual=nativeSwitchGraph(cfg,src);
+  for(const key of ['model','sample','scheduler','shift','decode','guider','sampler'])
+    assert.deepEqual(actual[key],expected[key]);
+  assert.equal(actual.finish.class_type,'ZuraSwitchXDeliver');
+  assert.equal(actual.save,undefined);
+  assert.equal(actual.finish.inputs.native,true);
+  assert.equal(actual.finish.inputs.source,cfg.source);
+});
+test('H3 sees the complete performance and delivery has the original source clock',()=>{
+  for(const [frames,fps] of [[48,24],[50,25],[60,30000/1001],[48,24000/1001],[120,60]]){
+    const g=nativeSwitchGraph({...cfg,prompt:'Make it sunny.',seed:7},{...src,frames,fps});
+    assert.equal(g.reference_video_1.class_type,'ZuraSwitchXNativeReference');
+    assert.deepEqual(g.reference_video_1.inputs,{source:cfg.source,start:0,count:48});
+    assert.equal(g.references.inputs.length,56);
+    assert.deepEqual(g.references.inputs['ref_videos.ref_video_0'],['reference_video_1',0]);
+    assert.match(g.references.inputs.prompt,/<Video 1>/);
+    assert.equal(g.noise.inputs.noise_seed,7);
+    assert.deepEqual(g.finish.inputs.images,['decode',0]);
+    assert.equal(g.finish.inputs.source,cfg.source);
+    assert.equal(g.video,undefined);
+  }
 });
 test('source or uploaded dialogue reaches both the sampler and video',()=>{
   for(const [options,file] of [[cfg,cfg.source],[{...cfg,audioMode:'upload',audioFile:'dialogue.wav'},'dialogue.wav']]){
     const g=nativeSwitchGraph(options,{...src,hasAudio:true});
     assert.equal(g.video_audio_1.inputs.audio,file);
     assert.deepEqual(g.guider.inputs.conditioning,['vocal_guide',0]);
-    assert.deepEqual(g.vocal_guide.inputs.audio,g.video.inputs.audio);
+    assert.deepEqual(g.vocal_guide.inputs.audio,['followed_audio',0]);
+    assert.deepEqual(g.references.inputs['ref_video_audios.ref_video_audio_0'],['followed_audio',0]);
+    assert.equal(g.finish.inputs.audio_file,file);
+    assert.equal(g.followed_audio.inputs.source_duration,src.duration);
     assert.equal(Object.values(g).filter(n=>n.class_type==='SamplerCustomAdvanced').length,1);
   }
 });
 test('mute does not synthesize a voice',()=>{
   const g=nativeSwitchGraph({...cfg,audioMode:'mute'},{...src,hasAudio:true});
-  assert.equal(g.video.inputs.audio,undefined);
+  assert.equal(g.finish.inputs.audio_file,'');
+  assert.equal(g.finish.inputs.mute,true);
   assert.equal(g.decode_audio,undefined);
   assert.equal(g.vocal_guide,undefined);
 });

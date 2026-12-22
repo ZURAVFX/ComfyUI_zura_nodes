@@ -28,9 +28,12 @@ from .switch_x_media import (
     canvas,
     fit,
     input_path,
+    native_count,
+    native_frames,
     neutral_replacement_guide,
     paired_frames,
     rgb,
+    sample_index,
     source_info,
     opened,
 )
@@ -168,8 +171,7 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
     if generated_canvas is not None:
         fw, fh = gw, gh = generated_canvas
     if native:
-        n = round(n * 24 / rate)
-        rate = Fraction(24)
+        frames = native_frames(frames, n, rate)
         if not source_resolution:
             w, h = fw, fh = gw, gh
     x, y = (gw - fw) // 2, (gh - fh) // 2
@@ -190,9 +192,7 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                 stream.codec_context.color_trc = 1
 
             original_frames = original.decode(video=0)
-            timing = repeat(None, n) if native else original_frames
-            source_index = -1
-            source_rgb = None
+            timing = repeat(None, n) if native and not refine else original_frames
             written = 0
             for index, plate in enumerate(timing):
                 from comfy.model_management import throw_exception_if_processing_interrupted
@@ -209,28 +209,18 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                 if geometry:
                     frame = geometry.apply(frame)
                 if refine:
-                    if native:
-                        target_index = min(source_count - 1, int(index * source_rate / rate))
-                        if target_index != source_index:
-                            while source_index < target_index:
-                                donor = next(original_frames, None)
-                                if donor is None:
-                                    raise ValueError("The source frames changed before face refinement.")
-                                source_index += 1
-                            source_rgb = donor.to_ndarray(format="rgb24")
-                    else:
-                        source_rgb = plate.to_ndarray(format="rgb24")
+                    source_rgb = plate.to_ndarray(format="rgb24")
                     left, top, right, bottom = source_crop
                     frame = refine.apply(frame, source_rgb[top:bottom, left:right], index)
                 output = av.VideoFrame.from_ndarray(frame, format="rgb48le")
                 if index == 0:
-                    first_pts = plate.pts if plate is not None else 0
-                    stream.codec_context.time_base = plate.time_base if plate is not None else 1 / rate
+                    first_pts = 0 if native else plate.pts
+                    stream.codec_context.time_base = 1 / rate if native else plate.time_base
                 if not lossless:
                     output = output.reformat(format="yuv444p10le", dst_colorspace="ITU709")
-                output.pts = plate.pts - first_pts if plate is not None else index
-                output.time_base = stream.codec_context.time_base if plate is None else plate.time_base
-                if plate is not None and plate.duration:
+                output.pts = index if native else plate.pts - first_pts
+                output.time_base = stream.codec_context.time_base if native else plate.time_base
+                if not native and plate.duration:
                     output.duration = plate.duration
                 written += 1
                 for packet in stream.encode(output):
@@ -256,15 +246,17 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
             if run.returncode:
                 raise RuntimeError(run.stderr.decode(errors="replace")[-1500:])
 
-        if mute:
+        soundtrack = audio_file or source
+        audio_filter = None if mute else soundtrack_filter(soundtrack, source, duration)
+        if audio_filter is None:
             encode(["-i", silent, "-map", "0:v:0", "-c:v", "copy", "-an", finished])
-        elif audio_file is not None:
+        else:
             encode(
                 [
                     "-i",
                     silent,
                     "-i",
-                    audio_file,
+                    soundtrack,
                     "-map",
                     "0:v:0",
                     "-map",
@@ -272,27 +264,7 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                     "-c:v",
                     "copy",
                     "-af",
-                    f"apad=whole_dur={float(duration):.9f}",
-                    "-t",
-                    f"{float(duration):.9f}",
-                    "-c:a",
-                    "pcm_s24le",
-                    finished,
-                ]
-            )
-        else:
-            encode(
-                [
-                    "-i",
-                    silent,
-                    "-i",
-                    source,
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "1:a?",
-                    "-c:v",
-                    "copy",
+                    audio_filter,
                     "-c:a",
                     "pcm_s24le",
                     finished,
@@ -321,6 +293,28 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
         finished.replace(master)
         proxy.replace(preview)
     return master, preview
+
+
+def soundtrack_filter(soundtrack, source, duration):
+    """Match the clip's exact sample window, including source track offsets."""
+    with av.open(str(soundtrack), options={"protocol_whitelist": "file,pipe"}) as media:
+        if not media.streams.audio:
+            if soundtrack != source:
+                raise ValueError("Choose an audio file with a soundtrack.")
+            return None
+        audio = media.streams.audio[0]
+        hz = audio.rate
+        offset = 0
+        if soundtrack == source:
+            video = media.streams.video[0]
+            offset = round(hz * ((audio.start_time or 0) * audio.time_base -
+                                 (video.start_time or 0) * video.time_base))
+    count = round(duration * hz)
+    filters = [f"atrim=start_sample={max(0, -offset)}", "asetpts=PTS-STARTPTS"]
+    if offset > 0:
+        filters.append(f"adelay={min(offset, count)}S:all=1")
+    filters.extend([f"apad=whole_len={count}", f"atrim=end_sample={count}"])
+    return ",".join(filters)
 
 
 class SwitchDeliver:
@@ -358,7 +352,7 @@ class SwitchDeliver:
             from comfy.model_management import throw_exception_if_processing_interrupted
 
             _, _, count, rate = source_info(path)
-            count = round(count * 24 / rate) if native else count
+            count = native_count(count, rate) if native else count
             samples = (image.detach().to(dtype=torch.float32, device="cpu").numpy() for image in images[:count])
             warps = framing_warps(samples, throw_exception_if_processing_interrupted)
             if warps is not None:
@@ -408,12 +402,13 @@ class SwitchNativeReference(io.ComfyNode):
             inputs=[io.String.Input("source"), io.Int.Input("start", min=0),
                     io.Int.Input("count", min=1),
                     io.Int.Input("reference_side", min=0, default=0, optional=True),
+                    io.String.Input("target_fps", default="24", optional=True),
                     io.String.Input("active_picture", default="", optional=True)],
             outputs=[io.Image.Output()],
         )
 
     @classmethod
-    def execute(cls, source, start, count, reference_side=0, active_picture=""):
+    def execute(cls, source, start, count, reference_side=0, active_picture="", target_fps="24"):
         from comfy.model_management import throw_exception_if_processing_interrupted
 
         path = input_path(source)
@@ -424,12 +419,25 @@ class SwitchNativeReference(io.ComfyNode):
             raise ValueError("The active picture crop falls outside the source.")
         crop_width, crop_height = right - left, bottom - top
         ref_width, ref_height = reference_size(crop_width, crop_height, reference_side)
-        indices = [min(frame_count - 1, int(i * fps / 24)) for i in range(start, start + count)]
+        rate = Fraction(target_fps)
+        if not 1 <= rate <= 240:
+            raise ValueError("Choose a supported reference frame rate.")
+        total = int(frame_count * rate / fps + Fraction(1, 2))
+        if start < 0 or count < 1 or start + count > total:
+            raise ValueError("The selected H3 range is outside the source.")
+        indices = [sample_index(i, frame_count, fps, total, rate) for i in range(start, start + count)]
         images = torch.empty((model_length(count), ref_height, ref_width, 3), dtype=torch.float32)
         written = 0
         with opened(path) as media:
             for index, frame in enumerate(media.decode(video=0)):
                 throw_exception_if_processing_interrupted()
+                if frame.pts is None or not frame.time_base:
+                    raise ValueError("Use a constant frame rate source with presentation timestamps.")
+                timestamp = frame.pts * frame.time_base
+                if index == 0:
+                    first = timestamp
+                if abs(timestamp - first - index / fps) > frame.time_base:
+                    raise ValueError("Convert variable frame rate footage to constant frame rate before using SwitchX.")
                 if index != indices[written]:
                     continue
                 pixels = rgb(frame)[top:bottom, left:right]

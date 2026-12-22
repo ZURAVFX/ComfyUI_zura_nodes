@@ -17,6 +17,17 @@ tree = ast.parse(Path('__init__.py').read_text(encoding='utf-8'))
 module_version = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == '__version__' for t in n.targets))
 assert version == module_version, 'Update __version__ as well as pyproject.toml'
 assert Path('LICENSE').is_file()
+for name in ('partner_media', 'video_credit_source', 'shared_image_graph', 'shared_interpolation',
+             'shared_switchlight', 'shared_references', 'shared_paint_vfx', 'shared_ripple',
+             'shared_ltx_adapter', 'shared_plate', 'private_plate', 'private_ripple',
+             'plate_cloud_settings', 'plate_worker_manifest', 'plate_guide_file', 'plate_ripple_inputs'):
+    path = Path('artist_studio', name + '.py')
+    assert path.is_file(), f'Missing Studio Cloud module: {name}'
+    ast.parse(path.read_text(encoding='utf-8'))
+for name in ('partner_queue', 'partner_workspace', 'partner_recipes', 'video_credits',
+             'shared_plate', 'plate_partner', 'interpolation_shared', 'ripple_shared',
+             'switchlight_shared', 'references_shared'):
+    assert Path('web', f'studio_{name}.js').is_file(), f'Missing Studio Cloud interface: {name}'
 for asset in ('comfylink/__init__.py', 'comfylink/MIT-LICENSE.txt',
               'comfylink/security.py', 'comfylink/routes.py', 'comfylink/studio_host.py',
               'comfylink/preflight.py', 'comfylink/presets.py',

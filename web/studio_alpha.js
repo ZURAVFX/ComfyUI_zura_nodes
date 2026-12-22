@@ -1,3 +1,4 @@
+import {bindVideoCredits,renderVideoCredits,submitVideoCredits,recoverVideoCredits,sharedUtilityJob,updateSharedUtility} from './studio_video_credits.js';
 import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph} from './studio_graph_view.js';
 import {workspaceStorage} from './studio_storage.js';
@@ -104,7 +105,7 @@ export class AlphaWorkspace {
     this.video.addEventListener('error',()=>{if(!this.source||this.state.view!=='source')return;this.video.hidden=true;const url=this.url('/zura/paintout/frame-preview?'+new URLSearchParams({file:this.source.path,frame:this.state.startFrame,space:this.source.resolved_colour||'rec709_oetf',size:1280}));this.still.style.backgroundImage=`url(${JSON.stringify(url)})`;this.still.hidden=false;});
     this.disposeExecuting=installOwnedExecuting(this.api,event=>{if(event.detail?.prompt_id!==this.job?.id||this.job.cancelPending)return;this.job.currentNode=event.detail.node;this.setProgress({title:this.stageTitle(event.detail.node),detail:this.elapsed()});});
     this.onProgress=event=>{const p=event.detail;if(!this.job||p?.prompt_id!==this.job.id||this.job.cancelPending)return;this.job.currentNode=p.node;this.setProgress({title:`${this.stageTitle(p.node)}${p.max>0?` · Step ${p.value} of ${p.max}`:''}`,detail:this.elapsed(),value:p.max>0?p.value/p.max*100:null});};
-    this.api.addEventListener?.('progress',this.onProgress);this.render();
+    this.api.addEventListener?.('progress',this.onProgress);bindVideoCredits(this);this.render();
   }
   $(name){return this.page.querySelector(name==='source'?'button[data-source]':`[data-${name}]`);}
   fetch(path,body){return this.owner.fetch(path,body);}
@@ -228,6 +229,7 @@ export class AlphaWorkspace {
     catch(error){if(!this.disposed&&revision===this.modelRevision){this.availability=null;this.message('Could not check Alpha Gen models. Check the ComfyUI connection and try again.');this.render();}return null;}
   }
   async generate(){
+    if(this.creditMode)return submitVideoCredits(this);
     if(this.busy())return;const config=this.config(),error=this.validation(config);if(error){this.message(error);return;}
     this.submitting=true;this.$('trim').open=false;this.message('');this.setProgress({title:'Checking models',detail:this.title});this.render();
     try{const availability=await this.checkModels();if(this.disposed)return;if(!availability?.ready){this.$('model-downloads').hidden=false;this.$('model-downloads').open=true;void this.modelDownloads.load();throw Error('Set up the models or nodes for your selection, then try again.');}
@@ -239,6 +241,7 @@ export class AlphaWorkspace {
   stopPolling(){clearInterval(this.timer);this.timer=null;}
   async poll(){
     if(this.disposed||this.polling)return;
+    if(sharedUtilityJob(this.job)||this.pendingSubmission?.config?.comfyCredits)return recoverVideoCredits(this);
     if(this.pendingSubmission&&!this.job){const pending=this.pendingSubmission;await recoverOwnedSubmission(this);if(pending.cancelRequested&&this.job)await cancelOwnedJob(this);return;}
     const job=this.job;if(!job)return;this.polling=true;
     try{
@@ -251,8 +254,8 @@ export class AlphaWorkspace {
         this.save();this.render();return;
       }
       const queue=await this.fetch('/queue');if(this.disposed||this.job!==job)return;const running=queue.queue_running?.some(item=>item[1]===job.id),position=queue.queue_pending?.findIndex(item=>item[1]===job.id)??-1;
-      if(!running&&position<0){job.missingSince??=Date.now();if(Date.now()-job.missingSince<6000)return;const again=await this.fetch('/history/'+encodeURIComponent(job.id));if(this.disposed||this.job!==job||again?.[job.id])return;this.job=null;this.stopPolling();this.clearProgress();this.message('This run left the queue. Check its output folder before starting again.');this.save();this.render();return;}
-      delete job.missingSince;
+      if(!running&&position<0){job.missingSince??=Date.now();if(Date.now()-job.missingSince<6000)return;const again=await this.fetch('/history/'+encodeURIComponent(job.id));if(this.disposed||this.job!==job||again?.[job.id])return;if(job.config?.comfyCredits){this.receiptMissing=true;this.message('Check the original paid request in Comfy history. Studio will not resubmit it.');this.render();return;}this.job=null;this.stopPolling();this.clearProgress();this.message('This run left the queue. Check its output folder before starting again.');this.save();this.render();return;}
+      delete job.missingSince;this.receiptMissing=false;
       if(job.cancelPending)this.setProgress({title:'Cancelling…',detail:'Waiting for ComfyUI to stop this run.'});
       else if(!running)this.setProgress({title:'Queued',detail:`Queue position ${position+1} · Waiting for ComfyUI`});
       else this.$('progress-detail').textContent=this.elapsed();
@@ -260,6 +263,7 @@ export class AlphaWorkspace {
     finally{this.polling=false;}
   }
   async cancel(){
+    if(sharedUtilityJob(this.job))return updateSharedUtility(this);
     if(this.picking){this.uploadController?.abort();++this.revision;this.picking=false;this.uploadController=null;this.releaseLocalPreview();this.showView(this.state.view);this.clearProgress();this.message('Video upload cancelled.');this.render();return;}
     if(this.pendingSubmission&&!this.job){this.pendingSubmission.cancelRequested=true;this.save();await this.poll();return;}
     await cancelOwnedJob(this);
@@ -302,14 +306,15 @@ export class AlphaWorkspace {
     if(this.pendingSubmission){this.$('progress').hidden=false;this.$('progress-title').textContent='Checking your run';this.$('progress-detail').textContent='Reconnecting without submitting again…';}
     if(this.job?.cancelPending){this.$('progress').hidden=false;this.$('progress-title').textContent='Cancelling…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';}
     this.renderExports();
+    renderVideoCredits(this);
   }
   reset(){
     if(this.job||this.pendingSubmission||this.submitting)return false;
     ++this.revision;this.uploadController?.abort();this.uploadController=null;this.picking=false;this.source=this.sourceInfo=null;this.result=null;this.state=initial();this.releaseLocalPreview();this.$('trim').open=false;this.trimmer.close();this.video.pause();this.video.removeAttribute('src');this.video.load();this.video.hidden=true;this.still.hidden=true;this.$('empty').hidden=false;this.clearProgress();this.message('');this.save();this.render();return true;
   }
   actionLabel(){return 'Generate alpha';}
-  async graph(){await openStudioGraph(this.owner.studio,this.buildGraph(this.config()),this.title+' · Current settings',this.kind);}
-  open(){this.closed=false;this.page.hidden=false;this.modelDownloads.resume();void this.restoreSource();void this.checkModels();if(this.job||this.pendingSubmission){this.setProgress({title:this.job?'Reconnecting to run':'Checking your run',detail:'Restoring the saved ComfyUI run…'});this.startPolling();}this.render();}
+  async graph(){if(this.creditMode)throw Error('Use Review render for cloud settings or choose Local to open the graph.');await openStudioGraph(this.owner.studio,this.buildGraph(this.config()),this.title+' · Current settings',this.kind);}
+  open(){this.closed=false;this.page.hidden=false;this.modelDownloads.resume();void this.restoreSource();if(this.creditMode)void this.checkCreditSession();else void this.checkModels();if(this.job||this.pendingSubmission){this.setProgress({title:this.job?'Reconnecting to run':'Checking your run',detail:'Restoring the saved ComfyUI run…'});this.startPolling();}this.render();}
   close(){this.closed=true;this.page.hidden=true;this.video.pause();this.trimmer.close();this.modelDownloads.close();this.save();}
   dispose(){this.disposed=true;++this.revision;++this.modelRevision;this.uploadController?.abort();this.stopPolling();this.releaseLocalPreview();this.disposeExecuting?.();this.api.removeEventListener?.('progress',this.onProgress);this.close();this.modelDownloads.dispose();this.page.remove();}
 }

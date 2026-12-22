@@ -1,6 +1,6 @@
 import {isDeploymentJob,isSharedJob,sharedQuality} from './director_deployment.js';
 import {verifyCloudWorkflow} from './studio_cloud_build.js';
-import {studioRouteId,STUDIO_RENDER_ROUTES} from './studio_render_routes.js';
+import {studioRouteId,studioRenderRoute,STUDIO_RENDER_ROUTES} from './studio_render_routes.js';
 import {buildRippleStudioGraph} from './studio_ripple_recipes.js';
 
 const submissions=new WeakMap();
@@ -81,7 +81,7 @@ export function studioGraphScope(ui,kind){
   }
   if(kind==='audio'){
     const file=ui.$('file').files?.[0];
-    return JSON.stringify([kind,file?.name,file?.size,file?.lastModified,String(ui.graphOverlap??ui.$('overlap')?.value??'')]);
+    return JSON.stringify([kind,!!ui.cloud,file?.name,file?.size,file?.lastModified,String(ui.graphOverlap??ui.$('overlap')?.value??'')]);
   }
   if(kind==='switch_x')return JSON.stringify([kind,ui.config?.method,ui.config?.source,ui.config?.matte,
     ...(ui.environment?[ui.config.mainMegapixels,...(ui.config.mainRatio==='source'?['source']:[]),ui.config.stabiliseFraming,ui.config.subjectDetail,ui.config.detailMegapixels,ui.config.faceGuide,
@@ -225,6 +225,13 @@ export async function inspectStudioGraph(owner){
   owner.openingGraph=true;
   const mode=owner.mode;
   try{
+    if(owner.partner?.active)throw Error('Cloud uses a paid partner model. Choose Local to inspect the local workflow.');
+    if(mode==='switchlight')return await owner.switchlight.graph();
+    if(mode==='references'&&owner.referencesVideo?.sharedMode)return await owner.referencesVideo.graph();
+    if(mode==='paint_vfx'&&owner.paint_vfx?.sharedMode)return await owner.paint_vfx.graph();
+    if(['paintout','ripple','alpha','upscale','passes','interpolation'].includes(mode)&&
+       ['Shared Cloud','Private worker','Comfy Credits'].includes(studioRenderRoute(owner)?.label))
+      throw Error('Choose Local to inspect the editable workflow. Cloud renders use the recipe in the review.');
     if(mode==='image'&&!owner.job&&owner.imageOperation==='edit'&&owner.imageArea?.dirty){
       await owner.imageArea.flush();
       if(owner.mode!==mode)return;
@@ -331,7 +338,8 @@ async function captureDraft(owner,target,info){
     const file=w.$('file').files?.[0];
     if(!file?.name||/[\\/]/.test(file.name))throw Error('Choose a source track first.');
     // Only reference the filename. Uploading the audio belongs to the render step.
-    const {buildStemGraph}=await import('./studio_audio_stems.js');
+    const {buildStemGraph,buildCloudStemGraph}=await import('./studio_audio_stems.js');
+    if(w.cloud)return result(buildCloudStemGraph('zura_stem_inputs/'+file.name));
     return result(buildStemGraph('zura_stem_inputs/'+file.name,w.graphOverlap));
   }
   if(stage==='switch_x')return result(await w.buildGraph());
@@ -382,6 +390,8 @@ export async function prepareCloudWorkflow(owner){
   }
   const mode=owner.mode,id=studioRouteId(owner);
   const route=STUDIO_RENDER_ROUTES[id]?.route;
+  if(['Shared Cloud','Private worker','Comfy Credits'].includes(studioRenderRoute(owner)?.label))
+    throw Error('Choose a local graph first. Provider sessions and hosted requests cannot be exported as local workflows.');
   if(['browser','direct'].includes(route)||mode==='video'&&(studio.config?.engine==='seedance'||studio.cloudViewport?.())||
      mode==='frames'&&(owner.frames?.creditMode||owner.frames?.sharedMode)||mode==='image'&&owner.sharedImage?.active||mode==='director'&&owner.director?.creditMode)
     throw Error('Choose a local graph first. Provider sessions and hosted requests cannot be exported as local workflows.');

@@ -39,13 +39,13 @@ export class RippleTimeline extends PaintoutTimeline {
     super.render();
     this.title.textContent=this.workspace?.intent==='relight'?'Lighting timeline':'Edit timeline';this.cleanLabel.textContent=this.workspace?.intent==='relight'?'Lighting frames':'Edited frames';
     this.updateAddAction();
-    this.help.textContent=this.workspace?.state.engine==='ltx'?'One visual reference for the whole clip · Select an edited frame to use it':'Double-click footage or click above it to add a keyframe · K';
+    this.help.textContent=this.workspace?.firstFrameOnly?.()?'One visual reference for the whole clip · Select an edited frame to use it':'Double-click footage or click above it to add a keyframe · K';
     this.cleanLane.setAttribute('aria-label','Edited keyframes. Click an empty position to add one.');
-    this.cleanLane.setAttribute('aria-description',`${this.state.anchors.length} edited keyframes. Press K to add one at the playhead. ${this.workspace?.state.engine==='ltx'?'LTX uses one selected edit as a whole-clip visual reference. ':''}Click an edited thumbnail to preview its image.`);
+    this.cleanLane.setAttribute('aria-description',`${this.state.anchors.length} edited keyframes. Press K to add one at the playhead. ${this.workspace?.firstFrameOnly?.()?'LTX uses one selected edit as a whole-clip visual reference. ':''}Click an edited thumbnail to preview its image.`);
     const visible=this.state.anchors.filter(a=>Number(a.frame)>=this.visibleStart()&&Number(a.frame)<this.visibleEnd());
     this.root.classList.toggle('has-keyframes',visible.length>0);
     [...this.cards.children].forEach((card,index)=>{
-      const anchor=visible[index],ltx=this.workspace?.state.engine==='ltx',reference=this.workspace?.ltxReference();
+      const anchor=visible[index],ltx=this.workspace?.firstFrameOnly?.(),reference=this.workspace?.ltxReference();
       const frame=card.querySelector('strong').textContent,pick=card.querySelector('.zp-editor-frame-card__select'),remove=card.querySelector('.zp-editor-frame-card__remove');
       card.classList.add('zru-keyframe-card');pick.dataset.keyframe=frame;
       if(ltx)card.title=anchor?.id===reference?.id?'LTX visual reference for the whole clip':'Select this edit to use it as the LTX visual reference';

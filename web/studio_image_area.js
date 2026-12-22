@@ -189,6 +189,12 @@ export class ImageEditArea {
     if(focused!==this.context)this.context.value=String(this.state.context);
     if(focused!==this.feather)this.feather.value=String(this.state.feather);
     const capability=this.owner.imageAreaCapabilities;
+    const fullFrame=this.inline&&this.owner.sharedImage?.active;
+    if(fullFrame)this.context.disabled=true;
+    if(fullFrame&&this.state.enabled&&!this.error){
+      this.status.textContent='Cloud uses the full frame. Your selection and feather apply to the layer locally.';
+      return;
+    }
     this.status.textContent=this.error||(!capability?.available&&capability&&this.state.enabled?'Smart crop nodes are needed before this selection can be applied. Open Models to check setup.':this.upload?.key===this.state.source_key?'Saving painting…':this.paintAPlateEnabled?(this.viewer?.tool==='brush'?'Paint the area to replace or inpaint, or switch to Paint to draw a visual guide.':'Paint what you want to add or change, then generate.'):this.editorMode==='guide'?'Draw what should appear, then describe it in the prompt. The original stays unchanged.':'Select where the edit may appear. Everything outside stays untouched.');
   }
   openEditor(tool='brush'){

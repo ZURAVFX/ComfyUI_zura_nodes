@@ -1,3 +1,5 @@
+import {PLATE_PARTNERS,partnerPlateValidation,submitRelightPartner} from './studio_plate_partner.js';
+import {isSharedRippleJob,rippleCloudHost,rippleCancelLabel,selectSharedRipple} from './studio_ripple_shared.js';
 import {setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {RelightSimpleSurface} from './studio_relight_simple.js';
@@ -47,11 +49,14 @@ export class RippleWorkspace {
     if(this.state.scale!=='custom'&&![1,.75,.5,.25].includes(Number(this.state.scale)))this.state.scale=1;
     this.state.anchors=sharedAnchors(saved.anchors,this.state.engine);
     this.source=null;this.sourceInfo=null;this.selectedId=saved.selectedId||null;this.job=saved.job||null;this.pendingSubmission=saved.pendingSubmission||null;this.result=saved.result||null;
+    const receipt=(this.job||this.pendingSubmission)?.config;
+    this.partnerMode=this.intent==='relight'&&receipt?.comfyCredits&&Object.hasOwn(PLATE_PARTNERS,receipt.platePartner)?receipt.platePartner:null;
+    this.relightEpoch=0;
     this.revision=0;this.submitting=false;this.importing=false;this.exporting=false;this.picking=false;this.modelInfo=null;this.availability=null;
     const doc=this.root.ownerDocument;
     if(!doc.getElementById('zura-ripple-styles')){const style=doc.createElement('link');style.id='zura-ripple-styles';style.rel='stylesheet';style.href=new URL('./studio_ripple.css',import.meta.url).href;doc.head.append(style);}
     this.page=doc.createElement('section');this.page.className='zru-page';this.page.hidden=true;
-    this.page.innerHTML=`<header class="zru-heading"><div><h2>Ripple edit</h2></div><button type="button" data-view-result hidden>View result</button></header>
+    this.page.innerHTML=`<header class="zru-heading"><div><h2>Ripple edit</h2></div><div class="zru-render-target" data-render-target role="group" aria-label="Video rendering" hidden><button type="button" data-render-local aria-pressed="true">Local</button><button type="button" data-render-cloud aria-pressed="false" title="Render with Comfy Credits on shared Comfy Cloud">Cloud</button><select data-render-method aria-label="Cloud relighting model" hidden><option value="aleph2">Runway Aleph 2</option><option value="ltx_shot">LTX Shot Edit</option><option value="shared">Shared LTX 2.5</option></select></div><button type="button" data-view-result hidden>View result</button></header>
       <div class="zru-viewer" aria-label="Video preview"><video data-video controls playsinline preload="metadata" hidden></video><div data-frame-preview role="img" aria-label="Selected source frame" hidden></div><div data-empty class="zru-empty"><strong>Edit a video with Ripple</strong><span>Add a clip, then place edited frames along its timeline.</span></div></div>
       <div data-timeline class="zru-timeline" hidden><div data-visual-timeline></div>
           <div class="zru-time-row"><label for="zru-frame">Frame</label><input id="zru-frame" data-frame type="text" inputmode="numeric" aria-label="Current source frame"/><span data-frame-total></span><details class="zc-tool-popup zru-trim"><summary>Trim clip <span data-trim-label></span></summary><div class="zc-tool-panel"><div data-trimmer></div><button type="button" data-full-clip>Use full clip</button></div></details></div>
@@ -61,7 +66,7 @@ export class RippleWorkspace {
       <div class="zru-composer zc-prompt-card"><div class="zru-attachments"><button type="button" class="zc-attachment" data-source>Add video</button><input data-source-file type="file" accept="video/*,.mov,.mkv,.mxf,.avi" hidden/><span data-source-meta></span><button type="button" class="zru-clear-source" data-clear-source aria-label="Remove source video" title="Remove source video" hidden>×</button></div>
         <label class="zru-prompt-label" for="zru-prompt">Describe your edit</label><textarea id="zru-prompt" data-prompt rows="2" maxlength="12000" placeholder="Describe the change to carry through the video"></textarea>
         <div class="zc-prompt-bottom"><div class="zru-tools zc-prompt-tools"><label class="zc-tool zru-model"><span class="zru-model-icon" aria-hidden="true">◇</span><span class="zc-sr-only">Ripple model</span><select data-engine aria-label="Ripple model"><option value="h3">H3 · Ripple</option><option value="ltx">LTX 2.5 · Ripple</option></select></label><details class="zc-tool-popup"><summary class="zc-tool" aria-label="Resolution" data-size-summary>Resolution</summary><div class="zc-tool-panel zc-resolution-panel" data-size-panel><div class="zc-resolution-header"><strong>Resolution</strong></div><label class="zc-resolution-field"><span>Size</span><select data-scale aria-label="Processing resolution"><option value="1">Source size</option><option value="custom">Match source ratio</option><option value="0.75">75% of source</option><option value="0.5">50% of source</option><option value="0.25">25% of source</option></select></label><label class="zc-resolution-field zc-resolution-mp" data-mp-setting hidden><span class="zc-resolution-field-heading"><span>Megapixels</span><output class="zc-resolution-readout" data-mp-label></output></span><input aria-label="Megapixels" data-mp type="range" min=".25" max="8.35" step=".05" value=".9"></label><p data-processing-size class="zc-resolution-hint"></p></div></details><details data-model-downloads class="zc-tool-popup gs-model-help" hidden></details></div><div class="zru-actions"><a data-download download hidden>Save video</a><button type="button" class="gs-primary" data-generate>Generate video</button></div></div>
-        <p data-status class="zru-status" role="status" aria-live="polite">Ripple edits the whole frame. Surrounding details may also change.</p>
+        <p data-cloud-guides class="zru-status" hidden></p><p data-status class="zru-status" role="status" aria-live="polite">Ripple edits the whole frame. Surrounding details may also change.</p>
       </div>`;
     if(this.intent==='relight'){this.page.classList.add('zru-relight');this.page.innerHTML=this.page.innerHTML.replaceAll('id="zru-frame"','id="zru-relight-frame"').replaceAll('for="zru-frame"','for="zru-relight-frame"').replaceAll('id="zru-prompt"','id="zru-relight-prompt"').replaceAll('for="zru-prompt"','for="zru-relight-prompt"').replaceAll('Ripple model','Relight model').replaceAll('H3 · Ripple','MiniMax H3').replaceAll('LTX 2.5 · Ripple','LTX 2.5').replaceAll('Ripple generation progress','Relight generation progress').replaceAll('Ripple edits the whole frame. Surrounding details may also change.','Edit a lighting frame, then apply its lighting throughout the shot.');this.page.querySelector('h2').textContent='Relight';this.page.querySelector('.zru-empty strong').textContent='Relight a video';this.page.querySelector('.zru-empty span').textContent='Add a video, create a lighting frame, then relight the video.';this.page.querySelector('.zru-prompt-label').textContent='Describe the lighting';this.page.querySelector('textarea').placeholder='Describe the lighting to apply throughout the shot';const wan=doc.createElement('option');wan.value='wan21';wan.textContent='Wan 2.1';this.page.querySelector('[data-engine]').prepend(wan);}
     this.root.append(this.page);this.video=this.$('video');this.framePreview=this.$('frame-preview');
@@ -89,13 +94,20 @@ export class RippleWorkspace {
     };
     this.$('mp').onchange=()=>{this.save();this.render();};
     this.$('scale').onchange=()=>{if(this.busy())return;const value=this.$('scale').value;this.state.scale=value==='custom'?'custom':Number(value);this.save();this.render();};
-    this.$('prompt').oninput=()=>{this.state.prompt=this.$('prompt').value;this.save();};
+    this.$('prompt').oninput=()=>{this.state.prompt=this.$('prompt').value;this.save();if(this.hostedRelight())this.syncRelightGuides();};
     this.$('frame').onfocus=e=>e.target.select();this.$('frame').onchange=e=>{const raw=e.target.value.trim(),n=Number(raw);if(!raw||!Number.isInteger(n)){this.message('Enter a whole frame number.');this.render();return;}this.seek(n);};
     this.$('frame').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const n=Number(e.target.value.trim());if(Number.isInteger(n))this.addAnchor(n);else this.message('Enter a whole frame number.');}};
     this.$('edit').onclick=()=>{const anchor=this.selected();if(!anchor)return;if(typeof this.owner.editRippleFrame!=='function'){this.message('The image editor is not available.');return;}void Promise.resolve(this.owner.editRippleFrame(this,anchor)).catch(error=>this.message(error.message));};
     this.$('export').onclick=()=>void this.exportAnchor();this.$('import').onclick=()=>this.$('import-file').click();
     this.$('import-file').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)void this.importAnchorFile(this.selected(),file).catch(error=>this.message(error.message));};
     this.$('compare').onclick=()=>this.viewAnchor(!this.viewingEdit);
+    this.$('render-local').onclick=()=>this.intent==='relight'?this.selectRelightMethod(null):selectSharedRipple(this,false);
+    this.$('render-cloud').onclick=()=>{
+      if(this.intent!=='relight')return selectSharedRipple(this,true);
+      if(this.sharedMode||this.hostedRelight())return this.$('render-method').focus();
+      this.selectRelightMethod(this.state.engine==='ltx'?'shared':'aleph2');
+    };
+    this.$('render-method').onchange=()=>this.selectRelightMethod(this.$('render-method').value);
     this.$('generate').onclick=()=>void this.generate();this.$('cancel').onclick=()=>void this.cancel();
     this.$('view-result').onclick=()=>{if(!this.result?.file)return;if(this.video.dataset.kind==='result')this.viewAnchor(false);else{this.viewingEdit=false;this.showResult(this.result);this.render();}};
     this.video.addEventListener('error',()=>{if(this.source&&this.video.dataset.kind==='source'){this.video.hidden=true;this.framePreview.hidden=false;this.showFramePreview();this.message('Playback is unavailable for this format. The selected frame remains available for editing.');}});
@@ -115,11 +127,37 @@ export class RippleWorkspace {
   fps(){const rate=Number(this.source?.fps);return Number.isFinite(rate)&&rate>0?rate:24;}
   colourSpace(){return this.state.sourceColour&&this.state.sourceColour!=='auto'?this.state.sourceColour:this.source?.resolved_colour||'rec709_oetf';}
   thumbnail(file,frame=0,space=this.colourSpace(),size=240){return this.url('/zura/paintout/frame-preview?'+new URLSearchParams({file,frame,space,size}));}
-  busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.importing||this.exporting||this.picking);}
+  busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.importing||this.exporting||this.picking||this.relightPreparing);}
+  hostedRelight(){return this.intent==='relight'&&!!this.partnerMode;}
+  effectiveEngine(){return this.intent==='relight'&&this.sharedMode?'ltx':this.state.engine;}
+  firstFrameOnly(){return !this.hostedRelight()&&this.effectiveEngine()==='ltx';}
+  selectRelightMethod(method){
+    if(this.intent!=='relight'||this.busy()||method&&(!rippleCloudHost(this)||method!=='shared'&&!Object.hasOwn(PLATE_PARTNERS,method)))return;
+    this.relightEpoch++;
+    this.partnerMode=method&&method!=='shared'?method:null;
+    this.sharedMode=method==='shared';
+    if(method)this.setAvailability(null);else void this.checkModels();
+    this.message('');this.render();this.owner.sharedSetup?.sync();
+  }
+  syncRelightGuides(){
+    const detail=this.$('cloud-guides');detail.hidden=!this.hostedRelight();
+    if(detail.hidden)return;
+    const c=this.config(),model=PLATE_PARTNERS[this.partnerMode];
+    const error=partnerPlateValidation(c);
+    const positions=c.anchors.map(a=>a.frame).sort((a,b)=>a-b);
+    const guide=positions.length?'Lighting frames '+positions.join(', ')+' · ':'';
+    detail.textContent=(this.source?guide+c.width+' × '+c.height+' source size · ':'')+(error||model.name+' · Up to '+model.max+' timed frames');
+    this.$('generate').disabled=this.busy()||!!error;
+    this.$('generate').title=error||'Review the selected clip, lighting frames and estimated charge.';
+  }
   anchors(){return this.state.anchors;}
   ltxReference(){
     const enabled=this.anchors().filter(a=>a.enabled!==false),inside=a=>a.frame>=this.state.startFrame&&a.frame<this.state.startFrame+this.state.frameCount;
-    if(this.state.engine==='ltx'){
+    if(this.hostedRelight()){
+      const selected=this.selected();
+      if(selected&&selected.enabled!==false&&inside(selected))return selected;
+    }
+    if(this.firstFrameOnly()){
       const first=enabled.filter(a=>a.frame===this.state.startFrame);return first.find(a=>a.file&&a.id===this.state.ltxReferenceId)||first.find(a=>a.file)||first[0]||null;
     }
     if(this.intent==='relight'){
@@ -129,7 +167,7 @@ export class RippleWorkspace {
     return enabled.find(a=>a.id===this.state.ltxReferenceId)||enabled.find(a=>a.file&&inside(a))||enabled.find(inside)||enabled.find(a=>a.file)||enabled[0]||null;
   }
   selected(){return this.anchors().find(anchor=>String(anchor.id)===String(this.selectedId))||null;}
-  message(text){const message=text||(this.state.engine==='ltx'?ltxFirstFrameNotice(this.state.startFrame,this.intent):this.intent==='relight'?'Create or upload one lighting frame, then relight the video.':'Ripple edits the whole frame. Surrounding details may also change.');this.$('status').textContent=this.intent==='relight'?message.replaceAll('Ripple','Relight').replaceAll('ripple','relight'):message;}
+  message(text){const message=text||(this.hostedRelight()?'Use Advanced to set lighting frames anywhere in the trim. Source audio stays local.':this.firstFrameOnly()?ltxFirstFrameNotice(this.state.startFrame,this.intent):this.intent==='relight'?'Create or upload one lighting frame, then relight the video.':'Ripple edits the whole frame. Surrounding details may also change.');this.$('status').textContent=this.intent==='relight'?message.replaceAll('Ripple','Relight').replaceAll('ripple','relight'):message;}
   save(){try{this.storage.setItem(this.storageKey,JSON.stringify({...this.state,selectedId:this.selectedId,job:this.job,pendingSubmission:this.pendingSubmission,result:this.result,sourcePath:this.source?.path||this.state.sourcePath||''}));return true;}catch{return false;}}
   async uploadSource(file){
     if(this.busy())return;const revision=++this.revision;this.picking=true;this.uploadController=new AbortController();this.setProgress({title:'Loading video',detail:'Preparing your source footage'});this.render();this.message('');
@@ -175,12 +213,12 @@ export class RippleWorkspace {
   addAtPlayhead(){if(this.busy())return;this.syncSourcePlayhead(true,true);this.addAnchor(this.state.playhead);}
   addAnchor(frame){
     if(!this.source||this.busy())return;frame=clamp(frameNumber(frame),0,this.source.frames-1);
-    if(this.state.engine==='ltx'&&frame!==this.state.startFrame){this.message(ltxFirstFrameNotice(this.state.startFrame,this.intent));return;}
+    if(this.firstFrameOnly()&&frame!==this.state.startFrame){this.message(ltxFirstFrameNotice(this.state.startFrame,this.intent));return;}
     const outside=frame<this.state.startFrame||frame>=this.state.startFrame+this.state.frameCount;
-    let anchor=this.anchors().find(a=>a.frame===frame&&a.enabled!==false)||this.anchors().find(a=>a.frame===frame);if(!anchor){if(!outside&&this.state.engine==='h3'&&this.anchors().filter(a=>a.enabled!==false&&a.frame>=this.state.startFrame&&a.frame<this.state.startFrame+this.state.frameCount).length>=16){this.message('H3 Ripple supports up to 16 keyframes in a clip.');return;}anchor={id:nextId(),frame,file:'',colour_space:'srgb_display',enabled:true};this.anchors().push(anchor);this.anchors().sort((a,b)=>a.frame-b.frame);}
+    let anchor=this.anchors().find(a=>a.frame===frame&&a.enabled!==false)||this.anchors().find(a=>a.frame===frame);if(!anchor){if(!outside&&!this.hostedRelight()&&this.effectiveEngine()==='h3'&&this.anchors().filter(a=>a.enabled!==false&&a.frame>=this.state.startFrame&&a.frame<this.state.startFrame+this.state.frameCount).length>=16){this.message('H3 Ripple supports up to 16 keyframes in a clip.');return;}anchor={id:nextId(),frame,file:'',colour_space:'srgb_display',enabled:true};this.anchors().push(anchor);this.anchors().sort((a,b)=>a.frame-b.frame);}
     this.selectAnchor(anchor.id);if(outside)this.message(`Keyframe ${frame} added outside the trim. Extend the In/Out range to include it in the video.`);
   }
-  selectAnchor(id){if(this.busy())return;const anchor=this.anchors().find(a=>String(a.id)===String(id));if(!anchor)return;this.video.pause();if(anchor.legacyVariant){for(const variant of this.anchors())if(variant.legacyVariant&&Number(variant.frame)===Number(anchor.frame))variant.enabled=variant===anchor;}this.selectedId=anchor.id;if(this.state.engine==='ltx')this.state.ltxReferenceId=anchor.id;if(this.viewingEdit)this.viewAnchor(false);this.seek(anchor.frame);this.message('');this.save();this.render();}
+  selectAnchor(id){if(this.busy())return;const anchor=this.anchors().find(a=>String(a.id)===String(id));if(!anchor)return;this.video.pause();if(anchor.legacyVariant){for(const variant of this.anchors())if(variant.legacyVariant&&Number(variant.frame)===Number(anchor.frame))variant.enabled=variant===anchor;}this.selectedId=anchor.id;if(this.firstFrameOnly()||this.hostedRelight())this.state.ltxReferenceId=anchor.id;if(this.viewingEdit)this.viewAnchor(false);this.seek(anchor.frame);this.message('');this.save();this.render();}
   previewAnchor(id){
     if(this.busy())return;this.selectAnchor(id);const anchor=this.selected();
     if(anchor?.file)this.anchorPreview.open(anchor,this.timeline.cards.querySelector('.is-selected [data-keyframe]'));
@@ -189,7 +227,7 @@ export class RippleWorkspace {
   setTrim(range){if(!this.source||this.busy())return;const fps=this.fps(),total=this.source.frames,start=clamp(Math.round(range.start*fps),0,total-1),end=clamp(Math.round((range.start+range.duration)*fps),start+1,total);this.state.startFrame=start;this.state.frameCount=end-start;this.seek(start);this.save();this.render();}
   fullClip(){if(!this.source||this.busy())return;this.state.startFrame=0;this.state.frameCount=this.source.frames;this.seek(0);this.save();this.render();}
   async prepareAnchor(anchor){
-    if(this.state.engine==='ltx'&&anchor?.frame!==this.state.startFrame)throw Error(ltxFirstFrameNotice(this.state.startFrame,this.intent));
+    if(this.firstFrameOnly()&&anchor?.frame!==this.state.startFrame)throw Error(ltxFirstFrameNotice(this.state.startFrame,this.intent));
     if(!this.source||!anchor||!this.anchors().includes(anchor))throw Error('Choose a keyframe first.');
     const revision=this.revision,source=this.source.path,frame=anchor.frame,result=await this.fetch('/zura/paintout/export-frame',{file:source,frame,colour_space:this.colourSpace()});
     if(revision!==this.revision||this.source?.path!==source||!this.anchors().includes(anchor)||anchor.frame!==frame)throw Error('The source or keyframe changed. Select the frame again.');return result;
@@ -207,7 +245,7 @@ export class RippleWorkspace {
     try{return await this.projectPromise;}finally{if(revision===this.revision)this.projectPromise=null;}
   }
   async importAnchorFile(anchor,file,check=()=>{}){
-    if(this.state.engine==='ltx'&&anchor?.frame!==this.state.startFrame)throw Error(ltxFirstFrameNotice(this.state.startFrame,this.intent));
+    if(this.firstFrameOnly()&&anchor?.frame!==this.state.startFrame)throw Error(ltxFirstFrameNotice(this.state.startFrame,this.intent));
     if(!anchor||!file||!this.source||this.importing)throw Error('Choose a keyframe and edited image first.');
     const revision=this.revision,source=this.source.path,frame=anchor.frame,engine=this.state.engine;this.importing=true;this.render();
     try{const project=await this.ensureProject(),body=new FormData();body.append('project',project);body.append('source',source);body.append('frame',String(frame));body.append('colour_space','srgb_display');if(this.intent==='relight')body.append('intent','relight');body.append('file',file,file.name||`frame_${frame}.png`);
@@ -222,12 +260,13 @@ export class RippleWorkspace {
   processingSize(){
     const source=this.source;
     if(!source)return {width:0,height:0};
+    if(this.hostedRelight())return {width:source.width,height:source.height};
     if(this.state.scale==='custom'){
       const cap=VIDEO_CANVAS_LIMITS;
       return resolutionSize(source.width/source.height,clamp(Number(this.state.megapixels)||.9,.25,8.35),
-        {step:this.state.engine==='ltx'?64:32,min:64,max:cap.maxDimension,maxPixels:cap.maxPixels});
+        {step:this.effectiveEngine()==='ltx'?64:32,min:64,max:cap.maxDimension,maxPixels:cap.maxPixels});
     }
-    return rippleStudioProcessingSize(source.width,source.height,Number(this.state.scale),this.state.engine);
+    return rippleStudioProcessingSize(source.width,source.height,Number(this.state.scale),this.effectiveEngine());
   }
   syncProcessingSize(){
     const has=!!this.source,busy=this.busy(),custom=this.state.scale==='custom';
@@ -245,12 +284,14 @@ export class RippleWorkspace {
   config(){
     const source=this.source,size=this.processingSize();
     const start=this.state.startFrame,end=start+this.state.frameCount;
-    const references=this.state.engine==='ltx'||this.intent==='relight'&&!this.state.relightAdvanced?[this.ltxReference()].filter(Boolean):this.anchors().filter(a=>a.enabled!==false&&a.frame>=start&&a.frame<end);
+    const timed=this.hostedRelight();
+    const references=timed?this.anchors().filter(a=>a.enabled!==false&&a.file&&a.frame>=start&&a.frame<end):
+      this.firstFrameOnly()||this.intent==='relight'&&!this.state.relightAdvanced?[this.ltxReference()].filter(Boolean):this.anchors().filter(a=>a.enabled!==false&&a.frame>=start&&a.frame<end);
     const anchors=references.map(a=>({...a}));
-    return {...(this.intent==='relight'?{intent:'relight',savePrefix:'ZURA STUDIO/relight',returnSourceResolution:this.state.returnSourceResolution!==false}:{}),engine:this.state.engine,source:source?.path||'',startFrame:start,frameCount:this.state.frameCount,sequenceFps:this.fps(),width:size.width,height:size.height,resolutionMode:'plate',anchors,prompt:this.$('prompt').value,seed:42,outputMode:'SDR video',sourceColour:this.colourSpace(),detectedSourceColour:source?.resolved_colour||''};
+    return {...(this.intent==='relight'?{intent:'relight',savePrefix:'ZURA STUDIO/relight',returnSourceResolution:timed||this.state.returnSourceResolution!==false}:{}),...(timed?{platePartner:this.partnerMode}:{}),engine:this.effectiveEngine(),source:source?.path||'',startFrame:start,frameCount:this.state.frameCount,sequenceFps:this.fps(),width:size.width,height:size.height,resolutionMode:timed?'source':'plate',anchors,prompt:this.$('prompt').value,seed:42,outputMode:'SDR video',sourceColour:this.colourSpace(),detectedSourceColour:source?.resolved_colour||''};
   }
   async generate(){
-    if(this.busy())return;let config=this.config();const delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(this,config)||config);if(error){this.message(this.intent==='relight'&&!config.anchors.some(a=>a.file)?'Create or upload a lighting frame before relighting the video.':error);return;}
+    if(this.busy())return;let config=this.config();if(this.hostedRelight())return submitRelightPartner(this,config);const delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(this,config)||config);if(error){this.message(this.intent==='relight'&&!config.anchors.some(a=>a.file)?'Create or upload a lighting frame before relighting the video.':error);return;}
     if(typeof this.onGenerate!=='function'){this.message('Ripple is still connecting to ComfyUI. Try again shortly.');return;}
     try{config=await delivery?.prepareInferenceView?.(this,this.intent==='relight'?'relight':'ripple',config)||config;const invalid=rippleStudioValidation(config);if(invalid)throw Error(invalid);await this.onGenerate(config);}catch(error){this.message(error.message||'Could not start the Ripple run.');this.render();}
   }
@@ -293,7 +334,7 @@ export class RippleWorkspace {
     if(this.sourceColourControl){this.sourceColourControl.hidden=!has||!!this.source.resolved_colour;this.$('source-colour').value=this.state.sourceColour==='auto'?'rec709_oetf':this.state.sourceColour;this.$('source-colour').disabled=busy;}
     this.$('frame-total').textContent=has?`of ${frames-1}`:'';this.updatePlayhead();
     this.$('trim-label').textContent=has?`${(this.state.frameCount/this.fps()).toFixed(2).replace(/\.?0+$/,'')}s`:'';
-    this.$('anchor-editor').hidden=!anchor;this.$('anchor-label').textContent=anchor?`Frame ${anchor.frame}`:'';this.$('anchor-status').textContent=anchor?(anchor.frame<start||anchor.frame>=end?'Outside trim · extend In/Out to use':anchor.file?this.state.engine==='ltx'?'LTX reference · whole clip':'Edited image ready':'Add an edited image'):'';this.$('compare').hidden=!anchor?.file;this.$('compare').textContent=this.viewingEdit?'View original':'View edit';
+    this.$('anchor-editor').hidden=!anchor;this.$('anchor-label').textContent=anchor?`Frame ${anchor.frame}`:'';this.$('anchor-status').textContent=anchor?(anchor.frame<start||anchor.frame>=end?'Outside trim · extend In/Out to use':anchor.file?this.firstFrameOnly()?'LTX reference · whole clip':'Edited image ready':'Add an edited image'):'';this.$('compare').hidden=!anchor?.file;this.$('compare').textContent=this.viewingEdit?'View original':'View edit';
     this.timeline.update({startFrame:start,frameCount:this.state.frameCount||1,totalFrames:frames||1,fps:this.fps(),playhead:this.state.playhead,anchors:this.anchors().map(a=>({...a,status:a.file?'accepted':'draft'})),selected:this.anchors().indexOf(anchor),stage:'clean',busy,thumbnail:a=>a.file?this.thumbnail(a.file,0,a.colour_space||'srgb_display'):this.thumbnail(this.source?.path,a.frame)});
     for(const name of ['source','clear-source','engine','scale','frame','scrub','add-on-track','edit','export','import','compare','full-clip'])this.$(name).disabled=busy||(!has&&!['source','engine','scale'].includes(name));
     this.$('generate').disabled=busy||!has;this.$('cancel').disabled=!this.job&&!this.pendingSubmission&&!this.uploadController;this.$('download').hidden=!this.result?.file;this.$('view-result').hidden=!this.result?.file;this.$('view-result').textContent=this.video.dataset.kind==='result'?'View source':'View result';
@@ -302,9 +343,9 @@ export class RippleWorkspace {
       this.firstFrameHint.className='gs-note';
       this.$('anchor-editor').before(this.firstFrameHint);
     }
-    this.firstFrameHint.hidden=!has||this.state.engine!=='ltx';
+    this.firstFrameHint.hidden=!has||!this.firstFrameOnly();
     if(!this.firstFrameHint.hidden)this.firstFrameHint.textContent=ltxFirstFrameNotice(start,this.intent);
-    if(has&&this.state.engine==='ltx'){
+    if(has&&this.firstFrameOnly()){
       const valid=!!this.ltxReference()?.file;
       this.$('generate').disabled=busy||!valid;
       this.$('generate').title=ltxFirstFrameNotice(start,this.intent);
@@ -314,10 +355,32 @@ export class RippleWorkspace {
     this.syncProcessingSize();
     if(has){this.trimmer.update({url:this.url(this.source.media_url||''),duration:frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:start/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});this.trimmer.setPlayhead(this.state.playhead/this.fps());}else this.trimmer.update(null,{});
     this.simpleRelight?.sync();
+    const timed=this.hostedRelight(),cloud=timed||this.sharedMode;
+    const method=this.$('render-method');
+    method.hidden=this.intent!=='relight'||!cloud;
+    method.disabled=busy;
+    if(!method.hidden)method.value=timed?this.partnerMode:'shared';
+    this.$('render-target').hidden=!isSharedRippleJob(this.job)&&!timed&&(!rippleCloudHost(this)||this.intent!=='relight'&&this.state.engine!=='ltx');
+    this.page.querySelector('.zru-model').hidden=this.intent==='relight'&&!!cloud;
+    this.$('size-summary').closest('details').hidden=timed;
+    this.syncRelightGuides();
+    if(this.intent==='relight')this.$('generate').setAttribute('aria-label',cloud?'Review Cloud relight':'Relight video');
+    for(const key of ['local','cloud']){
+      const button=this.$('render-'+key);
+      button.disabled=busy;button.setAttribute('aria-pressed',String((key==='cloud')===!!cloud));
+    }
+    if(cloud){
+      this.$('model-downloads').hidden=true;
+      if(this.modelDownloads.quick)this.modelDownloads.quick.hidden=true;
+      if(!busy)this.$('generate').textContent=timed?'Review '+PLATE_PARTNERS[this.partnerMode].name:'Review Cloud render';
+    }else if(!this.simpleRelight)this.$('generate').textContent='Generate video';
+    const receipt=this.job||this.pendingSubmission;
+    const uncertain=timed&&receipt&&(receipt.receiptMissing||!this.job&&Date.now()-receipt.started>30000);
+    this.$('cancel').textContent=uncertain?'Stop tracking':isSharedRippleJob(this.job)?rippleCancelLabel(this.job):'Cancel run';
   }
   reset(){if(this.busy())return false;this.anchorPreview.close();this.owner.rippleImage?.invalidate(this);++this.revision;this.trimmer.close();this.video.pause();this.video.removeAttribute('src');this.video.load();this.video.hidden=true;this.framePreview.hidden=true;this.framePreview.style.backgroundImage='';this.source=this.sourceInfo=null;this.state=this.intent==='relight'?{...initial(),engine:this.state.engine,relightCleared:true,clearedStudioAssetId:this.state.studioAsset?.id||this.state.clearedStudioAssetId}:initial();this.selectedId=null;this.result=null;this.job=null;this.pendingSubmission=null;this.projectPromise=null;this.viewingEdit=false;this.$('prompt').value='';this.$('engine').value=this.state.engine;this.$('scale').value='1';this.$('download').hidden=true;this.clearProgress();this.message('');this.save();this.render();return true;}
   open(){this.closed=false;this.page.hidden=false;void this.restoreSource();void this.checkModels();if(this.job||this.pendingSubmission)void this.onResume?.();this.render();}
   graph(){if(typeof this.onGraph==='function')return this.onGraph(this.config());this.message('The editable graph is not available until the Ripple setup is ready.');}
-  close(){this.anchorPreview.close();this.closed=true;this.page.hidden=true;this.video.pause();this.trimmer.close();}
+  close(){this.relightEpoch++;this.sharedDialog?.close('cancel');this.partnerDialog?.close('cancel');this.anchorPreview.close();this.closed=true;this.page.hidden=true;this.video.pause();this.trimmer.close();}
   dispose(){++this.revision;this.close();this.anchorPreview.dispose();this.timeline.dispose();this.rippleJobs?.dispose();this.modelDownloads.dispose();this.page.remove();}
 }

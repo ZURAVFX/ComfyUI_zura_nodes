@@ -1,3 +1,4 @@
+import {isSharedPlateJob} from '../studio_shared_plate.js';
 import {PaintoutMediaWorkspace} from './paintout_media_workspace.js';
 import {videoPreflight} from '../studio_core_video.js';
 import {openStudioGraph,rememberStudioGraph,studioGraphScope} from '../studio_graph_view.js';
@@ -310,7 +311,7 @@ export class PaintoutWorkspace extends PaintoutMediaWorkspace{
 
   applySize(){const mode=this.state.resolutionMode;if(mode==='default'){this.state.width=1152;this.state.height=640;}else if(mode==='source-proportions'&&this.sourceInfo)Object.assign(this.state,resolutionSize(this.sourceInfo.width/this.sourceInfo.height,this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}));else if(PAINTOUT_SIZE_PRESETS.some(p=>p[0]===mode))Object.assign(this.state,this.ripple?resolutionSize(PAINTOUT_SIZE_PRESETS.find(p=>p[0]===mode)[2],this.state.megapixels,{step:64,min:64,max:4096,maxPixels:8_388_608}):paintoutPresetSize(mode,this.state.megapixels));this.$('width').value=this.state.width;this.$('height').value=this.state.height;}
 
-  save(){this.editor?.saveSoon();try{this.storage.setItem(this.storageKey,JSON.stringify({draft:this.state,prompts:this.prompts,sourceInfo:this.sourceInfo,maskInfo:this.maskInfo,job:this.job,pendingHDR:this.pendingHDR,cleanupPrompt:this.cleanupPrompt,items:this.items,result:this.result}));}catch{this.message('Browser storage is full. Your output files remain on disk.');}}
+  save(){this.editor?.saveSoon();try{this.storage.setItem(this.storageKey,JSON.stringify({draft:this.state,prompts:this.prompts,sourceInfo:this.sourceInfo,maskInfo:this.maskInfo,job:this.job,pendingHDR:this.pendingHDR,cleanupPrompt:this.cleanupPrompt,items:this.items,result:this.result}));}catch{this.message('Browser storage is full. Your output files remain on disk.');return false;}}
 
   changed(){this.message('');this.save();this.render();this.owner.videoComposer?.syncWorkflow();}
 
@@ -646,6 +647,7 @@ export class PaintoutWorkspace extends PaintoutMediaWorkspace{
 
     if(invalid){this.message('Enter a valid '+(invalid.closest('label')?.firstChild?.textContent||'frame number').trim().toLowerCase()+'.');invalid.closest('details')?.setAttribute('open','');invalid.focus();return;}
 
+    if(this.sharedPlate?.active)return this.sharedPlate.generate();
     if(!this.validationError&&!this.availability?.ready){this.message(this.$('setup').textContent);this.openModelSetup('video');return;}
 
     if(this.validationError||!this.availability?.ready){const reason=this.validationError||this.$('setup').textContent;if(this.editor&&/mask section|inpaint mask|removal mask|matching mask/i.test(reason)){await this.editor.setStage('mask');const covered=new Set(this.state.maskCoverage||[]),first=Array.from({length:this.state.frameCount},(_,i)=>this.state.startFrame+i).find(f=>!covered.has(f));if(first!=null)this.seek(first);this.editor.status(reason);return;}if(this.editor&&/painted clean frame|painted frame|reference frame|replacement image/i.test(reason)){await this.editor.setStage('clean');this.editor.status(reason);return;}this.message(reason);const id=/frame|range|mask.*cover/i.test(reason)?'range':/width|height|resolution|pixel/i.test(reason)?'resolution':null;if(id){this.$('render-settings').open=true;this.$(id).open=true;}else if(!this.availability?.ready)this.openModelSetup('video');return;}
@@ -684,7 +686,7 @@ export class PaintoutWorkspace extends PaintoutMediaWorkspace{
 
   stopPolling(){clearInterval(this.timer);this.timer=null;}
 
-  async poll(){if(!this.job||this.polling)return;const job=this.job;this.polling=true;try{const history=await this.fetch('/history/'+encodeURIComponent(job.id)),entry=history[job.id];if(this.job!==job)return;if(this.connectionLost){this.message('');this.connectionLost=false;}if(entry?.status?.completed||entry?.status?.status_str==='error'){
+  async poll(){if(isSharedPlateJob(this.job))return this.sharedPlate?.poll();if(!this.job||this.polling)return;const job=this.job;this.polling=true;try{const history=await this.fetch('/history/'+encodeURIComponent(job.id)),entry=history[job.id];if(this.job!==job)return;if(this.connectionLost){this.message('');this.connectionLost=false;}if(entry?.status?.completed||entry?.status?.status_str==='error'){
 
       const repair=job.phase==='repair',output=entry.outputs?.[repair?'repair_save':'save']||{},files=output.images||[],roles=paintoutOutputRoles({files,exports:captureResultExports(output),config:job.config}),{preview,master}=roles,file=preview||roles.sdrMaster||master;
       const succeeded=entry.status.status_str==='success',checkpoint=output.zura_saved_sequence?.[0]||output.text?.map(text=>/^Saved \d+ frames: (.+)$/s.exec(text)?.[1]).find(Boolean);
@@ -719,7 +721,7 @@ export class PaintoutWorkspace extends PaintoutMediaWorkspace{
 
     catch{this.connectionLost=true;this.message('Connection interrupted. Reconnecting to your saved run…');}finally{this.polling=false;}}
 
-  async cancel(){if(!this.job||this.job.cancelPending)return;const job=this.job;job.cancelPending=true;this.progressSnapshot=null;this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Cancelling paintout…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';this.save();this.render();try{await this.fetch('/queue',{delete:[job.id]});await this.fetch('/interrupt',{prompt_id:job.id});await this.poll();}catch(e){if(this.job===job){job.cancelPending=false;this.save();this.render();this.message('Could not confirm cancellation. Try again.');}}}
+  async cancel(){if(isSharedPlateJob(this.job))return this.sharedPlate?.cancel();if(!this.job||this.job.cancelPending)return;const job=this.job;job.cancelPending=true;this.progressSnapshot=null;this.$('bar').removeAttribute('value');this.$('progress-title').textContent='Cancelling paintout…';this.$('progress-detail').textContent='Waiting for ComfyUI to stop this run.';this.save();this.render();try{await this.fetch('/queue',{delete:[job.id]});await this.fetch('/interrupt',{prompt_id:job.id});await this.poll();}catch(e){if(this.job===job){job.cancelPending=false;this.save();this.render();this.message('Could not confirm cancellation. Try again.');}}}
 
   async graph(){const config=this.config(),base=config.mode==='ripple'?buildRippleGraph(config,this.modelInfo):config.mode==='inpaint'?buildInpaintRepairGraph(config,this.modelInfo):buildPaintoutGraph(config,this.modelInfo),graph=this.loras?.patch?await this.loras.patch(base,config.custom_loras||[]):base;await openStudioGraph(this.studio,videoPreflight(graph,this.modelInfo),'Paintout · Current settings','paintout');}
 
