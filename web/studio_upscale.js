@@ -1,3 +1,4 @@
+import {bindVideoCredits,renderVideoCredits,submitVideoCredits,recoverVideoCredits} from './studio_video_credits.js';
 import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph,studioGraphReceipt} from './studio_graph_view.js';
 import {workspaceStorage} from './studio_storage.js';
@@ -24,7 +25,8 @@ function completedVideo(entry,config){
   if(entry?.status?.status_str!=='success')return null;
   const outputs=entry.outputs||{};
   const h3=config.model===H3_IC_REFINE||entry.prompt?.[2]?.save?.class_type==='H3VideoUpsamplerToFile';
-  const master=outputFile(outputs.zura_hdr_save_video||outputs.save,h3?/\.mp4$/i:/\.mov$/i);
+  const mp4=h3||config.comfyCredits&&config.cloudDelivery==='mp4';
+  const master=outputFile(outputs.zura_hdr_save_video||outputs.save,mp4?/\.mp4$/i:/\.mov$/i);
   if(!master)return null;
   const preview=outputFile(outputs.zura_hdr_save_preview,/\.mp4$/i);
   const archive=outputFile(outputs.zura_hdr_archive,/\.zip$/i);
@@ -228,6 +230,7 @@ export class UpscaleWorkspace{
     });
     this.nodeProgress=installOwnedNodeProgress(this.api,()=>this.job,(job,now)=>this.renderRunning(job,now));
     this.view=saved.view==='source'?'source':saved.view==='tail'&&this.result?.tail?'tail':this.result?'result':'source';
+    bindVideoCredits(this);
     this.render();
   }
 
@@ -434,7 +437,7 @@ export class UpscaleWorkspace{
     }
     this.$('view').textContent=this.view==='source'?'View result':'View source';
     this.$('download').hidden=!this.result;
-    this.$('download').textContent=this.result?.config?.model===H3_IC_REFINE?'Download MP4':'Download MOV';
+    this.$('download').textContent=/\.mp4$/i.test(this.result?.file?.filename||'')?'Download MP4':'Download MOV';
     this.$('exports').hidden=true;
     if(this.result){
       this.$('download').href=this.fileURL(this.result.file);
@@ -448,6 +451,7 @@ export class UpscaleWorkspace{
     }
     this.$('cancel').disabled=!!this.job?.cancelPending&&!this.job.cancelRetryAvailable;
     if(!busy)this.$('progress').hidden=true;
+    renderVideoCredits(this);
     this.owner.workflowProgress?.schedule();
   }
 
@@ -543,6 +547,7 @@ export class UpscaleWorkspace{
     return reply.graph;
   }
   async generate(previewFrame=false){
+    if(this.creditMode)return submitVideoCredits(this);
     if(this.busy()||previewFrame&&(this.extending||this.model===H3_IC_REFINE))return;
     if(this.availability?.ready===false){await this.modelDownloads.checkSetup();return;}
     if(!this.source)return;
@@ -606,6 +611,7 @@ export class UpscaleWorkspace{
   }
   async poll(){
     if(this.polling||this.disposed)return;
+    if(this.pendingSubmission?.config?.comfyCredits)return recoverVideoCredits(this);
     if(this.pendingSubmission&&!this.job){
       await recoverOwnedSubmission(this,{onMissing:request=>{
         if(this.submitting)return;
@@ -639,6 +645,7 @@ export class UpscaleWorkspace{
         const running=queue.queue_running.some(owns);
         const position=queue.queue_pending.findIndex(owns)+1;
         if(running||position){
+          this.receiptMissing=false;
           if(job.cancelPending)this.setProgress('Cancelling…','Waiting for ComfyUI to stop this run.');
           else if(running)this.renderRunning(job);
           else this.setProgress('Queued','Position '+position+' · '+durationLabel((Date.now()-job.started)/1000)+' waiting');
@@ -649,6 +656,7 @@ export class UpscaleWorkspace{
         entry=(await this.fetch(path))[job.id];
         if(!current())return;
         if(!terminal(entry)){
+          if(job.config?.comfyCredits){this.receiptMissing=true;this.message('Check the original paid request in Comfy history. Studio will not resubmit it.');this.render();return;}
           this.finishTracking(job.cancelPending?'Run left the queue after cancellation.':'This run is no longer in the ComfyUI queue. Check the output folder or try again.');
           return;
         }
@@ -719,6 +727,7 @@ export class UpscaleWorkspace{
     if(this.job)await cancelOwnedJob(this);
   }
   async graph(){
+    if(this.creditMode)throw Error('Use Review render for cloud settings or choose Local to open the graph.');
     const availability=await this.checkModels();
     const label=this.models[this.model].label;
     if(!availability?.ready)throw Error(`Complete ${label} setup before opening the graph.`);
@@ -731,7 +740,7 @@ export class UpscaleWorkspace{
     this.preview(this.view);
     void this.refreshSourcePreview();
     void this.restoreCompletedResult();
-    void this.checkModels();
+    if(this.creditMode)void this.checkCreditSession();else void this.checkModels();
     if(this.job||this.pendingSubmission){
       this.setProgress('Reconnecting','Checking the ComfyUI queue');
       this.startPolling();

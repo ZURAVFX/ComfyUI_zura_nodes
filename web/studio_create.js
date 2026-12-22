@@ -47,6 +47,8 @@ import {BrowserImageConnection} from './studio_browser_images.js';
 import {StudioOutputSettings} from './studio_output_settings.js';
 import {ImageResultComparison} from './studio_image_compare.js';
 import {StemWorkspace} from './studio_audio_stems.js';
+import {partnerSwitcher} from './studio_partner_workspace.js';
+import {SwitchLightCloud} from './studio_switchlight_shared.js';
 const referenceDimensions=async blob=>{const bitmap=await createImageBitmap(blob);try{return {width:bitmap.width,height:bitmap.height};}finally{bitmap.close();}};
 
 const escape=value=>String(value??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -362,11 +364,13 @@ export class CreativeWorkspace {
     this.imageModelSetup=new StudioModelDownloads(imageModelPanel,(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
     this.sharedImage=new SharedImage(this);
     this.sharedSetup=mountStudioSetup(this);
+    this.partner=partnerSwitcher(this);
     this.imageModelSetup.mountQuick(this.root.querySelector('.zc-image-composer'));
     this.imageModelPicker=this.imageModelSetup.attachPicker?.(this.$('model'),{
+      getDownloads:()=>this.sharedImage?.active?null:this.imageModelSetup,
       resolveOption:val=>{
         const m=this.models.find(x=>x.id===val);
-        return {key:val,readyOverride:this.sharedImage?.active&&val===this.$('model').value?this.sharedImage.status?.configured===true:m?.ready,provider:!!m?.provider};
+        return {key:val,readyOverride:m?.ready,provider:!!m?.provider};
       }
     });
     this.rippleImage??=new RippleImageHandoff(this);installRelightEngines(this);this.hdri=new HDRIBuilder(this);this.plate=new PlateWorkspace(this);
@@ -621,6 +625,7 @@ export class CreativeWorkspace {
     return this.ripple;
   }
   show(mode){
+    if(mode!=='switchlight'&&this.switchlight){this.switchlight.close();this.switchlight.page.hidden=true;}
     if(this.mode!==mode)closeAttachmentPreview(this.root);
     if(this.mode==='director'&&mode!=='director')this.director?.close();
     if(this.mode==='paint_vfx'&&mode!=='paint_vfx')this.paint_vfx?.deactivate();
@@ -647,13 +652,22 @@ export class CreativeWorkspace {
     if(mode==='upscale')this.upscale??=new UpscaleWorkspace(this);
     if(mode==='extend_length')this.extendLength??=new ExtendLengthWorkspace(this);
     if(mode==='panorama')this.panorama??=new PanoramaCameraWorkspace(this);
+    if(mode==='switchlight'){
+      if(!this.switchlight){
+        this.switchlight=new SwitchLightCloud(this);
+        if(!this.switchlight.job)this.switchlight.chooseLocation(false);
+      }
+      this.switchlight.page.hidden=false;
+      this.switchlight.open();
+    }
     if(mode==='audio'&&this.studio.host?.kind==='comfy'&&!this.studio.aeSession)this.audio??=new StemWorkspace(this);
     this.videoComposer?.mountWorkflow(mode);
+    this.partner?.sync();
     // Set real visibility as well as the CSS state, so another page cannot
     // cover navigation when the workspace changes or styles are still loading.
-    const pages={'.zs-switch-page':'switch_x','.zvfx-page':'paint_vfx','.zdir-page':'director','.zc-home':'home','.zc-image-page':'image','.zstem-page':'audio','.zf-page:not(.zr-page):not(.zp-page):not(.zh-page)':'frames','.zr-page':'references','.zp-page:not(.zwm-page)':'paintout','.zwm-page':'watermark','.zh-page':'hdr','.zo-page':'outpaint','.zru-page':'ripple','.zalpha-page:not(.zup-page):not(.zpasses-page):not(.zinterp-page):not(.zface-fix-page)':'alpha','.zinterp-page':'interpolation','.zpasses-page':'passes','.zface-fix-page':'face_fix','.zup-page:not(.zup-extend)':'upscale','.zup-extend':'extend_length','.zpc-page':'panorama','.gs-workspace':'video','.gs-steps':'video'};
+    const pages={'.zsl-cloud':'switchlight','.zs-switch-page':'switch_x','.zvfx-page':'paint_vfx','.zdir-page':'director','.zc-home':'home','.zc-image-page':'image','.zstem-page':'audio','.zf-page:not(.zr-page):not(.zp-page):not(.zh-page)':'frames','.zr-page':'references','.zp-page:not(.zwm-page)':'paintout','.zwm-page':'watermark','.zh-page':'hdr','.zo-page':'outpaint','.zru-page':'ripple','.zalpha-page:not(.zup-page):not(.zpasses-page):not(.zinterp-page):not(.zface-fix-page)':'alpha','.zinterp-page':'interpolation','.zpasses-page':'passes','.zface-fix-page':'face_fix','.zup-page:not(.zup-extend)':'upscale','.zup-extend':'extend_length','.zpc-page':'panorama','.gs-workspace':'video','.gs-steps':'video'};
     for(const child of this.root.children)for(const [selector,space] of Object.entries(pages))if(child.matches(selector))child.hidden=mode!==space||(space==='ripple'&&child!==this.ripple?.page);
-    for(const b of this.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space===(['switch_x','face_fix','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(mode)?'video':mode)?'page':'false');
+    for(const b of this.root.querySelectorAll('.zc-nav [data-space]'))b.setAttribute('aria-current',b.dataset.space===(['switchlight','switch_x','face_fix','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(mode)?'video':mode)?'page':'false');
     this.root.querySelectorAll('video,audio').forEach(m=>m.pause());
     this.root.querySelector('#zc-open-hdr').setAttribute('aria-current',mode==='hdr'?'page':'false');
     if(mode==='hdr')this.studio.hdrTool?.activate();else this.studio.hdrTool?.deactivate();
@@ -815,7 +829,7 @@ export class CreativeWorkspace {
     this.styleControls();
     if(this.$('image-lora-settings').open)this.renderImageLoras();
     const c=this.config(),m=this.models.find(m=>m.id===c.model),busy=!!this.job||!!this.pendingSubmission||this.submitting||this.uploading||!!this.rippleImage?.importing||!!this.imageLayers?.busy;
-    const shared=this.sharedImage?.sync(c,busy);
+    const shared=this.sharedImage?.sync(c,busy),referenceReady=shared||m?.referenceReady;
     this.hasImagePrompt=!!c.prompt.trim();
     const areaMissing=c.edit_area?.enabled?(this.imageAreaCapabilities?.missing||[]):[];
     const imageMissing=[...new Set([...(m&&!m.provider&&!m.ready?m.missing:[]),...areaMissing,...activeImageReferenceNodes(m,c.references)])];
@@ -830,7 +844,8 @@ export class CreativeWorkspace {
     this.$('image-lora-settings').hidden=!!m?.provider;
     this.$('seed').closest('.zc-advanced').hidden=!!m?.provider;
     this.root.querySelector('.zc-local').textContent=shared?'Shared Cloud · Comfy Credits':m?.apiModel?'OpenAI API key · Uses your API credits':m?.provider?'Browser account · No API credits':'Local generation · No API credits';
-    let size,error,resolutionPlan;try{resolutionPlan=imageResolutionPlan(c);size=[resolutionPlan.processing.width,resolutionPlan.processing.height];}catch(e){error=e.message;}
+    const fullFrameCloud=shared&&c.ripple_guide&&c.edit_area?.enabled;
+    let size,error,resolutionPlan;try{resolutionPlan=imageResolutionPlan(fullFrameCloud?{...c,edit_area:null}:c);size=[resolutionPlan.processing.width,resolutionPlan.processing.height];}catch(e){error=e.message;}
     const auto=resolutionPlan?.auto??(c.shape==='auto'&&c.processingResolution!=='manual');
     const resolutionPanel=this.$('image-megapixels').closest('.zc-tool-panel');
     const shape=this.$('image-shape'),hasSource=!!(c.references[0]?.width&&c.references[0]?.height),fixedDelivery=!!(this.rippleImage?.request||this.outpaintGuide?.request);
@@ -871,9 +886,9 @@ export class CreativeWorkspace {
     else if(!this.browserConnection.connected(m))reason='Connect your browser account to use '+m.name+'.';
     else if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))reason='Add the main image you want to edit.';
     else if(c.references.length>m.maxReferences)reason=m.maxReferences?`Keep up to ${m.maxReferences} reference images for ${m.name}.`:`Remove the references or choose a model with image support.`;
-    else if(c.references.length&&!m.referenceReady)reason=m.missingReferenceNodes?.length?'Reference images need: '+m.missingReferenceNodes.join(', ')+(m.edit?'.':'. Remove references to create from text only.'):'Choose a model with reference support or update its required nodes.';
+    else if(c.references.length&&!referenceReady)reason=m.missingReferenceNodes?.length?'Reference images need: '+m.missingReferenceNodes.join(', ')+(m.edit?'.':'. Remove references to create from text only.'):'Choose a model with reference support or update its required nodes.';
     else if(c.references.length<(m.minReferences||0))reason='Add the required reference image.';
-    else if(c.edit_area?.enabled&&!this.imageAreaCapabilities?.available)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup to check Smart Image Crop and Stitch, or choose Whole image.':'Set up Smart Image Crop and Stitch in Models or choose Whole image.';
+    else if(c.edit_area?.enabled&&!shared&&!this.imageAreaCapabilities?.available)reason=this.root.hasAttribute('data-zs-setup')?'Choose Setup to check Smart Image Crop and Stitch, or choose Whole image.':'Set up Smart Image Crop and Stitch in Models or choose Whole image.';
     else if(error)reason=error;
     else if(!this.hasImagePrompt)reason=c.operation==='edit'?'Describe the change you want to make.':'Describe the image you want to create.';
     generate.disabled=busy||!!reason;
@@ -892,10 +907,10 @@ export class CreativeWorkspace {
     if(shared)this.sharedImage.controls(c,busy,reason);
     this.$("clear-history").disabled=!this.items.length;
     const max=m?.maxReferences||0;
-    this.$("add-references").disabled=busy||!max||!m?.referenceReady||this.references.length>=max;
+    this.$("add-references").disabled=busy||!max||!referenceReady||this.references.length>=max;
     this.$("clear-references").hidden=!this.references.length;this.$("clear-references").disabled=busy;
-    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!m?.referenceReady?(m?.missingReferenceNodes?.length?"Reference images need: "+m.missingReferenceNodes.join(", ")+".":"Update ComfyUI for reference image support."):`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
-    if(this.imageOperation==='edit'&&m?.referenceReady&&!this.uploading)this.$('reference-hint').textContent=`${this.references.length} / ${max} · Image 1: source to edit. Extra images: references. Drop or Ctrl+V.`;
+    this.$("reference-hint").textContent=this.uploading?"Uploading references…":!max?"Text only. Choose Flux to use reference images.":!referenceReady?(m?.missingReferenceNodes?.length?"Reference images need: "+m.missingReferenceNodes.join(", ")+".":"Update ComfyUI for reference image support."):`${this.references.length} / ${max} · Drop or paste images here (Ctrl+V)`+(this.references.length?" · Refer to Image 1, Image 2… in your prompt.":"")+(this.references.length>2&&!m?.provider?" · Extra references are resized to manage memory.":"");
+    if(this.imageOperation==='edit'&&referenceReady&&!this.uploading)this.$('reference-hint').textContent=`${this.references.length} / ${max} · Image 1: source to edit. Extra images: references. Drop or Ctrl+V.`;
     if(this.references.length>max)this.$("reference-hint").textContent=`This model accepts ${max} references. Remove some or choose another model.`;
     const keepReferencesOpen=this.imageOperation==='edit'&&this.$('reference-list').querySelector('.zi-references')?.open;
     const fingerprint=JSON.stringify([this.references,busy,this.imageOperation,this.editMainMissing]);
@@ -930,7 +945,7 @@ export class CreativeWorkspace {
       const {processing,output,original,delivery}=resolutionPlan;
       const processSize=`${processing.width} × ${processing.height}`,outSize=`${output.width} × ${output.height}`;
       const browser=!!m?.provider&&!m.apiModel,providerAuto=auto&&(browser||m?.apiModel&&!original);
-      const crop=!!c.edit_area?.enabled,cropAuto=auto&&crop,nativeDelivery=delivery==='original'&&!!original;
+      const crop=!!c.edit_area?.enabled&&!fullFrameCloud,cropAuto=auto&&crop,nativeDelivery=delivery==='original'&&!!original;
       const mp=processing.width*processing.height/1e6;
       const requested=c.shape==='source'&&this.imageSourceMP?this.imageSourceMP:mp;
       if(slider!==document.activeElement)slider.value=Math.min(maxMegapixels,requested);
@@ -945,6 +960,7 @@ export class CreativeWorkspace {
       rows.push(['Output',variableOutput?'Set by provider':outSize+' px']);
       renderRasterRows(readout,rows);
       if(panorama)notes.push('360° panorama · 2:1');
+      if(fullFrameCloud)notes.push('Cloud processes the full frame. Studio applies the selection locally.');
       if(cropAuto)notes.push('The selected crop uses 1 MP or its larger native size.');
       if(!error&&original&&c.image_layer_base&&(output.width!==original.width||output.height!==original.height))
         notes.push(output.width>original.width||output.height>original.height?'The finished composite will be enlarged.':'The finished composite will be resized.');
@@ -1039,7 +1055,7 @@ export class CreativeWorkspace {
   async uploadReferences(files,{main=false}={}){
     if(this.job||this.pendingSubmission||this.submitting||this.uploading||!files.length)return;
     const m=this.models.find(m=>m.id===this.config().model);
-    if(!m?.maxReferences||!m.referenceReady){this.message("Choose an installed model with image reference support.");return;}
+    if(!m?.maxReferences||!m.referenceReady&&!this.sharedImage?.active){this.message("Choose an installed model with image reference support.");return;}
     const replacingMain=main&&this.imageOperation==='edit'&&!this.editMainMissing&&this.references.length>0;
     const slots=m.maxReferences-this.references.length+(replacingMain?1:0);
     if(files.length>slots){
@@ -1057,7 +1073,7 @@ export class CreativeWorkspace {
   }
   attachPreparedImageReference(ref,{main=false}={}){
     const model=this.models.find(value=>value.id===this.config().model),replace=this.imageOperation==='edit'&&(main||this.editMainMissing);
-    if(!model?.referenceReady)throw Error(model?.missingReferenceNodes?.length?'Reference images need: '+model.missingReferenceNodes.join(', ')+'. Your previous images are retained.':'This model cannot accept reference images. Your previous images are retained.');
+    if(!model?.referenceReady&&!this.sharedImage?.active)throw Error(model?.missingReferenceNodes?.length?'Reference images need: '+model.missingReferenceNodes.join(', ')+'. Your previous images are retained.':'This model cannot accept reference images. Your previous images are retained.');
     if(this.references.length+(replace&&!this.editMainMissing&&this.references.length?0:1)>model.maxReferences)throw Error('This model has no room for another reference. Your previous images are retained.');
     if(replace){if(this.editMainMissing||!this.references.length)this.references.unshift(ref);else this.references[0]=ref;this.editMainMissing=false;}else this.references.push(ref);
     this.save();this.message('Original retained. The model uses a separate 8-bit sRGB input.');this.render();
@@ -1154,13 +1170,13 @@ export class CreativeWorkspace {
   }
   async cancel(){if(isSharedImageJob(this.job))return this.sharedImage.cancel();await cancelOwnedJob(this);}
   stopPolling(){clearInterval(this.timer);this.timer=null;}
-  close(){this.sharedImage?.close();this.sharedSetup?.stop();this.imageProgress?.dispose();this.imageProgress=null;this.audio?.close?.();this.imageLayers?.close();this.switchX?.close();closeAttachmentPreview(this.root);this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.outputSettings?.openAI.dispose();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.passes?.close();this.face_fix?.close();this.interpolation?.dispose();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
+  close(){this.partner?.dispose();this.switchlight?.close();this.sharedImage?.close();this.sharedSetup?.stop();this.imageProgress?.dispose();this.imageProgress=null;this.audio?.close?.();this.imageLayers?.close();this.switchX?.close();closeAttachmentPreview(this.root);this.workflowProgress?.close();for(const access of this.imageModelAccess?.values()||[])access.dispose();this.imageModelSetup?.close();this.outputSettings?.openAI.dispose();this.modelDownloadClosed=true;this.browserConnection?.close();this.videoComposer?.browserConnection?.close();this.videoComposer?.ltxOutput?.close();void this.imageArea?.close();this.save();this.stopPolling();this.imageZoom?.stopDraw();this.paint_vfx?.close();this.frames?.close();this.director?.close();this.referencesVideo?.close();this.outpaint?.close();for(const workspace of new Set([this.ripple,...(this.rippleWorkspaces?.values()||[])]))workspace?.close();this.alpha?.close();this.passes?.close();this.face_fix?.close();this.interpolation?.dispose();this.upscale?.close();this.extendLength?.close();this.rippleImage?.dispose();this.panorama?.close();this.hdri?.close();if(this.paintout?.owner===this)this.paintout.close();if(this.watermark?.owner===this)this.watermark.close();this.disposePopovers?.();}
   async graph(){
     const c=this.config();
     if(c.operation==='edit'&&(c.editMainMissing||!c.references.length))throw Error('Add the main image you want to edit first.');
     if(c.operation==='edit')c.edit_area=await this.imageArea?.prepare?.()||null;
     const issue=layerSizeIssue(c,c.image_delivery_size);
     if(issue)throw Error(issue);
-    await openStudioGraph(this.studio,this.sharedImage?.active?this.sharedImage.graph():await this.imageGraph(c),this.sharedImage?.active?'Image · Shared Cloud':'Image · Current settings','image');
+    await openStudioGraph(this.studio,this.sharedImage?.active?await this.sharedImage.graph():await this.imageGraph(c),this.sharedImage?.active?'Image · Shared Cloud':'Image · Current settings','image');
   }
 }

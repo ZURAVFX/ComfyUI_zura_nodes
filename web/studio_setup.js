@@ -17,12 +17,41 @@ const allowedPack = (id,key) => {
   return key === id;
 };
 function currentBusy(creative){
+  if(creative.partner?.active)return creative.partner.active.busy();
+  if(creative.mode==='references')return !!creative.referencesVideo?.busy?.()||!!creative.referencesVideo?.reviewing;
   const page = creative.mode === 'hdr' ? creative.studio?.hdrTool :
     creative.mode === 'paintout' ? creative.plate?.runner : creative[creative.mode];
   return !!(page?.job || page?.submitting || page?.pendingSubmission || page?.uploading ||
     (typeof page?.busy === 'function' ? page.busy() : page?.busy === true));
 }
 function selectSetup(creative){
+  const partner=creative.partner?.active,mode=creative.mode;
+  if(partner)return {id:'partner_'+partner.mode,name:partner.recipe.title,credits:true,
+    refresh:()=>partner.check(),...partner.status()};
+  if(mode==='audio'&&creative.audio?.cloud){
+    const audio=creative.audio;
+    return {id:'cloud_stems',name:'Seed Audio · Comfy Credits',credits:true,refresh:()=>audio.check(),
+      state:audio.ready?'ready':audio.creditSession==null?'unverified':'missing',signIn:audio.creditSession===false,reason:audio.setupReason};
+  }
+  const page=mode==='references'?creative.referencesVideo:creative[mode];
+  if(mode==='switchlight'&&page&&!page.sharedMode)return {id:'switchlight_local',name:'SwitchLight normals',
+    state:'unverified',label:'Local graph',reason:'Open the graph to select footage. Install NormalCrafter and Video Helper Suite to render the normals pass.'};
+  if(['alpha','passes','interpolation','upscale'].includes(mode)&&page?.creditMode)
+    return {id:'cloud_'+mode+(page.sharedPass||''),name:mode==='alpha'?'Extract alpha':mode==='passes'?'Extract passes':mode==='interpolation'?'Frame interpolation':'Upscale',
+      credits:true,shared:mode==='interpolation'||!!page.sharedPass,refresh:()=>page.checkCreditSession(),...page.creditStatus()};
+  if(['references','paint_vfx','switchlight'].includes(mode)&&page?.sharedMode)
+    return {id:'shared_'+mode,name:mode==='references'?'Reference to video':mode==='switchlight'?'SwitchLight normals':'Paint VFX',
+      credits:true,shared:true,refresh:()=>page.checkSharedConnection(),...page.sharedStatus()};
+  if(mode==='ripple'&&(page?.sharedMode||page?.hostedRelight?.())||mode==='paintout'&&(creative.plate?.sharedActive?.()||
+     creative.plate?.privateActive?.()||creative.plate?.partnerActive?.()||
+     creative.plate?.action==='remove'&&!creative.plate?.legacyH3Remove?.()&&creative.paintout?.sharedPlate?.active&&creative.paintout?.editor?.stage==='render')){
+    const label=studioRenderRoute(creative)?.label;
+    const hosted=mode==='paintout'?creative.plate?.partnerActive?.():page?.partnerMode;
+    const model=hosted==='aleph2'?'Runway Aleph 2':hosted?'LTX Shot Edit':label;
+    return {id:mode+'_'+model,name:model,credits:true,shared:label==='Shared Cloud',signIn:!!hosted,refresh:async()=>page?.render?.(),
+      state:'unverified',label:'Review render',reason:hosted?'Check the selected clip and edited frames in the editor. Sign in to ComfyUI before submitting.':
+        'Review the selected range, guides and model in the editor. Studio checks worker availability before uploading.'};
+  }
   if(creative.mode==='frames'&&creative.frames?.sharedMode){
     const f=creative.frames;
     return {id:'frames_shared_'+f.recipe().id,name:'First and last frame · Shared Cloud',
@@ -249,7 +278,7 @@ export function mountStudioSetup(creative) {
     const chosen=studioRenderRoute(creative);
     routes.hidden=!chosen;
     if(!chosen)return;
-    const canExport=!!creative.studio?.graph?.available && !creative.studio?.aeSession &&
+    const canExport=chosen.label==='Local'&&!!creative.studio?.graph?.available && !creative.studio?.aeSession &&
       ['adapter','candidate'].includes(STUDIO_RENDER_ROUTES[chosen.id]?.deployment)&&
       !(creative.mode==='video'&&(creative.studio?.cloudViewport?.()||creative.studio?.config?.engine==='seedance'))&&
       !(creative.mode==='frames'&&(creative.frames?.creditMode||creative.frames?.sharedMode))&&
@@ -339,6 +368,7 @@ export function mountStudioSetup(creative) {
     creative.uploading || creative.imageLayers?.busy || creative.studio?.busy ||
     creative.studio?.project?.phase === 'working' || currentBusy(creative));
   function sync(){
+    creative.partner?.sync();
     const spec = route(), next = spec?.id;
     if (model !== next || (dialog.open && busy())) stop();
     if (model !== next) scanState=null;
@@ -442,7 +472,7 @@ export function mountStudioSetup(creative) {
     try {
       await commands.execute('Comfy.User.OpenSignInDialog');
       if (revision!==epoch || !root.isConnected || selected()!==spec.id || busy()) return;
-      await spec.refresh();
+      await spec.refresh?.();
       if (revision!==epoch || !root.isConnected || selected()!==spec.id) return;
       sync();
       entry.focus({preventScroll:true});

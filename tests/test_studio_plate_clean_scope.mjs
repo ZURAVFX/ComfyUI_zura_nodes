@@ -77,6 +77,45 @@ try{
  assert.equal(surface.$('import').hidden,true);
  assert.equal(surface.$('timeline').hidden,true);
  assert.equal(surface.$('run').textContent,'Generate clean plate');
+ const cloud=workspace.sharedPlate;
+ assert.equal(cloud.target.hidden,true,'Hosted controls need a local ComfyUI session');
+ owner.studio.host={kind:'comfy'};globalThis.location=new URL('http://127.0.0.1:8188/');
+ workspace.render();
+ assert.equal(cloud.target.hidden,false);
+ assert.equal(cloud.local.getAttribute('aria-pressed'),'true');
+ cloud.cloud.onclick();
+ assert.equal(cloud.active,true);
+ assert.equal(cloud.menu.hidden,false);
+ assert.equal(surface.$('run').textContent,'Review Cloud render');
+ cloud.menu.value='private';cloud.menu.onchange();
+ assert.equal(cloud.privateWorker,true);
+ assert.equal(cloud.adapter.hidden,true);
+ workspace.submitting=true;workspace.render();
+ assert.equal(cloud.local.disabled,true);
+ assert.equal(cloud.menu.disabled,true);
+ workspace.submitting=false;workspace.render();
+ cloud.local.onclick();
+ assert.equal(cloud.active,false);
+ assert.equal(surface.$('run').textContent,'Generate clean plate');
+ let method=null;
+ const overrides={usesVideoRunner:()=>true,partnerActive:()=>['aleph2','ltx_shot'].includes(method)?method:null,
+   sharedActive:()=>method==='shared',privateActive:()=>method==='private',
+   partnerAvailable:()=>true,privateAvailable:()=>true,sharedAvailable:()=>true,
+   selectPartner:id=>method=id,selectPrivate:on=>method=on?'private':null,selectShared:on=>method=on?'shared':null};
+ Object.assign(plate,overrides);
+ cloud.sync(false,false);
+ assert.deepEqual([...cloud.menu.options].map(o=>o.value),['aleph2','ltx_shot','shared','private']);
+ cloud.cloud.onclick();
+ assert.equal(method,'aleph2','The Cloud shortcut opens timed editing without a deployment');
+ for(const route of ['private','aleph2','ltx_shot','shared']){
+   cloud.menu.value=route;cloud.menu.onchange();cloud.sync(false,false);
+   assert.equal(method,route);assert.equal(cloud.menu.value,route);
+ }
+ cloud.local.onclick();
+ assert.equal(method,null);
+ for(const key of Object.keys(overrides))delete plate[key];
+ delete owner.studio.host;delete globalThis.location;
+
  assert.equal(editor.nav.querySelector('[data-stage=mask]').hidden,true);
  assert.equal(editor.nav.querySelector('[data-stage=clean]').hidden,true);
  await editor.setStage('mask');

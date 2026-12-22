@@ -73,9 +73,9 @@ def _source(path):
     return resolved
 
 
-def probe_source(path):
+def probe_source(path, *, input_args=()):
     """Verify the constant source clock and unrotated SDR raster."""
-    result = _run([_tool("ffprobe"), "-v", "error", "-show_streams", "-of", "json", str(path)], text=True)
+    result = _run([_tool("ffprobe"), "-v", "error", *input_args, "-show_streams", "-of", "json", str(path)], text=True)
     streams = json.loads(result.stdout).get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     if not video:
@@ -97,7 +97,7 @@ def probe_source(path):
         raise ValueError("Choose source footage no larger than 8192 pixels per side and 64 MP.")
     count = video.get("nb_frames")
     if count in (None, "N/A", ""):
-        result = _run([_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "json", str(path)], text=True)
+        result = _run([_tool("ffprobe"), "-v", "error", *input_args, "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "json", str(path)], text=True)
         count = json.loads(result.stdout)["streams"][0].get("nb_read_frames", 0)
     if int(count) < 1:
         raise ValueError("The source contains no decodable frames.")
@@ -303,8 +303,8 @@ class ZuraAlphaVideoOutput:
         source = _validate_info(info, images)
         return self._deliver(images, info, source, filename_prefix, ae_frame_contract)
 
-    def _deliver(self, images, info, source, filename_prefix, ae_frame_contract=""):
-        if not info.get('pixel_format'):info={**info,'pixel_format':probe_source(source).get('pixel_format')}
+    def _deliver(self, images, info, source, filename_prefix, ae_frame_contract="", *, input_args=()):
+        if not info.get('pixel_format'):info={**info,'pixel_format':probe_source(source, input_args=input_args).get('pixel_format')}
         from .alpha_matte import AlphaFloatWriter, final_alpha_frames
         try:
             from comfy.model_management import throw_exception_if_processing_interrupted as check_cancelled
@@ -334,7 +334,7 @@ class ZuraAlphaVideoOutput:
                 folder = Path(temporary)
                 sequence = folder / "%06d.png"
                 with zipfile.ZipFile(temporary_outputs["sequence"], "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-                    for index,alpha in enumerate(final_alpha_frames(images,info,source,_tool('ffmpeg'),check_cancelled=check_cancelled)):
+                    for index,alpha in enumerate(final_alpha_frames(images,info,source,_tool('ffmpeg'),check_cancelled=check_cancelled,input_args=input_args)):
                         float_writer.write(index,alpha)
                         matte = Image.fromarray(np.rint(alpha * 65535).astype(np.uint16))
                         frame_path = folder / f"{index:06d}.png"
@@ -345,7 +345,7 @@ class ZuraAlphaVideoOutput:
                                                                "width": width, "height": height, "white_is_foreground": True}, indent=2))
                 # Decode original source pixels only in FFmpeg, keeping Python's
                 # memory bounded to one full-size matte rather than RGBA video.
-                common = [_tool("ffmpeg"), "-v", "error", "-y", "-i", str(source), "-framerate", fps, "-start_number", "0", "-i", str(sequence)]
+                common = [_tool("ffmpeg"), "-v", "error", "-y", *input_args, "-i", str(source), "-framerate", fps, "-start_number", "0", "-i", str(sequence)]
                 trim = f"trim=start_frame={info['start_frame']}:end_frame={info['start_frame']+count},setpts=PTS-STARTPTS,setsar=1"
                 # ProRes stores YUV, so an RGB source needs a matching matrix
                 # conversion/tag rather than retaining an impossible GBR tag.

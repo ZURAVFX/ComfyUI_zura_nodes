@@ -8,13 +8,13 @@ const ROOT='/zura/studio/director/shared';
 const KEY='zura-first-last-v1';
 const BACKEND='frames-shared-v1';
 export const isSharedFrameJob=job=>job?.backend===BACKEND;
-const hostOK=ui=>ui.studio?.host?.kind==='comfy'&&!ui.studio.aeSession&&
+export const sharedFrameHostOK=ui=>ui.studio?.host?.kind==='comfy'&&!ui.studio.aeSession&&
   ['127.0.0.1','localhost','[::1]'].includes(globalThis.location?.hostname)&&typeof ui.api?.fetchApi==='function';
 
 async function request(ui,path,body){
   const url=ROOT+path;
   const endpoint=new URL(ui.api.apiURL?.(url)||url,location.href);
-  if(!hostOK(ui)||endpoint.origin!==location.origin)throw Error('Open Studio on the computer running ComfyUI.');
+  if(!sharedFrameHostOK(ui)||endpoint.origin!==location.origin)throw Error('Open Studio on the computer running ComfyUI.');
   const res=await ui.api.fetchApi(url,{mode:'same-origin',redirect:'error',skipStatusRetry:true,
     ...(path==='/preflight'?{timeoutMs:300000}:{}),
     ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
@@ -52,18 +52,18 @@ export function sharedFramePlan(c){
 }
 
 export function sharedFrameStatus(ui){
-  if(!hostOK(ui))return {state:'missing',label:'Open local ComfyUI',reason:'Open this shot on the computer running ComfyUI.'};
+  if(!sharedFrameHostOK(ui))return {state:'missing',label:'Open local ComfyUI',reason:'Open this shot on the computer running ComfyUI.'};
   const status=ui.sharedConnection;
   if(!status)return {state:'unverified',label:'Checking…',reason:'Checking shared Comfy Cloud sign-in…'};
   if(!status.configured)return {state:'missing',label:'Check cloud setup',reason:status.reason||'Run comfy cloud login on this computer, then recheck.'};
   try{
-    const {summary}=sharedFramePlan(ui.config());
+    const {summary}=ui.sharedPlan(ui.config());
     return {state:'ready',reason:summary+' · Comfy Credits per job. No private worker.'};
   }catch(e){return {state:'missing',label:'Check shot',reason:e.message};}
 }
 
 export async function checkSharedFrames(ui){
-  if(!ui.sharedMode||!hostOK(ui)||ui.closed||ui.busy())return;
+  if(!ui.sharedMode||!sharedFrameHostOK(ui)||ui.closed||ui.busy())return;
   const token=ui.sharedCheck={};
   ui.sharedConnection=null;ui.render();
   let data;
@@ -74,12 +74,13 @@ export async function checkSharedFrames(ui){
   ui.render();
 }
 
-export function bindSharedFrames(ui){
+export function bindSharedFrames(ui,{plan=sharedFramePlan,key=KEY,label='First & last frame'}={}){
+  ui.sharedPlan=plan;ui.sharedStorageKey=key;ui.sharedLabel=label;
   ui.sharedMode=isSharedFrameJob(ui.job);
   ui.sharedStatus=()=>sharedFrameStatus(ui);
   ui.checkSharedConnection=()=>checkSharedFrames(ui);
   ui.$('shared').onclick=()=>{
-    if(ui.busy()||ui.reviewing||ui.closed||!hostOK(ui))return;
+    if(ui.busy()||ui.reviewing||ui.closed||!sharedFrameHostOK(ui))return;
     ui.creditMode=false;ui.creditSession=null;ui.frameCreditToken=null;
     ui.sharedMode=true;ui.message('');
     return ui.checkSharedConnection();
@@ -96,6 +97,16 @@ export function bindSharedFrames(ui){
       ui.startPolling();
     }catch(e){if(ui.job===job)ui.message(e.message);}
     finally{ui.recovering=false;ui.$('recover').disabled=false;}
+  };
+}
+
+export function bindSharedTracking(ui){
+  ui.$('receipt').onclick=()=>{
+    if(!isSharedFrameJob(ui.job)||!ui.receiptMissing||ui.submitting||ui.polling||ui.recovering)return;
+    if(!globalThis.confirm('Clear local tracking only? The cloud job might still run and use credits. Check Comfy history before starting another render.'))return;
+    ui.job=null;ui.receiptMissing=false;ui.stopPolling();ui.save();ui.render();
+    ui.message('Tracking cleared. Check Comfy history before starting another render.');
+    if(!ui.sharedConnection)void ui.checkSharedConnection();
   };
 }
 
@@ -123,19 +134,20 @@ export function renderSharedFrames(ui,c,busy){
   }
 }
 
-function confirmShared(ui,c,plan,data){
+export function confirmShared(ui,c,plan,data){
   const doc=ui.page.ownerDocument,dialog=doc.createElement('dialog');
   dialog.className='zh3-confirm zf-shared-confirm';
-  dialog.setAttribute('aria-label','Review shared First & last frame render');
+  dialog.setAttribute('aria-label','Review shared '+ui.sharedLabel+' render');
   const add=(tag,text)=>{const el=doc.createElement(tag);el.textContent=text;dialog.append(el);return el;};
-  add('strong',endpointRecipe(c.engine).label+' · Shared Comfy Cloud');
+  add('strong',(plan.modelLabel||endpointRecipe(c.engine).label)+' · Shared Comfy Cloud');
   add('h2','Review cloud render');
   add('p',plan.summary+' · Seed '+c.seed);
-  add('p',c.prompt).className='zf-shared-prompt';
-  add('p','First frame · '+c.first.filename);
-  if(c.last)add('p','Last frame · '+c.last.filename);
+  if(c.prompt)add('p',c.prompt).className='zf-shared-prompt';
+  for(const line of plan.details||['First frame · '+c.first.filename,...(c.last?['Last frame · '+c.last.filename]:[])])add('p',line);
   const count=data.sharedMediaCount;
-  add('p','Upload the workflow, prompt and '+count+' full image'+(count===1?'':'s')+' ('+(data.sharedBytes<1048576?Math.ceil(data.sharedBytes/1024)+' KB':(data.sharedBytes/1048576).toFixed(1)+' MB')+') to shared Comfy Cloud. Stills are scaled and centre-cropped to the selected ratio.');
+  const media=plan.mediaLabel||('full image'+(count===1?'':'s'));
+  const size=data.sharedBytes<1048576?Math.ceil(data.sharedBytes/1024)+' KB':(data.sharedBytes/1048576).toFixed(1)+' MB';
+  add('p','Upload the workflow'+(c.prompt?', prompt':'')+' and '+count+' '+media+' ('+size+') to shared Comfy Cloud. '+(plan.mediaNote||'Stills are scaled and centre-cropped to the selected ratio.'));
   add('small','This job uses Comfy Credits. The final cost is unknown. Cancelling may still use credits. No private worker or monthly storage fee. Results can vary with the same seed.');
   const actions=add('div','');
   for(const [value,name] of [['cancel','Cancel'],['send','Upload and spend credits']]){
@@ -144,41 +156,42 @@ function confirmShared(ui,c,plan,data){
     button.onclick=()=>dialog.close(value);actions.append(button);
   }
   return new Promise(resolve=>{
-    dialog.addEventListener('close',()=>{dialog.remove();resolve(dialog.returnValue==='send');},{once:true});
+    ui.sharedDialog=dialog;
+    dialog.addEventListener('close',()=>{ui.sharedDialog=null;dialog.remove();resolve(dialog.returnValue==='send');},{once:true});
     ui.owner.root.append(dialog);dialog.showModal();
   });
 }
 
 export async function submitSharedFrames(ui){
-  if(!ui.sharedMode||ui.closed||ui.busy()||ui.reviewing||!hostOK(ui))return;
+  if(!ui.sharedMode||ui.closed||ui.busy()||ui.reviewing||!sharedFrameHostOK(ui))return;
   if(!ui.sharedConnection?.configured)return ui.checkSharedConnection();
   ui.reviewing=true;ui.message('Checking your shot and the shared model library. Nothing has been uploaded.');ui.render();
   try{
     const snapshot=JSON.stringify(ui.config());
-    const current=()=>ui.sharedMode&&!ui.closed&&!ui.busy()&&snapshot===JSON.stringify(ui.config());
+    const current=()=>ui.sharedMode&&!ui.closed&&!ui.busy()&&(!ui.sharedAdmissionCurrent||ui.sharedAdmissionCurrent())&&snapshot===JSON.stringify(ui.config());
     const c={...JSON.parse(snapshot),sharedCloud:true,fps:ui.recipe().fps};
     if(c.random)c.seed=crypto.getRandomValues(new Uint32Array(1))[0];
-    const plan=sharedFramePlan(c),{graph}=plan;
+    const plan=ui.sharedPlan(c),{graph}=plan;
     const data=await request(ui,'/preflight',{graph});
     if(!current())throw Error('The shot changed. Review it again before uploading.');
     if(data.configured!==true)throw Error(data.reason||'Check your shared Cloud sign-in and models.');
     if(data.engine!==c.engine||data.nodeCount!==Object.keys(graph).length||
        !Number.isSafeInteger(data.sharedNodeCount)||data.sharedNodeCount<1||
-       data.sharedMediaCount!==new Set([c.first.file,...(c.last?[c.last.file]:[])]).size||
+       data.sharedMediaCount!==(plan.mediaCount??new Set([c.first.file,...(c.last?[c.last.file]:[])]).size)||
        !Number.isSafeInteger(data.sharedBytes)||data.sharedBytes<1||!/^[0-9a-f]{64}$/.test(data.fingerprint))
       throw Error('The shared workflow returned incomplete upload details. Review the shot again.');
     ui.message('');
     if(!await confirmShared(ui,c,plan,data))return;
     if(!current())throw Error('The shot changed. Check it again before uploading.');
     if(ui.storage!==globalThis.localStorage)throw Error('Allow browser storage to track paid renders.');
-    const saved=JSON.parse(ui.storage.getItem(KEY)||'{}');
-    if(saved.job||saved.pendingSubmission)throw Error('Check your existing First & last frame job first.');
+    const saved=JSON.parse(ui.storage.getItem(ui.sharedStorageKey)||'{}');
+    if(saved.job||saved.pendingSubmission)throw Error('Check your existing '+ui.sharedLabel+' job first.');
     const job={backend:BACKEND,id:crypto.randomUUID(),started:Date.now(),config:c};
     ui.job=job;ui.receiptMissing=false;
-    try{if(!ui.save()||JSON.parse(ui.storage.getItem(KEY)||'{}').job?.id!==job.id)throw Error();}
+    try{if(!ui.save()||JSON.parse(ui.storage.getItem(ui.sharedStorageKey)||'{}').job?.id!==job.id)throw Error();}
     catch{ui.job=null;throw Error('Free browser storage to track this render before uploading.');}
     ui.submitting=true;ui.$('bar').removeAttribute('value');ui.$('progress-title').textContent='Submitting shared render';
-    ui.$('progress-detail').textContent='Preparing your frames…';ui.render();
+    ui.$('progress-detail').textContent='Preparing your media…';ui.render();
     try{
       const receipt=await request(ui,'/jobs/'+job.id,{graph,fingerprint:data.fingerprint,confirmSpend:true,confirmUpload:true});
       if(receipt.id!==job.id)throw Error('Missing receipt');

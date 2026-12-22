@@ -15,6 +15,22 @@ const catalogue=Object.keys(routes).sort();
 const studio={host:{kind:'comfy'},config:{workflow_mode:'motion',engine:'h3'}};
 const owner={mode:'video',studio};
 
+test('Setup follows the paid stage across shared, partner and private edits',()=>{
+  for(const mode of ['alpha','passes','upscale','interpolation','references','paint_vfx','switchlight','audio']){
+    const page={creditMode:true,sharedMode:true,cloud:true};
+    const c={studio,mode,[mode==='references'?'referencesVideo':mode]:page};
+    assert.equal(describe(c).label,['alpha','passes','upscale','audio'].includes(mode)?'Comfy Credits':'Shared Cloud');
+  }
+  const plate={action:'paint',partnerActive:()=> 'aleph2'},c={studio,mode:'paintout',plate};
+  assert.equal(describe(c).label,'Comfy Credits');
+  plate.partnerActive=()=>null;plate.privateActive=()=>true;
+  assert.equal(describe(c).label,'Private worker');
+  plate.privateActive=()=>false;plate.sharedActive=()=>true;
+  assert.equal(describe(c).label,'Shared Cloud');
+  assert.equal(describe({mode:'ripple',studio,ripple:{intent:'relight',state:{engine:'h3'},hostedRelight:()=>true}}).label,'Comfy Credits');
+  assert.equal(describe({mode:'passes',studio,passes:{creditMode:true,sharedPass:'normals'}}).label,'Shared Cloud');
+});
+
 test('the Studio catalogues have an explicit route for each release ID',()=>{
   assert.deepEqual(catalogue,[
     ...IMAGE_MODELS.map(m=>'image:'+m.id),...VIDEO_WORKFLOWS.map(([mode])=>'video:'+mode),...variants,
@@ -23,7 +39,7 @@ test('the Studio catalogues have an explicit route for each release ID',()=>{
   for(const r of Object.values(routes)){
     assert.ok(Object.isFrozen(r)&&Object.isFrozen(r.nodes)&&r.detail.length>10);
     assert.ok(['local','selection','browser','direct','graph'].includes(r.route));
-    assert.ok(['blocked','candidate','selection','native','router'].includes(r.credits));
+    assert.ok(['blocked','candidate','selection','native','router','shared'].includes(r.credits));
     assert.ok(['blocked','candidate','selection','adapter'].includes(r.deployment));
     if(r.nodes.length)assert.ok(['native','candidate'].includes(r.credits));
     if(['direct','browser','graph'].includes(r.route))
@@ -106,7 +122,7 @@ test('similar node labels, wrong owners, local nodes and wrong outputs cannot ad
   for(const change of [{api_node:false},{python_module:'custom_nodes.LtxApiVideoAlphaGen'},{output:['IMAGE']},{input:null}])
     assert.deepEqual(observedPartnerNodes('video:alpha',{[key]:{...valid,...change}}),[]);
   assert.deepEqual(observedPartnerNodes('video:alpha',{[key]:valid}),[key]);
-  assert.equal(routes['video:alpha'].credits,'candidate');
+  assert.equal(routes['video:alpha'].credits,'native');
   assert.equal(describe({mode:'alpha',modelInfo:{[key]:valid}}).label,'Local');
   assert.deepEqual(observedPartnerNodes('__proto__',{[key]:valid}),[]);
 });

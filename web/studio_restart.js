@@ -12,6 +12,7 @@ function currentMode(creative){
 }
 
 function workspaceFor(creative){
+  if(creative?.partner?.active)return creative.partner.active;
   switch(currentMode(creative)){
     case 'image': return creative;
     case 'audio': return creative.audio;
@@ -43,6 +44,8 @@ function invokeBusy(workspace){
 }
 
 export function studioWorkspaceBusy(creative){
+  if(creative?.partner?.active)return creative.partner.active.busy();
+  if(creative?.mode==='switchlight')return creative.switchlight?.busy()||!!creative.switchlight?.reviewing;
   const mode=currentMode(creative),workspace=workspaceFor(creative);
   if(mode==='video'){
     const studio=creative?.studio;
@@ -236,6 +239,11 @@ function resetOutpaintWorkspace(creative){
 }
 
 export async function resetStudioWorkspace(creative){
+  if(creative?.partner?.active)return creative.partner.active.reset();
+  if(creative?.mode==='switchlight'){
+    if(studioWorkspaceBusy(creative))return false;
+    creative.switchlight.reset();return true;
+  }
   const mode=currentMode(creative);
   if(mode==='video'){
     if(creative?.studio?.config?.workflow_mode==='relight'){const lighting=creative.rippleWorkspaces?.get('relight');if(lighting?.busy())return false;lighting?.reset();}
@@ -302,10 +310,12 @@ export async function resetStudioWorkspace(creative){
 }
 
 async function cancelStudioWorkspace(creative){
+  if(creative.partner?.active){await creative.partner.active.cancel();return true;}
   const mode=currentMode(creative),workspace=workspaceFor(creative);
   if(mode==='video')return false;
   if(mode==='watermark'&&workspace?.editor?.busy())await workspace.editor.cancel?.();
-  if(mode==='paint_vfx'||mode==='switch_x')await cancelOwnedJob(workspace);
+  if(mode==='paint_vfx'&&workspace?.sharedMode)await workspace.$('cancel').onclick();
+  else if(mode==='paint_vfx'||mode==='switch_x')await cancelOwnedJob(workspace);
   else if(mode==='hdr')await workspace?.cancel?.();
   else if(mode==='panorama'&&typeof workspace?.cancel!=='function')await cancelOwnedJob(workspace);
   else await workspace?.cancel?.();

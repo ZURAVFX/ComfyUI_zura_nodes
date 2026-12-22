@@ -227,6 +227,7 @@ export class VideoComposer {
     if(value==='camera'){this.workspace.show('panorama');return;}
     if(value==='hdr'){this.workspace.openHDR();return;}
     if(value==='switchlight'){
+      if(this.workspace.partner){this.workspace.show('switchlight');return;}
       void openSwitchLightGraph(this.studio.app||this.workspace.app,this.studio).catch(error=>this.studio.message(error.message,true));return;
     }
     if(value==='relight'&&this.workspace.selectRelightEngine){void this.workspace.selectRelightEngine(this.workspace.relightEngine||'wan21');return;}
@@ -251,9 +252,11 @@ export class VideoComposer {
     this.syncWorkflow();
   }
   syncWorkflow(){
+    this.workspace.partner?.sync();
     const independent=['switch_x','face_fix','paint_vfx','director','frames','references','paintout','watermark','outpaint','ripple','alpha','passes','interpolation','upscale','extend_length','panorama','hdr'].includes(this.workspace.mode),select=this.task.querySelector('select');
     select.value=independent?this.workspace.mode:this.studio.config.workflow_mode==='motion'?'swap':this.studio.config.workflow_mode;
     if(this.workspace.mode==='switch_x'&&this.workspace.switchX?.environment)select.value='environment_swap';
+    if(this.workspace.mode==='switchlight')select.value='switchlight';
     if(this.workspace.mode==='panorama')select.value='camera';if(this.workspace.mode==='ripple'&&this.workspace.ripple?.intent==='relight')select.value='relight';
     if(this.workspace.mode==='paintout'&&this.workspace.paintout?.state.mode==='ripple')select.value='ripple';
     if(this.workspace.mode==='paintout'||this.workspace.mode==='ripple'&&this.workspace.ripple?.intent!=='relight')select.value='plate';

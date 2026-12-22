@@ -2897,6 +2897,14 @@ def register():
     register_shared_director(routes)
     from .shared_images import register as register_shared_images
     register_shared_images(routes)
+    from .shared_plate import register as register_shared_plate
+    register_shared_plate(routes)
+    from .private_ripple import register as register_private_ripple
+    register_private_ripple(routes)
+    from .shared_interpolation import register as register_shared_interpolation
+    register_shared_interpolation(routes)
+    from .partner_media import register as register_partner_media
+    register_partner_media(routes)
     from .display_view_routes import register as register_display_views
     register_display_views(studio, routes, response, check_asset)
     from .model_view import register as register_model_views

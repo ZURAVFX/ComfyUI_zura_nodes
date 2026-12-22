@@ -258,7 +258,7 @@ export function validateReferenceVideoConfig(c={}){
   };
 }
 
-export function buildReferenceVideoGraph(config={},info){
+export function buildReferenceVideoGraph(config={},info,{shared=false}={}){
   const c=validateReferenceVideoConfig(config),caps=REFERENCE_VIDEO_CAPABILITIES;
   const graph={};
   const node=(id,class_type,inputs,nodeTitle)=>{
@@ -268,7 +268,15 @@ export function buildReferenceVideoGraph(config={},info){
   const fast=c.speedup==='progressive';
   let model=node('model','UNETLoader',{unet_name:REFERENCE_VIDEO_MODELS[fast?'fasth3':c.model],weight_dtype:'default'},c.model==='viggle'?'Load Viggle':'Load FastH3 OmniRef');
   let positive;
-  if(!fast&&c.model==='ref2va'){
+  if(shared){
+    if(c.model!=='ref2va'||fast||c.spectrum||c.custom_loras?.length||c.speedup==='quality'&&c.steps!==20)
+      throw Error('Use the standard Ref2VA Cloud presets without custom LoRAs.');
+    graph.model.inputs.unet_name='minimax_h3_ref2va_pruned_int8_convrot.safetensors';
+    graph.model._meta.title='Load H3 Ref2VA';
+    if(c.speedup==='turbo')model=node('turbo','LoraLoaderModelOnly',{model,lora_name:'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors',strength_model:1},'Apply Ref2VA Turbo');
+    model=node('attention','ModelAttentionBackend',{model,attention:'comfy kitchen attention'},'Comfy Kitchen attention');
+    model=node('shift','MiniMaxH3SigmaShift',{model,shift_video:12,shift_audio:3},'Match H3 video and audio schedules');
+  }else if(!fast&&c.model==='ref2va'){
     model=omniModel(graph,model,info);
   }else{
     model=node('attention','ModelAttentionBackend',{model,attention:'comfy kitchen attention'},'Comfy Kitchen attention');
@@ -348,7 +356,7 @@ export function buildReferenceVideoGraph(config={},info){
     positive=node('vocal_guide','MiniMaxH3AddGuide',{positive,latent:ref('references',1),audio_vae:audioVae,audio:followedAudio,frame_idx:0},'Drive the performance with the selected vocal');
   }
   const scheduler=node('scheduler','BasicScheduler',{model,scheduler:fast||c.model==='viggle'?'beta':'simple',steps:c.steps,denoise:1},'Schedule H3 sampling');
-  const sampler=node('sampler','KSamplerSelect',{sampler_name:c.model==='viggle'?'res_multistep':'euler'},'Choose H3 sampler');
+  const sampler=node('sampler','KSamplerSelect',{sampler_name:shared||c.model==='viggle'?'res_multistep':'euler'},'Choose H3 sampler');
   let samples;
   if(fast){
     const negative=node('negative','ConditioningZeroOut',{conditioning:positive},'Prepare draft conditioning');

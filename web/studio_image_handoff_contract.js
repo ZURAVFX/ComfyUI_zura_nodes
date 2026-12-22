@@ -21,3 +21,22 @@ export function aeIntermediateImage(owner){
  if(!parent||!sameAEGuideParent(parent,owner,workspace)||!integer(frame,0,parent.frameCount-1)||!integer(request.width,1,16384)||!integer(request.height,1,16384)||typeof request.id!=='string'||!request.id)return null;
  return {schemaVersion:1,kind,handoffId:request.id,...(anchorId?{anchorId}:{}),sourceFrame:frame,width:request.width,height:request.height,parentSessionId:parent.sessionId,parentFrameCount:parent.frameCount};
 }
+
+
+// Keep the frame identity local. A reviewed edit belongs to one shot, anchor,
+// layer stack and exported input, even after a browser restart.
+export function plateFrameOwner(owner,request=owner.rippleImage?.request){
+  const workspace=request?.workspace,plate=owner.plate,anchor=request?.anchor,source=workspace?.source;
+  if(!workspace?.platePrimary||workspace.platePrimary!==plate?.primary||!anchor||!source?.path||
+     owner.rippleImage.request!==request||!owner.rippleImage.current(request)||workspace.selected()!==anchor||
+     !request.frameInput||owner.references?.[0]?.file!==request.frameInput||
+     request.width!==source.width||request.height!==source.height||request.aeParent)return null;
+  return {id:request.id,source:source.path,engine:workspace.state.engine,action:plate.action,
+    anchor:String(anchor.id),frame:anchor.frame,input:request.frameInput,width:request.width,height:request.height,
+    layer:anchor.plateEditLayerId||null,layers:(anchor.layers||[]).map(l=>[l.id,l.file,l.enabled,l.opacity,l.blend_pixels,l.expand_pixels,l.brightness_ev])};
+}
+export function matchesFrameEdit(owner,request,item){
+  if(!request||!item||item.ripple_guide!==request.id)return false;
+  if(!item.sharedCloud)return true;
+  return !!item.plateFrame&&JSON.stringify(plateFrameOwner(owner,request))===JSON.stringify(item.plateFrame);
+}

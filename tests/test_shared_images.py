@@ -29,7 +29,13 @@ def graph(model, **config):
     import {buildImageGraph} from './web/image_recipes.js';
     import {readFileSync} from 'node:fs';
     console.log(JSON.stringify(buildImageGraph(JSON.parse(readFileSync(0, 'utf8')))));"""
-    body = dict(operation="create", model=model, prompt="Synthetic test image", seed=0, **config)
+    body = dict(
+        operation=config.pop("operation", "create"),
+        model=model,
+        prompt="Synthetic test image",
+        seed=0,
+        **config,
+    )
     return json.loads(
         subprocess.check_output(
             ["node", "--input-type=module", "-e", script], cwd=ROOT, input=json.dumps(body).encode()
@@ -45,6 +51,12 @@ def inventory(graph):
         info[node["class_type"]]["input"]["required"][field] = (
             [[value]] if key == "text" else ["COMBO", {"options": [value]}]
         )
+    for node in graph.values():
+        kind = node["class_type"]
+        if kind == "CLIPLoader" and node["inputs"]["clip_name"] != graph["text"]["inputs"]["clip_name"]:
+            info[kind]["input"]["required"]["clip_name"][0].append(node["inputs"]["clip_name"])
+        if "lora_name" in node["inputs"]:
+            info[kind]["input"]["required"]["lora_name"] = [[node["inputs"]["lora_name"]]]
     return info
 
 
@@ -65,7 +77,9 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
             return_value={"status": "succeeded", "outputs": [{"node_id": "save", "name": "cloud.png"}]}
         )
         self.client.find = AsyncMock(return_value="remote-id")
-        self.client.download = AsyncMock(side_effect=lambda item, path: Image.new("RGB", (513, 297)).save(path))
+        self.client.download = AsyncMock(
+            side_effect=lambda item, path: Image.new("RGB", (513, 297)).save(path)
+        )
         self.store.client = AsyncMock(return_value=self.client)
         self.identity = str(uuid4())
 
@@ -125,12 +139,120 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
                 images.compile_image(invalid)
         for invalid in [
             {**self.graph, "foreign": {"class_type": "LoadImage", "inputs": {"image": "a.png"}}},
-            graph("flux2bf16", references=[{"file": "example.png", "width": 512, "height": 512}]),
+            graph("flux2bf16", references=[{"file": "/example.png", "width": 512, "height": 512}]),
             graph("zimage", loras=[{"name": "foo.safetensors", "strength": 1}]),
-            graph("flux2"),
+            graph("chatgpt"),
         ]:
             with self.assertRaises(ValueError):
                 images.compile_image(invalid)
+
+    def test_native_references_and_layer_delivery(self):
+        for model, count in {
+            "flux2": 4,
+            "flux2bf16": 4,
+            "flux3": 10,
+            "flux3bf16": 1,
+            "klein9b": 4,
+            "klein9bbf16": 2,
+            "qwen2511": 3,
+            "ph3edit": 8,
+            "qwen21edit": 10,
+            "flux2devedit": 3,
+            "flux3edit": 10,
+            "flux3editbf16": 2,
+        }.items():
+            edit = model not in ("flux2", "flux2bf16", "flux3", "flux3bf16")
+            refs = [{"file": f"ref_{i}.png", "width": 513, "height": 297} for i in range(count)]
+            with self.subTest(model=model):
+                shot = graph(
+                    model,
+                    operation="edit" if edit else "create",
+                    references=refs,
+                    image_layer_base={"layers": []} if edit else None,
+                    retain_layer_context=edit,
+                    shape="custom",
+                    width=1026,
+                    height=594,
+                    deliveryResolution="custom",
+                    processingResolution="manual",
+                )
+                compiled, report = images.compile_image(shot)
+                self.assertEqual(report["model"], model)
+                self.assertEqual(report["mediaCount"], count)
+                self.assertEqual(report["layered"], edit)
+                self.assertEqual(report["width"], 1026)
+                if edit:
+                    self.assertEqual(report["sourceWidth"], 513)
+                for node in shot.values():
+                    node.pop("_meta")
+                self.assertEqual(compiled, shot)
+                images._verify_models(compiled, inventory(shot))
+                shot["source_size"]["inputs"]["image"] = ["reference_2", 0]
+                with self.assertRaises(ValueError):
+                    images.compile_image(shot)
+
+    async def test_references_are_reviewed_and_bound_before_any_upload(self):
+        from PIL.PngImagePlugin import PngInfo
+
+        self.store.inputs.mkdir()
+        ref = self.store.inputs / "private.png"
+        metadata = PngInfo()
+        metadata.add_text("parameters", "private workflow")
+
+        def draw(colour):
+            Image.new("RGB", (513, 297), colour).save(ref, pnginfo=metadata)
+
+        draw("red")
+        shot = graph(
+            "qwen2511",
+            operation="edit",
+            references=[{"file": ref.name, "width": 513, "height": 297}],
+            image_layer_base={"layers": []},
+            retain_layer_context=True,
+            shape="custom",
+            width=1026,
+            height=594,
+            deliveryResolution="custom",
+            processingResolution="manual",
+        )
+        self.client._json.return_value = inventory(shot)
+        review = await self.store.review(shot)
+        self.assertEqual(review["sharedMediaCount"], 1)
+        self.assertGreater(review["sharedBytes"], 0)
+        self.client.upload.assert_not_called()
+        body = {
+            "graph": shot,
+            "fingerprint": review["fingerprint"],
+            "confirmUpload": True,
+            "confirmSpend": True,
+        }
+        draw("blue")
+        await self.store.begin(self.identity, body)
+        record = await self.finish()
+        self.assertEqual(record["status"], "failed")
+        self.client.upload.assert_not_called()
+        self.client.submit.assert_not_called()
+        self.identity = str(uuid4())
+        body["fingerprint"] = (await self.store.review(shot))["fingerprint"]
+
+        def upload(path, name):
+            self.assertNotIn("private", name)
+            with Image.open(path) as png:
+                self.assertEqual(png.getpixel((0, 0)), (0, 0, 255))
+                self.assertNotIn("parameters", png.info)
+            return "remote.png"
+
+        self.client.upload = AsyncMock(side_effect=upload)
+        self.client.status.return_value["outputs"].append({"node_id": "save_layer", "name": "layer.png"})
+        await self.store.begin(self.identity, body)
+        record = await self.finish()
+        self.assertEqual(record["status"], "succeeded", record)
+        self.client.upload.assert_awaited_once()
+        self.client.submit.assert_awaited_once()
+        submitted = self.client.submit.await_args.args[0]
+        self.assertEqual(submitted["reference_1"]["inputs"]["image"], "remote.png")
+        self.assertNotIn("private", json.dumps(submitted))
+        self.assertEqual(self.client.download.await_args.args[0]["node_id"], "save_layer")
 
     def test_route_names_match_the_client(self):
         routes = web.RouteTableDef()
@@ -141,6 +263,7 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
                 (verb, "/zura/studio/image/shared" + suffix)
                 for verb, suffix in [
                     ("GET", "/config"),
+                    ("GET", "/models"),
                     ("POST", "/preflight"),
                     ("POST", "/jobs/{identity}"),
                     ("GET", "/jobs/{identity}"),
@@ -199,9 +322,9 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_validation_recovers_original_without_resubmitting(self):
         body = await self.review()
         good = self.client.download.side_effect
-        self.client.download.side_effect = lambda item, path: Image.new("RGBA", (512, 297), (0, 0, 0, 0)).save(
-            path
-        )
+        self.client.download.side_effect = lambda item, path: Image.new(
+            "RGBA", (512, 297), (0, 0, 0, 0)
+        ).save(path)
         await self.store.begin(self.identity, body)
         record = await self.finish()
         self.assertTrue(record["canRecover"])

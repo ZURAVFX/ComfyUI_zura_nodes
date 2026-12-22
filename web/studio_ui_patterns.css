@@ -1,4 +1,5 @@
 /* Shared editor controls use the established Studio palette and composer layout. */
+@import "./studio_partner_workspace.css";
 #genj-studio{--zc-control-height:38px;--zc-primary-height:44px;--zc-prompt-min-height:56px}
 #genj-studio .zc-shared-composer textarea.zc-shared-prompt{box-sizing:border-box;min-height:var(--zc-prompt-min-height);max-height:144px;padding:10px 0;border:0;border-radius:0;background:transparent!important;color:var(--zc-text);font:inherit;line-height:1.5;resize:vertical}
 #genj-studio .zc-shared-composer textarea.zc-shared-prompt:focus-visible{outline:1px solid var(--gs-focus,var(--gs-accent));outline-offset:3px}

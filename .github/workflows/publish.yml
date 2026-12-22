@@ -249,6 +249,22 @@ jobs:
           python -m unittest discover -s tests -p 'test_director_shared*.py'
           python -m unittest discover -s tests -p 'test_shared_frames.py'
           python -m unittest discover -s tests -p 'test_shared_images.py'
+          python -m unittest discover -s tests -p 'test_shared_references.py'
+          python -m unittest discover -s tests -p 'test_shared_switchlight.py'
+          python -m unittest discover -s tests -p 'test_shared_plate.py'
+          python -m unittest discover -s tests -p 'test_private_ripple.py'
+          python -m unittest discover -s tests -p 'test_shared_ripple.py'
+          python -m unittest discover -s tests -p 'test_shared_paint_vfx.py'
+          python -m unittest discover -s tests -p 'test_partner_media.py'
+          python -m unittest discover -s tests -p 'test_video_credit_source.py'
+          node tests/test_studio_partner_workspace.mjs
+          node tests/test_studio_references_shared.mjs
+          node tests/test_studio_switchlight_shared.mjs
+          node tests/test_shared_plate.mjs
+          node tests/test_plate_partner.mjs
+          node tests/test_studio_plate_clean_scope.mjs
+          node tests/test_shared_ripple_and_paint.mjs
+          node tests/test_studio_video_credits.mjs
           node tests/test_director_credits.mjs
           node tests/test_director_ltx_credits.mjs
           node tests/test_studio_frames_credits.mjs

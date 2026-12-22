@@ -1,3 +1,5 @@
+import {matchesFrameEdit} from './studio_image_handoff_contract.js';
+import {SharedPlate} from './studio_shared_plate.js';
 import {ltxFirstFrameNotice} from './studio_ripple_recipes.js';
 import {AttachmentPreview,attachmentMediaURL,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {PlateInlineEditor} from './studio_plate_inline.js';
@@ -12,6 +14,7 @@ export class PlateSurface{
   this.root=d.createElement('div');this.root.className='zplate-surface';
   this.root.innerHTML=`<header class="zpx-header"><span data-plate-spec hidden></span><button data-plate-source>Open video</button><button data-plate-sequence>Image sequence</button><button data-plate-trim hidden>Trim clip</button><button data-plate-side-toggle aria-expanded="false">Layers &amp; settings</button><a data-plate-export hidden download>Export</a></header><nav class="zpx-rail" aria-label="Editing tools"><div data-plate-operations></div><div data-plate-brushes></div></nav><main class="zpx-stage"><div class="zpx-prompt"><textarea data-plate-prompt rows="2" placeholder="Describe your edit" aria-label="Describe your edit"></textarea><button type="button" data-plate-prompt-reference title="Add an extra reference image for inpainting control" hidden>Add reference</button><button data-plate-edit>Edit frame</button><button data-plate-new-edit hidden>New edit</button><button data-plate-retry hidden>Try again</button><button data-plate-run class="gs-primary">Generate video</button><button data-plate-stop hidden>Cancel run</button></div><div class="zpx-removal-flow" data-plate-removal-flow hidden></div><div class="zpx-view" data-plate-view></div><div class="zpx-status" data-plate-status role="status"></div><div data-plate-timeline></div></main><aside class="zpx-side zplate-sidebar"><div class="zpx-properties"><label>Model<select data-plate-model></select></label><div data-plate-image-resolution hidden></div><div class="zpx-processing" data-plate-processing hidden><div class="zpx-processing-heading"><label for="zpx-processing-mp">Processing resolution</label><output data-plate-processing-mp for="zpx-processing-mp"></output></div><input type="range" id="zpx-processing-mp" data-plate-megapixels min="0.2" step="0.05" aria-label="Video processing megapixels"><div class="zpx-processing-heading"><span data-plate-processing-size></span><button type="button" data-plate-processing-native title="Process at the source size, aligned to the model grid">Source size</button></div></div><div data-plate-references hidden><div class="zpx-references-head"><button type="button" data-plate-add-reference>Add reference</button><span data-plate-reference-count></span></div><input data-plate-reference-file type="file" accept="image/*" multiple hidden/><div data-plate-reference-list></div></div></div><details data-plate-image-settings hidden><summary>Image settings</summary><div data-plate-image-settings-body></div></details><div data-plate-account></div><div data-plate-setup></div><div data-plate-clean-controls hidden></div><div data-plate-layers></div><div data-plate-details></div></aside>`;
   this.$=key=>this.root.querySelector('[data-plate-'+key+']');
+  w.sharedPlate=new SharedPlate(this);
   this.sourceMenu=d.createElement('details');this.sourceMenu.className='zpx-source-menu';
   const sourceSummary=d.createElement('summary');sourceSummary.textContent='Options';sourceSummary.setAttribute('aria-label','Source options');
   const sourceActions=d.createElement('div');sourceActions.setAttribute('role','group');sourceActions.setAttribute('aria-label','Source actions');
@@ -77,7 +80,7 @@ export class PlateSurface{
   };this.$('sequence').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await w.pickSource('sequence');};this.$('trim').onclick=async()=>{if(plate.inline)await this.o.rippleImage.leave();if(!plate.inline)await(w.editor.stage==='trim'?w.editor.confirmClipTrim():w.editor.setStage('trim'));};
   this.$('prompt').oninput=()=>{const target=plate.inline?this.o.$('prompt'):!plate.usesVideoRunner()&&w.editor.stage==='clean'?w.editor.$('instruction'):w.$('prompt');target.value=this.$('prompt').value;target.dispatchEvent(new Event('input',{bubbles:true}));};
   this.$('edit').onclick=()=>plate.backToShot();
-  this.$('run').onclick=()=>{if(plate.inline){const request=this.o.rippleImage.request,item=this.o.items[this.o.selectedImage];if(request&&item&&item.ripple_guide===request.id){
+  this.$('run').onclick=()=>{if(plate.inline){const request=this.o.rippleImage.request,item=this.o.items[this.o.selectedImage];if(matchesFrameEdit(this.o,request,item)){
     const draft=plate.frameDraft;
     if(plate.propagation()&&draft?.error&&!draft.composed&&draft.item===item&&draft.request===request){
       plate.frameDraft=null;this.sync();return;
@@ -113,7 +116,7 @@ export class PlateSurface{
   for(const zone of [this.$('references'),this.root.querySelector('.zpx-prompt')]){zone.addEventListener('dragover',e=>{if(plate.usesVideoRunner()&&w.state.source){e.preventDefault();}});zone.addEventListener('drop',e=>{const files=[...(e.dataTransfer?.files||[])].filter(f=>/^image\//i.test(f.type)||/\.(png|jpe?g|webp)$/i.test(f.name||''));if(files.length&&plate.usesVideoRunner()&&w.state.source){e.preventDefault();e.stopPropagation();void this.uploadPlateReferences(files);}});}
   this.inlineEditor=new PlateInlineEditor(this);
   this.modelPicker=this.o.imageModelSetup?.attachPicker?.(this.$('model'),{
-   getDownloads:()=>this.plate.inline?this.o.imageModelSetup:(this.plate.runner?.modelDownloads||this.o.studio?.modelDownloads||this.o.imageModelSetup),
+   getDownloads:()=>this.plate.inline?(this.o.sharedImage?.active?null:this.o.imageModelSetup):(this.plate.runner?.modelDownloads||this.o.studio?.modelDownloads||this.o.imageModelSetup),
    resolveOption:val=>{
     if(this.plate.inline){
      const m=this.o.models.find(x=>x.id===val);
@@ -291,7 +294,7 @@ export class PlateSurface{
  }
  syncVideoProcessing(busy){
   const p=this.plate,w=this.w,control=this.$('processing'),slider=this.$('megapixels');
-  control.hidden=!!p.inline||!p.usesVideoRunner();
+  control.hidden=!!p.inline||!p.usesVideoRunner()||!!p.partnerActive?.();
   if(control.hidden)return;
   const {min,max}=p.processingRange(),{width,height,resolutionError}=p.processingSize(),hasSource=!!w.sourceInfo;
   slider.min=String(min);slider.max=String(max);slider.disabled=busy||!hasSource;
@@ -339,11 +342,13 @@ export class PlateSurface{
   this.$('edit').hidden=!editing;
   this.$('prompt').disabled=busy;this.$('edit').disabled=busy||!source;
   this.$('run').disabled=editing?o.$('generate').disabled:w.$('generate').disabled;
-  const request=o.rippleImage.request,item=o.items[o.selectedImage],ready=!!(editing&&request&&item&&item.ripple_guide===request.id);
+  const request=o.rippleImage.request,item=o.items[o.selectedImage],ready=editing&&matchesFrameEdit(o,request,item);
   this.$('new-edit').hidden=editing||!p.propagation()||!selectedAnchor?.layers?.length;this.$('new-edit').disabled=busy;
   const draft=ready?p.syncFrameDraft(request,item):null;
   if(ready)this.$('run').disabled=busy||!!draft?.pending;this.$('retry').hidden=!ready;this.$('retry').disabled=busy||!!draft?.pending||o.$('generate').disabled;this.$('stop').hidden=!cancellable;this.$('stop').disabled=false;this.$('run').hidden=cancellable||removal&&w.editor.stage!=='render';
-  this.$('run').textContent=busy?'Working…':ready?(draft?.error&&!draft.composed?'Retry layer setup':'Save frame edit'):editing?'Generate frame edit':w.$('generate').textContent;
+  const frameCloud=editing&&o.sharedImage?.active;
+  this.$('retry').textContent=frameCloud?'Review another edit':'Try again';
+  this.$('run').textContent=busy?'Working…':ready?(draft?.error&&!draft.composed?'Retry layer setup':'Save frame edit'):editing?(frameCloud?o.$('generate').textContent:'Generate frame edit'):w.$('generate').textContent;
   const propagation=!editing&&p.propagation();
   const pendingImport=propagation&&selectedAnchor?.frame===w.playhead&&!!w.editor.candidate?.review;
   const hasEditedFrame=propagation&&p.config().anchors.length>0;
@@ -352,15 +357,20 @@ export class PlateSurface{
    if(!w.state.clipTrimConfirmed)this.keyframeAction='trim';
    else if(pendingImport)this.keyframeAction='review';
    else if(!hasEditedFrame)this.keyframeAction='edit';
-   else if(p.runner?.availability?.ready===false)this.keyframeAction='setup';
+   else if(!p.sharedActive?.()&&!p.privateActive?.()&&!p.partnerActive?.()&&p.runner?.availability?.ready===false)this.keyframeAction='setup';
   }
   if(h3Masked&&source&&!busy){
    if(!w.state.clipTrimConfirmed)this.keyframeAction='trim';
-   else if(p.runner?.availability?.route==='h3_plate_fill'&&p.runner.availability.ready===false)this.keyframeAction='setup';
+   else if(!p.privateActive?.()&&!p.partnerActive?.()&&p.runner?.availability?.route==='h3_plate_fill'&&p.runner.availability.ready===false)this.keyframeAction='setup';
   }
   if(this.keyframeAction){
    this.$('run').disabled=false;
    this.$('run').textContent={trim:'Confirm clip range',review:'Use imported edit',edit:p.firstFrameOnly?.()?'Edit first frame':'Edit keyframe',setup:'Set up video model'}[this.keyframeAction];
+  }
+  w.sharedPlate?.sync(removal,busy);
+  if(editing){
+    this.$('stop').textContent=o.$('cancel')?.textContent||'Cancel run';
+    this.$('stop').disabled=!!o.$('cancel')?.disabled;
   }
   const review=w.editor.importReview;
   review.querySelector('strong').textContent=propagation?'Review imported frame':'Changes outside the repair area';
@@ -370,9 +380,10 @@ export class PlateSurface{
   review.hidden=editing||propagation&&!pendingImport||w.editor.stage!=='clean'||!w.editor.candidate?.review;
   this.$('edit').textContent='Back to video';this.$('edit').title='Leave the frame editor without starting a video render';
   this.$('new-edit').textContent='Add another edit';this.$('new-edit').title='Create another image edit layer on the selected frame';
-  const choices=editing?o.models.filter(m=>m.edit).map(m=>[m.id,m.apiModel?m.name+' · API key':m.provider?m.name+' · Browser sign-in':m.name]):p.videoModelChoices();
+  const choices=editing?o.models.filter(m=>m.edit).map(m=>[m.id,m.apiModel?m.name+' · API key':m.provider?m.name+' · Browser sign-in':frameCloud&&o.sharedImage.status?.models?m.name+(o.sharedImage.status.models.includes(m.id)?' · Cloud':' · Unavailable'):m.name]):p.videoModelChoices();
   if(!choices.length)choices.push([o.$('model').value||'loading','Loading models…']);const signature=JSON.stringify(choices);if(signature!==this.modelSignature){this.modelSignature=signature;this.$('model').replaceChildren(...choices.map(([value,label])=>{const option=this.root.ownerDocument.createElement('option');option.value=value;option.textContent=label;return option;}));}
   this.$('model').value=editing?o.$('model').value:p.videoModel();this.$('model').hidden=false;this.$('model').disabled=busy||(editing&&!o.models.length)||!editing&&p.legacyH3Remove();this.$('image-resolution').hidden=!editing;
+  this.$('model').closest('label').hidden=!editing&&!!p.partnerActive?.();
   this.syncVideoProcessing(busy);
   this.surfaceLock.hidden=!h3Masked||p.action!=='paint';
   this.surfaceLockInput.checked=w.state.plateH3LockSurface===true;
@@ -404,6 +415,7 @@ export class PlateSurface{
   }
   const draftEditor=this.syncDraftLayers(draft,busy);
   const status=editing?o.$('message').textContent:w.$('message').textContent;
+  const cloudHint=frameCloud&&!busy&&!ready?o.$('image-action-hint')?.textContent:'';
   const videoGuidance={
    trim:'Confirm the clip range before editing a keyframe.',
    review:'Confirm the imported image to use it as your video guide.',
@@ -411,7 +423,7 @@ export class PlateSurface{
    setup:'Complete the video model setup to generate the clip.'
   }[this.keyframeAction]||(!editing&&this.$('run').disabled&&(propagation||h3Masked)&&!busy?w.$('note').textContent:'');
   const guidance=editing&&!busy&&ready?(draft?.error||(draft?.pending?'Updating the layer preview…':'Adjust the layers, then choose Save frame edit.')):'';
-  this.$('status').textContent=[status||guidance||videoGuidance,p.firstFrameOnly?.()&&source?ltxFirstFrameNotice(w.state.startFrame):''].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' ');
+  this.$('status').textContent=[status||guidance||cloudHint||videoGuidance,p.firstFrameOnly?.()&&source?ltxFirstFrameNotice(w.state.startFrame):''].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' ');
   this.$('status').hidden=!this.$('status').textContent;
   this.inlineEditor?.sync();this.modelPicker?.sync();this.syncLayerDisclosures(draftEditor||w.editor);
   const repaired=!!w.editor.selected()?.layers?.length;

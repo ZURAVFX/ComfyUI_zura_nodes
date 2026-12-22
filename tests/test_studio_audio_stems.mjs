@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {buildStemGraph,parseStemOutput,DEFAULT_STEM_OVERLAP,StemWorkspace} from '../web/studio_audio_stems.js';
+import {setImmediate as settle} from "node:timers/promises";
+import {buildCloudStemGraph,cloudStemRate,buildStemGraph,parseStemOutput,DEFAULT_STEM_OVERLAP,StemWorkspace} from '../web/studio_audio_stems.js';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {studioWorkspaceBusy,resetStudioWorkspace} from '../web/studio_restart.js';
 import {inspectStudioGraph} from '../web/studio_graph_view.js';
@@ -32,3 +33,77 @@ assert.equal(await resetStudioWorkspace(owner),true);
 assert.equal(ui.result,null);
 assert.equal(ui.$('result').hidden,true);
 assert.equal(ui.$('overlap'),null,'Studio uses the default without exposing an overlap control');
+
+
+const partner='ByteDanceSeedAudio15StemSeparation';
+const cloudGraph=buildCloudStemGraph('zura_stem_inputs/test.wav',42);
+assert.equal(cloudGraph.split.class_type,partner);
+assert.deepEqual(cloudGraph.save.inputs,{vocals:['split',0],effects:['split',1],music:['split',2]});
+const labels=['vocals','effects','music'];
+const cloudFiles=labels.map(role=>({...files[0],filename:role+'.wav'}));
+const output={outputs:{save:{audio:cloudFiles}}};
+assert.equal(parseStemOutput(output,true),cloudFiles);
+assert.equal(parseStemOutput(output),null);
+assert.equal(parseStemOutput({outputs:{save:{audio:[...cloudFiles].reverse()}}},true),null);
+const info={
+  [partner]:{api_node:true,input:{required:{audio:['AUDIO'],seed:['INT']}},output:labels.map(()=>'AUDIO'),output_name:labels,
+    price_badge:{expr:JSON.stringify({type:'usd',usd:0.2145,format:{suffix:'/minute'}})}},
+  LoadAudio:{},ZuraSaveDialogueStems:{output_node:true,input:{required:Object.fromEntries(labels.map(label=>[label,['AUDIO']]))}}
+};
+assert.equal(cloudStemRate(info),0.2145);
+assert.throws(()=>cloudStemRate({...info,[partner]:{...info[partner],price_badge:null}}),/price/);
+assert.throws(()=>cloudStemRate({...info,[partner]:{...info[partner],output_name:[...labels].reverse()}}),/Enable/);
+
+globalThis.location=new URL('http://127.0.0.1:8188/');
+const storage=new Map();
+globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+const fake=document.createElement.bind(document);
+document.createElement=tag=>{
+  const el=fake(tag);
+  if(tag==='dialog'){
+    el.showModal=()=>el.setAttribute('open','');
+    el.close=value=>{el.returnValue=value;el.dispatchEvent(new document.defaultView.Event('close'));};
+  }
+  return el;
+};
+const sent=[];
+let session='test-session';
+const api={apiURL:path=>path,getRequestAuthHeaders:async()=>({authorization:'Bearer '+session}),
+  async fetchApi(path,opts){
+    const ok=data=>({ok:true,json:async()=>data});
+    if(path.startsWith('/object_info/'))return ok(info);
+    if(path==='/upload/image')return ok({name:opts.body.get('image').name,type:'input',subfolder:'zura_stem_inputs'});
+    if(path==='/zura/audio/stems/inspect')return ok({seconds:60,bytes:4});
+    if(path==='/prompt'){sent.push(JSON.parse(opts.body));throw Error('Network failure');}
+    if(path==='/queue')return ok({queue_running:[[0,sent[0].prompt_id]],queue_pending:[]});
+    if(path.startsWith('/history/'))return ok({[sent[0].prompt_id]:{...output,status:{completed:true,status_str:'success'}}});
+    throw Error('Unexpected endpoint '+path);
+  }};
+const paid=new StemWorkspace({...owner,api,storage:localStorage,studio:{host:{kind:'comfy'}}});
+paid.startPolling=()=>{};
+assert.equal(paid.cloud,false);
+paid.select(true);await settle();
+assert.ok(paid.ready,paid.setupReason);
+Object.defineProperty(paid.$('file'),'files',{value:[new File(['test'],'dialogue.wav')]});
+let run=paid.generate();await settle();
+let dialog=document.querySelector('dialog');
+assert.match(dialog.textContent,/0.2145/);
+assert.match(dialog.textContent,/MP3 copy/);
+dialog.close('cancel');await run;
+assert.equal(sent.length,0);
+run=paid.generate();await settle();
+session='changed';document.querySelector('dialog').close('send');await run;
+assert.equal(sent.length,0);
+await paid.check();
+run=paid.generate();await settle();
+document.querySelector('dialog').close('send');await run;
+assert.equal(sent.length,1);
+assert.ok(paid.pendingSubmission?.config.comfyCredits);
+assert.ok(!JSON.stringify([...storage]).includes('changed'));
+await paid.poll();
+assert.equal(paid.job.id,sent[0].prompt_id);
+await paid.poll();
+assert.equal(sent.length,1);
+assert.equal(paid.result,cloudFiles);
+assert.equal(paid.$('result').querySelectorAll('section:not([hidden])').length,3);
+console.log('Local and Cloud stems, reviewed price, account changes, recovery and three WAVs passed.');

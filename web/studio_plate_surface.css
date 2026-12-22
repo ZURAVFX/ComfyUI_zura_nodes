@@ -262,3 +262,5 @@
 
 #genj-studio .zpx-stage>.zp-editor-import-review{flex:none;margin:0;padding:10px 12px;font-size:13px}
 #genj-studio .zpx-stage>.zpx-status{flex:none;margin:0}
+#genj-studio .zpx-cloud-menu{width:auto;min-width:0;max-width:148px;height:32px;font-size:12px;padding:0 5px;background:var(--gs-input);color:var(--zc-text);border:1px solid var(--gs-line);border-radius:6px}
+@media(max-width:760px){#genj-studio .zpx-header:has(.zpx-cloud-menu:not([hidden])){overflow-x:auto}#genj-studio .zpx-cloud-menu{max-width:112px}}

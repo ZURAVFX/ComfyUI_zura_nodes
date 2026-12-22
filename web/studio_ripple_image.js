@@ -1,4 +1,4 @@
-import {captureAEGuideParent,sameAEGuideParent} from './studio_image_handoff_contract.js';
+import {captureAEGuideParent,sameAEGuideParent,matchesFrameEdit} from './studio_image_handoff_contract.js';
 import {workspaceStorage} from './studio_storage.js';
 // Ripple borrows the ordinary Image workspace, including local models and
 // browser sign-in providers. Only a result belonging to this keyframe returns.
@@ -16,7 +16,7 @@ export class RippleImageHandoff {
   key(workspace,anchor){return JSON.stringify([workspace.source?.path,workspace.revision,workspace.state.engine,anchor.id,anchor.frame]);}
   current(request){const w=request?.workspace;return !!w&&sameAEGuideParent(request.aeParent,this.owner,w)&&this.key(w,request.anchor)===request.key&&w.anchors().includes(request.anchor);}
   persist(request){
-    const w=request.workspace,value={version:1,intent:w.intent||'edit',id:request.id,source:w.source.path,engine:w.state.engine,anchorId:String(request.anchor.id),frame:request.anchor.frame,width:request.width,height:request.height,aeParent:request.aeParent||null,previous:request.previous};
+    const w=request.workspace,value={version:1,intent:w.intent||'edit',id:request.id,source:w.source.path,engine:w.state.engine,anchorId:String(request.anchor.id),frame:request.anchor.frame,frameInput:request.frameInput,width:request.width,height:request.height,aeParent:request.aeParent||null,previous:request.previous};
     try{this.storage.setItem(HANDOFF_KEY,JSON.stringify(value));this.stored=value;return true;}catch{return false;}
   }
   clear(){this.owner.plate?.exitInlineImage();this.request=null;this.stored=null;++this.revision;try{this.storage.removeItem(HANDOFF_KEY);}catch{}if(this.banner)this.banner.hidden=true;}
@@ -61,7 +61,7 @@ export class RippleImageHandoff {
       const upload=await o.api.fetchApi('/upload/image',{method:'POST',body:form});check();const image=await upload.json();check();if(!upload.ok||!image.name)throw Error(image.error||'Could not prepare the frame for editing.');
       await o.imageArea?.flush();check();
       const previous={config:o.config(),selectedFile:o.items[o.selectedImage]?.file||null};
-      this.request={id:crypto.randomUUID(),aeParent,workspace,anchor,key,width:workspace.source.width,height:workspace.source.height,previous,preparing:true};
+      this.request={id:crypto.randomUUID(),aeParent,workspace,anchor,key,frameInput:(image.subfolder?image.subfolder+'/':'')+image.name,width:workspace.source.width,height:workspace.source.height,previous,preparing:true};
       if(!this.persist(this.request)){this.clear();throw Error('Browser storage is unavailable. Free storage before editing a tracked keyframe.');}
       const request=this.request;o.show('image');if(!o.models.length)void o.loadModels();this.check(request);
       await o.setImageOperation('edit',{useCanvas:false});this.check(request);
@@ -90,7 +90,7 @@ export class RippleImageHandoff {
     const label=(request.workspace?.intent||request.intent)==='relight'?'Relight':this.owner.plate?'video edit':'Ripple';this.banner.querySelector('[data-ripple-return]').textContent='Back to '+label;this.banner.querySelector('[data-ripple-use]').textContent=label==='Relight'?'Use lighting frame':'Use edited frame';this.banner.querySelector('span').textContent=label==='Relight'?'Adjust the lighting, then return to Relight. Painting an area is optional.':this.owner.plate?.action==='paint'?'Draw a guide, then describe how AI should refine it.':'Select an edit area or use the whole frame.';this.banner.hidden=o.mode!=='image';this.banner.querySelector('[data-ripple-image-title]').textContent=`Edit frame ${request.anchor?.frame??request.frame}`;
     const item=o.items[o.selectedImage],busy=this.importing||this.imageBusy();
     this.banner.querySelector('[data-ripple-return]').disabled=busy;
-    this.banner.querySelector('[data-ripple-use]').textContent=label==='Relight'?'Use lighting frame':'Use edited frame';this.banner.querySelector('[data-ripple-use]').disabled=busy||!this.request||!this.current(this.request)||item?.ripple_guide!==request.id;this.owner.plate?.syncInlineImage(request);
+    this.banner.querySelector('[data-ripple-use]').textContent=label==='Relight'?'Use lighting frame':'Use edited frame';this.banner.querySelector('[data-ripple-use]').disabled=busy||!this.request||!this.current(this.request)||!matchesFrameEdit(o,request,item);this.owner.plate?.syncInlineImage(request);
   }
   async resultFile(request,item){
     const o=this.owner;
@@ -105,7 +105,7 @@ export class RippleImageHandoff {
   async useResult(){
     await this.resume();
     const o=this.owner,request=this.request,item=o.items[o.selectedImage];
-    if(!request||this.importing||this.imageBusy()||item?.ripple_guide!==request.id)return;
+    if(!request||this.importing||this.imageBusy()||!matchesFrameEdit(o,request,item))return;
     this.importing=true;o.render();this.syncImageUI();
     try{
       const plate=request.workspace.platePrimary&&o.plate;
@@ -115,6 +115,7 @@ export class RippleImageHandoff {
       // Use the selection that belonged to the generation, even after revising a paint draft.
       const editArea=Object.hasOwn(item,'edit_area')?item.edit_area:o.imageArea?.config?.();
       request.anchor.image_references=o.references.slice(1).map(ref=>({...ref}));
+      if(!matchesFrameEdit(o,request,item))throw Error('The frame or its layers changed. Reopen the frame before saving.');
       if(plate)plate.commitFrameLayers(request.anchor,draft);
       else await request.workspace.importAnchorFile(request.anchor,file,()=>this.check(request));
       this.check(request);

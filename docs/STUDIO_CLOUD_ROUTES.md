@@ -1,17 +1,61 @@
-# Studio cloud routes
+# Local and Cloud in Zura Studio
 
-Studio can run a locally assembled workflow, call a specific hosted model, or prepare a workflow for a compatible cloud worker. Each option supports different inputs. **An installed API node alone does not mean Studio can reproduce the shot.**
+Open Studio on the computer running ComfyUI. Pick a task and choose **Local** or **Cloud**. Local uses your installed models. Cloud keeps the local draft and shows the controls the selected service accepts. Review the model, media, range and cost before confirming. Changing the switch alone never starts a render.
 
-## Choosing a route
+## Which connection do I need?
 
-- **Create image**. Select Z-Image Turbo or FLUX.2 Klein 9B BF16 for prompt-only shared generation. Studio matches the local graph, seed and output size. Edits, references, LoRAs and HDR require their own local workflows.
+- **Hosted models** use your ComfyUI sign-in and Comfy Credits. Enable partner nodes in ComfyUI. Studio checks the installed model interface and price before offering a paid render. An estimate is not a spending limit.
+- **Shared Cloud** uses the [Comfy CLI connection](DIRECTOR_COMFY_CLOUD.md#connect-once) on the machine running ComfyUI. Check the workspace matches the one you want to charge. The shared queue bills for execution time. The final cost is unknown before rendering. Some recipes need a specific model imported into the Cloud Model Library.
+- **Private worker** uses a separately configured deployment. GPU and storage charges can apply, including storage while idle. See [private Plate setup](DEPLOY_PLATE.md) and [Director workers](DEPLOY_DIRECTOR.md). Selecting a worker never provisions it.
+- Browser sign-ins and the direct OpenAI API use their own accounts. Comfy Credits apply only to the routes labelled for them.
 
-- **Director, full timeline**. Use [Shared timeline](DIRECTOR_COMFY_CLOUD.md) for supported H3 and LTX 2.5 image, motion, direction and sound cues. Review the files and credit use before submission. A private worker is optional.
-- **Director, simpler shots**. H3 and LTX 2.5 each have their own hosted text and still-image inputs. Review the selected model, duration, rate, frame size and cost before sending anything. A standalone audio-to-video node cannot represent a timeline containing several timed audio edits.
-- **First and last frame**. Choose Shared Cloud for native H3, LTX 2.5 or Wan 2.2 with plain SDR endpoint images. Wan is silent. Use Local for audio guides, extra LoRAs, HDR, fast or two-stage variants. Hosted H3 and LTX are separate provider recipes with their own timing and resolution limits.
-- **Viewport to Render** supports direct H3 reference shots and LTX Layout to Render through Comfy Router. Use Local for H3 depth and clay guides. The hosted LTX route can use a clay layout with a finished look.
-- **Other workflows**. Treat a graph handoff as a compatibility check until the target environment has run that exact recipe. A remote service with a similar name can have different controls, prices and outputs. Never swap a model or drop timeline or delivery settings to clear a blocker.
-- **External accounts**. Studio's browser connectors and direct OpenAI API options use their own accounts. This includes a starting image created by those providers for a local video. Seedance uses separate paid draft and final stages when selected. SwitchX has an experimental Google Colab path. Neither replaces the selected local engine automatically.
+If a submission loses its connection, keep its receipt and check the original job in ComfyUI or Comfy Cloud history. Recovery looks up the existing request. Stopping tracking does not cancel work. Keep the original inputs available for local delivery.
+
+## Add, Remove and Replace
+
+Choose **Video > Add, remove & replace**. Choose the operation and confirm the clip range. You can edit a frame locally or with Cloud and save it before rendering the video. For Cloud frame edits Studio sends the whole frame, including any painted guide and chosen references. The local compositor applies your selection and feather. Use Local for Smart Crop.
+
+For **Add** or **Replace**, choose Cloud and then a method.
+
+| Method | When to use it | What goes to Cloud |
+| --- | --- | --- |
+| Runway Aleph 2 | Up to five edited frames anywhere in a 2–30 second clip at up to 30 fps | Silent trim, prompt and full-size SDR edits timed in seconds |
+| LTX Shot Edit | Up to ten edited frames in a clip of at most 241 frames at 20–30 fps and up to 1080p | Silent trim, prompt and full-size edits at exact frame indices |
+| Shared LTX Ripple | A single edit at the start of the trim, with the Ripple v11 adapter in your Cloud library | Prepared silent guide and native LTX workflow |
+| Private worker | H3 timed or masked work, or LTX first-frame propagation using Studio's own recipe | Prepared float32 guides and the reviewed workflow |
+
+The timeline uses source frames. With a trim starting at frame 20, an edit at frame 38 is guide frame 18. At 24 fps Aleph receives 0.75 seconds. Timing tells the model where to apply a guide. The generated image can vary and hosted edits can affect the whole frame. Review shows which edits will be sent. Audio is restored locally.
+
+For **Remove**, select a targeted repair or a full clean plate. Tracking, mask corrections and final compositing stay local. Shared uses 8-bit guides. Targeted repair offers Cloud stock Obscura or the pinned Studio Obscura v1 adapter. The full clean plate requires the LTX 2.5 Clean Plate adapter. A private worker accepts lossless float32 guides. Legacy H3 Remove projects retain their local workflow.
+
+## Other workspaces
+
+| Studio task | Cloud option | Difference to check |
+| --- | --- | --- |
+| Create or edit an image | Shared Z-Image, FLUX, Qwen and P-H3 recipes | The catalogue checks the exact files. Unavailable models stay labelled. Local handles layers, custom LoRAs and HDR delivery. |
+| Panorama and HDRI | Shared SDR panorama guide using compatible image models | The Klein panorama adapter may require an import. Lighting and EXR export run locally. |
+| Character replacement | MiniMax H3 Max Recast | One photo per person, up to four people, 5–30 seconds and no shot longer than 15 seconds. Use Local for head-only masks or a new performance. |
+| Environment Swap and SwitchX | Beeble SwitchX | Automatic subject selection, optional look image and up to 240 frames. Use Local for pinned guides, manual mattes and detail passes. |
+| Change camera angle | MiniMax H3 Max Camera | Animate an orbit from one selected frame. The result has a new performance. Use Local for tracked camera reprojection. |
+| Relight | Runway Aleph 2, LTX Shot Edit and shared LTX Ripple | Choose H3 or LTX in Relight for timed Cloud lighting frames. From Wan the hosted route uses one relit opening frame. |
+| Face Fix | HitPaw Portrait Restore | Whole-shot restoration at source size. Specific face tracks and reference portraits require Local. |
+| Watermark removal | Bria Video Eraser | Full-length matching mask video, 20–30 fps, clips up to 5.1 seconds. Bria may shorten the result. |
+| Extract alpha | LTX Alpha Gen | Up to 145 frames and 10 seconds, subject to the pixel budget. Studio applies the matte to the source locally. |
+| Extract passes | Single roto, normals or relative depth pass | Use Local for combined passes, metric depth or image sequences. |
+| SwitchLight passes | Shared NormalCrafter | Normals only. Local opens the original graph. Depth and roto remain bypassed in that graph. |
+| Frame interpolation | Shared FILM or RIFE | The selected multiplier and frame rate determine duration. Sound stays local. |
+| Upscale video | LTX Upscale | Fit within 1080p, 4K or 8K. Choose MP4 or ProRes within the local conversion budget. The selected clip includes audio. |
+| Extend length | MiniMax H3 Max Extend | The selected video and sound go to the provider. The result includes the original portion rendered again plus 1–15 new seconds. |
+| Frame extension | MiniMax H3 Max Reframe | Automatic placement in the chosen aspect ratio. Use Local for manual placement and protection. |
+| Convert to HDR | LTX SDR to HDR | 10-bit BT.2020 HLG with locally restored sound. Native HDR inputs and float EXR exports require Local. |
+| Paint VFX | Shared LTX 2.5 | Import the exact AInVFX fluid adapter. Sparse painted controls retain their frame positions. |
+| Reference to video | Shared H3 Ref2VA | Standard uses 20 steps. Turbo needs the eight-step adapter. Cloud uses the ordered pictures and trimmed motion and audio references you review. Local OmniRef remains a separate choice. |
+| Separate stems | ByteDance Seed Audio 1.5 | Uploads MP3 audio of 2 seconds to 6 minutes and returns vocals, effects and music as WAVs. Local Gabox FV4 separates vocals and instrumental. |
+| Director | [Shared timeline](DIRECTOR_COMFY_CLOUD.md), hosted endpoint shots or private worker | Review the full cues, model and optional precision settings. |
+| First & last frame | Shared H3, Wan or LTX plus hosted H3 and LTX | Use Local for extra LoRAs, HDR and unsupported guide or multi-stage settings. Wan is silent. |
+| Viewport to Render | H3 direct or LTX Layout to Render | Use Local for depth and precision controls. |
+
+New Cloud routes require the current Zura frontend and backend together. Availability varies with the installed partner nodes, account and model library. The After Effects handoff retains its own local frame and colour contracts. No paid render is part of installation.
 
 ## LTX Viewport with Comfy Credits
 
@@ -23,20 +67,9 @@ Studio can run a locally assembled workflow, call a specific hosted model, or pr
 
 Use Local for a separate original footage reference, pose guidance, HDR, extra LoRAs or a different finished-frame position. Local LTX also requires ComfyUI-LTXVideo and Video Helper Suite. The hosted option requires FFmpeg, partner nodes enabled and a signed-in account. It does not provision a deployment. Live pricing was checked with synthetic inputs. Paid LTX Viewport delivery remains unverified.
 
-## Coverage
+## Verification
 
-The review catalogue tracks **55 release IDs**, including parent workflows and their variants. The machine-readable list is in [studio_render_routes.js](../web/studio_render_routes.js). Each row includes a route type, a Credits assessment, a deployment assessment, a reason and any relevant partner class names.
-
-| Workspace | Shared Cloud | Other hosted routes |
-| --- | --- | --- |
-| Director | H3 and LTX 2.5 timelines | H3 and LTX prompt or endpoint shots |
-| First & Last Frame | H3, LTX 2.5, Wan 2.2 | Hosted H3 and LTX endpoint shots |
-| Create image | Z-Image Turbo and FLUX.2 Klein 9B BF16 | Separate website or API providers use their own accounts |
-| Viewport to Render | Local graphs for precise controls | H3 Flexible camera and LTX Layout to Render |
-
-The shared route requires a [one-time connection](DIRECTOR_COMFY_CLOUD.md#connect-once). The cloud catalogue is checked again before sending media. The same recipe can produce different pixels across hardware. Network transfers, model loading and the queue all affect elapsed time.
-
-## Release verification
+The new routes were checked with installed ComfyUI schemas, a read-only shared catalogue, synthetic inputs and simulated job responses. Private worker profiles were built and validated offline. Live paid renders, deployment compatibility, visual fidelity and final charges still need verification. The prior measurements below apply only to Director.
 
 A paired 101-frame Director shot at 512 × 288 and 24 fps used the same synthetic source, direction, timed motion guide, sound cue and seed on local RTX 4080 and shared Cloud. Both engines delivered 101-frame ProRes 4444 files with the same 185,587 PCM samples per channel after local soundtrack restoration. Mean absolute RGB differences across all frames were 0.32 for H3 and 1.26 for LTX on a 0–255 scale. Shared receipt times from submission to saved result were about 19 and 14 seconds, compared with 31 and 33 seconds in the local API proxy. These measurements exclude preflight and input uploads. This is one small test per engine, not a guarantee of faster delivery or better image quality.
 
