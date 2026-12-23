@@ -62,6 +62,33 @@ class FaceFixTests(unittest.TestCase):
         stitch=fix.ZuraFaceFixStitch()
         self.assertEqual(stitch.check_lazy_status(frames,masks,transform,None),[])
         self.assertIs(stitch.stitch(frames,masks,transform,None)[0],frames)
+        self.assertEqual(stitch.check_lazy_status(frames,masks,transform,None,preserve_expression=True),[])
+        self.assertIs(stitch.stitch(frames,masks,transform,None,preserve_expression=True)[0],frames)
+
+    def test_expression_protection_rejects_changed_features_but_allows_aligned_detail(self):
+        frames=torch.full((5,416,160,3),.5)
+        masks=torch.zeros(frames.shape[:3])
+        masks[:,80:116,60:96]=1
+        with patch.object(fix,"CROP",90):
+            crops,_,transform,_=fix.ZuraFaceFixCrop().prepare(frames,masks)
+        # Two alternating rows of texture have zero mean, as do the two
+        # displaced high-contrast features. Exposure matching should be neutral.
+        crops[:,34:36,34:56]+=.02
+        crops[:,36:38,34:56]-=.02
+        crops[:,46:54,34:42]-=.30
+        crops[:,46:54,48:56]+=.30
+        stitch=fix.ZuraFaceFixStitch()
+        self.assertFalse(stitch.INPUT_TYPES()['optional']['preserve_expression'][1]['default'])
+        self.assertEqual(stitch.check_lazy_status(frames,masks,transform,None,True),["repaired"])
+        original=stitch.stitch(frames,masks,transform,crops)[0]
+        self.assertTrue(torch.equal(original,stitch.stitch(frames,masks,transform,crops,False)[0]))
+        protected,report=stitch.stitch(frames,masks,transform,crops,True)
+        self.assertEqual(report,'Repaired 5 of 5 frames.')
+        self.assertTrue(torch.equal(protected[masks==0],frames[masks==0]))
+        self.assertGreater(float(protected[0,88,78,0]),.518)
+        self.assertLess(float(original[0,103,71,0]),.21)
+        self.assertGreater(float(protected[0,103,71,0]),.499)
+        self.assertTrue(torch.equal(protected[0],protected[-1]))
 
     def test_source_scope(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:

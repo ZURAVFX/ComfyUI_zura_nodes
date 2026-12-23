@@ -27,7 +27,7 @@ export function plateH3Availability(info, timedGuide, action) {
   return {ready: missing.length === 0, missing};
 }
 
-export function plateH3Validation(c) {
+export function plateMaskValidation(c) {
   if (!c.mask && !(c.maskProject && Number.isInteger(c.maskRevision))) return 'Select or import a mask for the area to edit.';
   if (Array.isArray(c.maskCoverage)) {
     const covered = new Set(c.maskCoverage);
@@ -35,6 +35,12 @@ export function plateH3Validation(c) {
       if (!covered.has(frame)) return 'Track the mask or mark it absent through the selected clip.';
     }
   }
+  return '';
+}
+
+export function plateH3Validation(c) {
+  const error = plateMaskValidation(c);
+  if (error) return error;
   if (c.plateAction === 'paint') {
     if (!c.plateH3Reference) return 'Add an edited reference frame showing what you want to add.';
     if (!Number.isInteger(c.plateH3ReferenceFrame)) return 'Use an edited frame that matches the original footage dimensions.';
@@ -46,7 +52,7 @@ export function plateH3Validation(c) {
   return '';
 }
 
-export function addPlateH3Source(add, c) {
+export function addPlateH3Source(add, c, deliveryMatte = false) {
   const projectMask = c.maskProject && Number.isInteger(c.maskRevision);
   const addition = c.plateAction === 'paint';
   const mask = projectMask ? add('mask', 'ZuraPaintoutMaskSource', {
@@ -56,9 +62,9 @@ export function addPlateH3Source(add, c) {
     plate_path: c.source, mask_path: mask, colour_space: c.sourceColour || 'auto',
     start_frame: c.startFrame, frame_count: c.frameCount, sequence_fps: c.sequenceFps,
     context_pixels: 128, max_crop_side: addition ? Math.max(128, c.width, c.height) : 768,
-    repair_grow: 0, feather_pixels: 0, processing_mode: 'SDR (sRGB)',
+    repair_grow: 0, feather_pixels: deliveryMatte ? 5 : 0, processing_mode: 'SDR (sRGB)',
     framing_mode: addition ? 'Smart crop (experimental)' : 'Full frame (stretch to working size)',
-    render_width: c.width, render_height: c.height, mask_black_floor: .04,
+    render_width: c.width, render_height: c.height, ...(deliveryMatte ? {} : {mask_black_floor: .04}),
   }, 'Preparing the source clip and moving mask');
 }
 

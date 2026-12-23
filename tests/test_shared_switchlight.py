@@ -81,22 +81,42 @@ class SwitchLightTests(unittest.IsolatedAsyncioTestCase):
     def test_shared_depth_is_a_bounded_relative_video(self):
         graph = {"switchlight": {**self.graph["switchlight"], "pass": "depth"}}
         report = jobs._describe(graph, self.root)
-        self.assertEqual(report["models"], ["Depth Anything V3 Large"])
+        self.assertEqual(report["models"], ["Depth Anything 3 Base"])
         workflow, files, _ = jobs.compile_shot(graph, self.root, self.root, {})
         self.assertNotIn("normals", workflow)
-        self.assertEqual(
-            workflow["depth_model"]["inputs"]["model"], "da3_large.safetensors"
-        )
-        self.assertEqual(workflow["depth"]["class_type"], "DepthAnythingV3_MultiView")
-        self.assertEqual(workflow["depth"]["inputs"]["normalization_mode"], "V2-Style")
-        self.assertEqual(workflow["restore"]["inputs"]["image"], ["depth", 0])
+        self.assertNotIn("ImageScale", report["nodes"])
+        self.assertEqual(workflow["depth_model"]["class_type"], "LoadDA3Model")
+        self.assertEqual(workflow["depth_model"]["inputs"], {
+            "model_name": "depth_anything_3_base.safetensors",
+            "weight_dtype": "default",
+        })
+        self.assertEqual(workflow["depth"]["class_type"], "DA3Inference")
+        self.assertEqual(workflow["depth"]["inputs"], {
+            "image": ["source", 0],
+            "da3_model": ["depth_model", 0],
+            "resolution": 504,
+            "resize_method": "upper_bound_resize",
+            "mode": "multiview",
+            "mode.ref_view_strategy": "saddle_balanced",
+            "mode.pose_method": "cam_dec",
+        })
+        self.assertEqual(workflow["depth_render"]["class_type"], "DA3Render")
+        self.assertEqual(workflow["depth_render"]["inputs"], {
+            "da3_geometry": ["depth", 0],
+            "output": "depth",
+            "output.normalization": "min_max",
+            "output.apply_sky_clip": False,
+        })
+        self.assertEqual(workflow["video"]["inputs"]["images"], ["depth_render", 0])
+        self.assertEqual(workflow["video"]["inputs"]["bit_depth"], 10)
         self.assertEqual(workflow["save"]["inputs"]["format.codec"], "prores")
         self.assertEqual(list(files), ["prepared:switchlight.mkv"])
-        self.assertEqual(workflow["fit"]["inputs"]["width"] % 14, 0)
         self.assertNotIn("audio", workflow["video"]["inputs"])
         for bad in [
             {"pass": "metric"},
             {"pass": "normals"},
+            {"model": "da3_large.safetensors"},
+            {"output.normalization": "raw"},
             {"count": 49},
             {"seed": 123},
             {"width": 2048},
@@ -105,6 +125,22 @@ class SwitchLightTests(unittest.IsolatedAsyncioTestCase):
                 jobs._describe(
                     {"switchlight": {**graph["switchlight"], **bad}}, self.root
                 )
+
+    def test_shared_depth_requires_confirmed_native_weights(self):
+        workflow = m._workflow({**self.graph["switchlight"], "pass": "depth"})
+        info = {n["class_type"]: {"input": {}} for n in workflow.values()}
+        required = {}
+        info["LoadDA3Model"]["input"]["required"] = required
+        base = "depth_anything_3_base.safetensors"
+        small = "depth_anything_3_small.safetensors"
+        for entry in ([[small, base]], ["COMBO", {"options": [base]}]):
+            with self.subTest(entry=entry):
+                required["model_name"] = entry
+                jobs.verify_catalogue(workflow, info)
+        for entry in ([], [[]], [[small]], ["COMBO", {"options": [small]}]):
+            with self.subTest(entry=entry), self.assertRaises(jobs.CloudError):
+                required["model_name"] = entry
+                jobs.verify_catalogue(workflow, info)
 
     def test_bad_paths_ranges_and_graph_injection(self):
         for patch in [

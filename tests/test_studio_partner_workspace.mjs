@@ -85,6 +85,71 @@ for(const [mode,patch,expected] of [
 ]){
   assert.throws(()=>partnerPlan({mode,source,seed:42,start:0,count:120,size:PARTNER_MODES[mode].sizes?.[0],...patch},spec),expected);
 }
+const faceSpec={...spec,
+  ZuraPartnerClip:{...spec.ZuraPartnerClip,input:{...spec.ZuraPartnerClip.input,optional:{face_fix_hold:['INT',{min:0,max:60}]}}},
+  HitPawVideoEnhance:inputs({video:['VIDEO'],model:[['Portrait Restore Model (1x)']],'model.resolution':[['original']]},'VIDEO')
+};
+const facePlan=(count,fps=24)=>partnerPlan({mode:'face_fix',source:{...source,fps},start:3,count,seed:42},faceSpec);
+const short=facePlan(22);
+assert.deepEqual(short.graph.source.inputs,{file:source.file,sha256:source.sha256,start_frame:3,frame_count:22,
+  include_audio:false,face_fix_hold:2});
+assert.deepEqual(short.graph.save.inputs.selection,['source',1]);
+assert.equal(short.graph.save.inputs.mode,'restore');
+assert.match(short.summary,/2 extra frames.*24 frames \(1 s\).*Deliver 22 frames/);
+assert.match(short.media,/Frames 3–24/);
+assert.match(short.media,/Source sound restored locally/);
+assert.equal(short.price,'Estimated US$0.01 – US$0.198 in Comfy Credits');
+assert.equal(facePlan(12).price,short.price);
+assert.equal(facePlan(24).price,short.price);
+assert.equal(facePlan(48).price,'Estimated US$0.02 – US$0.396 in Comfy Credits');
+assert.equal(facePlan(24).graph.source.inputs.face_fix_hold,undefined);
+assert.doesNotMatch(facePlan(48).summary,/hold/i);
+assert.match(facePlan(24,25).summary,/1 extra frame ·/);
+const ntsc=facePlan(22,24000/1001);
+assert.match(ntsc.summary,/24 frames \(1.001 s\)/);
+assert.equal(ntsc.price,'Estimated US$0.0101 – US$0.1982 in Comfy Credits');
+assert.throws(()=>facePlan(11),/half/);
+const protectedSpec=structuredClone(faceSpec);
+protectedSpec.ZuraPartnerClip.input.optional.protect_face_plate=['BOOLEAN'];
+const protectedConfig={mode:'face_fix',source,start:3,count:22,seed:42,protectFacePlate:true};
+assert.throws(()=>partnerPlan(protectedConfig,faceSpec),/restart ComfyUI/);
+assert.throws(()=>partnerPlan({...protectedConfig,count:121},protectedSpec),/120 frames/);
+const protectedPlan=partnerPlan(protectedConfig,protectedSpec);
+assert.equal(protectedPlan.graph.source.inputs.protect_face_plate,true);
+assert.equal(protectedPlan.graph.source.inputs.face_fix_hold,2);
+assert.deepEqual(protectedPlan.graph.render,short.graph.render);
+assert.equal(protectedPlan.price,short.price);
+assert.match(protectedPlan.summary,/before sending the full clip/);
+owner.mode='face_fix';owner.face_fix={source:{path:source.file},state:{startFrame:3,frameCount:22}};
+owner.partner.sync();owner.partner.open();
+const face=owner.partner.active;
+face.startPolling=()=>{};
+await face.check();
+assert.equal(face.config().protectFacePlate,false);
+face.$('protect-plate').checked=true;
+assert.equal(face.config().protectFacePlate,true);
+const provider={filename:'provider.mp4',type:'output',subfolder:'zura_partner/take'};
+const finishFace=async (save,status={completed:true,status_str:'success'})=>{
+  face.job={id:'check',config:{protectFacePlate:true}};
+  face.fetch=async()=>({check:{status,outputs:{save}}});
+  await face.poll();
+  assert.equal(face.job,null);
+};
+await finishFace({zura_provider:[provider],images:[{filename:'fixed.mov',type:'output',preview:{filename:'preview.mp4',type:'output'}}]});
+assert.equal(face.result.filename,'fixed.mov');
+assert.equal(face.$('provider').hidden,false);
+assert.match(face.$('provider').href,/provider.mp4/);
+await finishFace({zura_provider:[provider]});
+assert.equal(face.result,null);
+assert.equal(face.$('download').hidden,true);
+assert.equal(face.$('provider').hidden,false);
+assert.match(face.$('message').textContent,/Plate protection failed/);
+assert.deepEqual(JSON.parse(localStorage.getItem('zura-partner-v1:face_fix')).provider,provider);
+await finishFace({}, {status_str:'error',messages:[['execution_error',{node_id:'source',node_type:'ZuraPartnerClip'}]]});
+assert.match(face.$('message').textContent,/before sending/);
+assert.equal(requests.length,1,'No additional paid submissions.');
+face.reset();assert.equal(face.$('provider').hidden,true);
+owner.partner.close();
 const grow=(kind,prefix,max)=>['COMFY_AUTOGROW_V3',{template:{input:{required:{asset:[kind]}},min:0,
   names:Array.from({length:max},(_,i)=>prefix+'_'+(i+1))}}];
 const swapSpec={...spec,

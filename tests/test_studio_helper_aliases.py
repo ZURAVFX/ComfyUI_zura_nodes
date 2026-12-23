@@ -26,7 +26,7 @@ modules={name:importlib.import_module(studio_module.__package__+'.'+name)
 PAIRS=[('POST','display/video'),('GET','display/video/{token}'),('GET','display/config'),('POST','display/frame'),('POST','display/info'),
        ('POST','model-view'),('POST','media-import/upload'),('POST','media-import/describe'),
        ('POST','media-import/prepare'),('POST','hdri/import'),('POST','hdri/preview'),
-       ('POST','hdri/export'),('POST','hdri/scene')]
+       ('POST','hdri/export'),('POST','hdri/scene'),('POST','hdri/finish-wrap')]
 
 
 class FakeContent:

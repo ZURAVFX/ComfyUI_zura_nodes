@@ -30,14 +30,46 @@ assert.equal(lighting.simpleRelight.advanced.open,false,'LTX and H3 start with t
 assert.equal(lighting.config().anchors.length,1,'Simple H3 relight uses one lighting reference');
 assert.equal(lighting.page.querySelector('[data-generate]').textContent,'2. Relight video');
 assert.equal(lighting.page.querySelector('[data-timeline]').parentElement,lighting.simpleRelight.advanced,'Timed lighting edits are kept under Advanced');
+const quality=lighting.$('relight-quality');
+assert.equal(original.$('relight-quality'),null);
+assert.equal(quality.parentElement.hidden,false);
+assert.equal(quality.value,'8');
+const standard=buildRippleStudioGraph(lighting.config());
+assert.equal(standard.sigmas.inputs.steps,8);
+quality.value='10';quality.dispatchEvent(new window.Event('change'));
+const high=buildRippleStudioGraph(lighting.config());
+assert.equal(high.sigmas.inputs.steps,10);
+assert.equal(standard.save.inputs.verify_source_clock,true);
+assert.deepEqual({...high,sigmas:standard.sigmas},standard,'High leaves the trimming, timing, model and reference unchanged');
+assert.equal(JSON.parse(memory.get(lighting.storageKey)).relightSteps,10);
+lighting.submitting=true;lighting.render();assert.equal(quality.disabled,true);
+lighting.submitting=false;lighting.render();assert.equal(quality.disabled,false);
+owner.studio.host={kind:'comfy'};globalThis.location=new URL('http://localhost:8188/');
+for(const method of ['aleph2','ltx_shot','shared']){
+  lighting.selectRelightMethod(method);
+  assert.equal(quality.parentElement.hidden,true);
+  assert.equal(lighting.config().relightSteps,undefined);
+}
+lighting.selectRelightMethod(null);
+assert.equal(quality.value,'10');
+assert.equal(lighting.config().relightSteps,10);
+assert.equal(quality.parentElement.hidden,false);
 const before=structuredClone(lighting.anchors());
 await owner.selectRelightEngine('wan21');assert.equal(owner.mode,'video');assert.equal(owner.studio.source.id,'shot-1');assert.equal(owner.studio.readyAsset.id,'returned-light');assert.equal(owner.studio.config.image_prompt,'Cool blue evening');
 await owner.selectRelightEngine('ltx');assert.equal(owner.ripple,lighting);assert.deepEqual(lighting.anchors(),before);assert.equal(lighting.config().anchors.length,1);assert.equal(lighting.config().anchors[0].frame,15,'LTX uses the trimmed opening lighting frame and retains the other H3 edits');
+assert.equal(quality.parentElement.hidden,true);
+assert.equal(lighting.config().relightSteps,undefined);
 lighting.$('engine').value='h3';lighting.$('engine').onchange();assert.equal(lighting.config().anchors.length,1,'Simple H3 relight uses one lighting frame');lighting.state.relightAdvanced=true;assert.equal(lighting.config().anchors.length,2,'Advanced H3 retains timed references');
 for(const engine of ['h3','ltx']){lighting.state.engine=engine;const graph=buildRippleStudioGraph(lighting.config());assert.ok(Object.values(graph).some(n=>n.inputs.output_name==='ZURA STUDIO/relight'||n.inputs.filename_prefix==='ZURA STUDIO/relight'));}
 assert.equal(original.anchors()[0].file,'C:/other.png');assert.ok(memory.has('zura-relight-workspace-v1'));assert.ok(memory.has('zura-ripple-workspace-v1'));
 const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);assert.equal(new Set(ids).size,ids.length,'Separate drafts keep unique labelled controls');
-const restored=new RippleWorkspace(owner,{intent:'relight'});assert.deepEqual(restored.anchors(),lighting.anchors());restored.dispose();
+const restored=new RippleWorkspace(owner,{intent:'relight'});assert.deepEqual(restored.anchors(),lighting.anchors());
+assert.equal(restored.$('relight-quality').value,'10');
+restored.setSource(info);
+assert.equal(restored.config().relightSteps,10);
+restored.$('relight-quality').value='8';restored.$('relight-quality').dispatchEvent(new window.Event('change'));
+assert.equal(restored.config().relightSteps,undefined);
+restored.dispose();
 assert.ok(!calls.includes('/prompt'),'Switching models never generates anything');
 lighting.state.engine='ltx';lighting.reset();assert.equal(lighting.state.engine,'ltx');await owner.selectRelightEngine('wan21');assert.equal(owner.studio.source,null,'Cleared source cannot reappear on returning to Wan');await owner.selectRelightEngine('ltx');assert.equal(lighting.source,null);assert.equal(lighting.anchors().length,0);assert.equal(original.anchors()[0].file,'C:/other.png');for(const w of owner.rippleWorkspaces.values())w.dispose();
 console.log('Relight engine switching preserves source, FPS, trim, prompts and lighting frames; native Ripple graphs and independent drafts pass.');

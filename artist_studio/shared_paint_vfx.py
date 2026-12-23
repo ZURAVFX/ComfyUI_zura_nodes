@@ -1,5 +1,6 @@
 """Compile the independent SDR Paint VFX recipe into stock shared-queue nodes."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -61,7 +62,14 @@ def _settings(graph):
 
 def paint_delivery(graph):
     s = _settings(graph)
-    return {key: s[key] for key in ("width", "height", "fps", "frames")} | {"silent": False}
+    # Persist only the identity of this take's keys in the local Cloud receipt.
+    return {key: s[key] for key in ("width", "height", "fps", "frames")} | {
+        "silent": False, "paint_keys": paint_key_digest(s["keys"])
+    }
+
+
+def paint_key_digest(keys):
+    return hashlib.sha256(json.dumps(keys, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def paint_media(graph, root):

@@ -151,33 +151,34 @@ def _workflow(s):
     }
 
     if s.get("pass") == "depth":
-        # Bound cross-view attention and retain aspect ratio to the nearest 14-pixel patch.
-        scale = min(1, 504 / max(s["width"], s["height"]))
+        # Match Local's native multiview inference. DA3 handles its patch grid
+        # internally and returns geometry at the original raster.
         workflow.pop("normals")
-        workflow["fit"] = node(
-            "ImageScale",
-            image=["source", 0],
-            upscale_method="lanczos",
-            width=14 * round(s["width"] * scale / 14),
-            height=14 * round(s["height"] * scale / 14),
-            crop="disabled",
-        )
+        workflow.pop("restore")
         workflow["depth_model"] = node(
-            "DownloadAndLoadDepthAnythingV3Model",
-            model="da3_large.safetensors",
-            precision="auto",
-            attention="auto",
+            "LoadDA3Model",
+            model_name="depth_anything_3_base.safetensors",
+            weight_dtype="default",
         )
         workflow["depth"] = node(
-            "DepthAnythingV3_MultiView",
+            "DA3Inference",
             da3_model=["depth_model", 0],
-            images=["fit", 0],
-            normalization_mode="V2-Style",
-            invert_depth=False,
-            resize_method="resize",
-            keep_model_size=False,
+            image=["source", 0],
+            resolution=504,
+            resize_method="upper_bound_resize",
+            mode="multiview",
+            **{"mode.ref_view_strategy": "saddle_balanced", "mode.pose_method": "cam_dec"},
         )
-        workflow["restore"]["inputs"]["image"] = ["depth", 0]
+        # This is a relative video pass, with near pixels white. Per-frame
+        # min/max uses every pixel and avoids V2's random percentile sampling.
+        # Raw geometry can exceed 1.0 and would clip in the ProRes encoder.
+        workflow["depth_render"] = node(
+            "DA3Render",
+            da3_geometry=["depth", 0],
+            output="depth",
+            **{"output.normalization": "min_max", "output.apply_sky_clip": False},
+        )
+        workflow["video"]["inputs"]["images"] = ["depth_render", 0]
         workflow["save"]["inputs"]["filename_prefix"] = "zura/passes/relative_depth"
     return workflow
 
@@ -187,7 +188,7 @@ def describe_switchlight(graph, root):
     return {
         "engine": "switchlight",
         "models": [
-            "Depth Anything V3 Large"
+            "Depth Anything 3 Base"
             if graph["switchlight"].get("pass") == "depth"
             else "NormalCrafter"
         ],

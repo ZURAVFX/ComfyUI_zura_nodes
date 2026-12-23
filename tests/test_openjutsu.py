@@ -41,6 +41,22 @@ class OpenJutsuTests(unittest.TestCase):
                 if isinstance(value, list) and len(value) == 2:
                     self.assertIn(value[0], graph)
 
+    def test_appearance_stays_with_the_casting_photo_and_artist_direction(self):
+        for background in ("keep", "replace"):
+            with self.subTest(background=background):
+                project = self.project()
+                direction = "Keep the blue linen shirt and the actor's slight smile."
+                project["config"].update(openjutsu_background=background, prompt=direction)
+                if background == "replace":
+                    project["opening_input"] = {"file": "approved.png"}
+                prompt = module.build_graph(project)["801"]["inputs"]["prompt"]
+                self.assertIn("face, hair, body and clothing visible in <Picture 1>", prompt)
+                self.assertIn("throughout the shot", prompt)
+                self.assertNotIn("headwear", prompt)
+                self.assertIn("Preserve the source background" if background == "keep"
+                              else "<Picture 2> is the approved complete scene", prompt)
+                self.assertTrue(prompt.endswith(direction))
+
     def test_existing_starting_frame_is_used_without_paid_api(self):
         p = self.project()
         p["opening_input"] = {"file": "approved.png"}

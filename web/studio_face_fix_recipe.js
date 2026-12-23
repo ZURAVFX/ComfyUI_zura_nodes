@@ -25,6 +25,11 @@ export function faceFixValidation(c){
 
 export function buildFaceFixGraph(c,info={},check=true){
   if(check){const error=faceFixValidation(c);if(error)throw Error(error);}
+  const preserveExpression=c.preserveExpression!==false;
+  const stitchInputs=info?.ZuraFaceFixStitch?.input;
+  if(check&&preserveExpression&&stitchInputs&&!stitchInputs.optional?.preserve_expression){
+    throw Error('Restart ComfyUI after updating Zura Nodes to use Preserve expression, or turn it off for the original blend.');
+  }
   const graph={};
   const ref=(key,slot=0)=>[key,slot];
   const node=(key,class_type,inputs,title)=>{graph[key]={class_type,inputs,_meta:{title}};return ref(key);};
@@ -54,7 +59,8 @@ export function buildFaceFixGraph(c,info={},check=true){
   const sigmas=node('sigmas','BasicScheduler',{model:diff,scheduler:'simple',steps:8,denoise:.5},'Setting gentle repair strength');
   node('sample','SamplerCustomAdvanced',{noise,guider:guide,sampler,sigmas,latent_image:latent},'Repairing small faces');
   const repaired=node('decode','VAEDecode',{samples:ref('sample'),vae},'Decoding repaired crops');
-  const fixed=node('stitch','ZuraFaceFixStitch',{images:source,masks,transform:ref('crop',2),repaired},'Blending only the tracked face');
+  const fixed=node('stitch','ZuraFaceFixStitch',{images:source,masks,transform:ref('crop',2),repaired,
+    ...(preserveExpression?{preserve_expression:true}:{})},'Blending only the tracked face');
   node('save','ZuraSaveFaceFix',{images:fixed,selection:ref('source',1),filename_prefix:'ZURA STUDIO/face_fix/Face_Fix',report:ref('stitch',1)},'Saving with the original soundtrack');
   return graph;
 }

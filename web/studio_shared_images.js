@@ -104,6 +104,8 @@ export class SharedImage {
     if(this.status?.models&&!this.available(c.model,c)){
       const alternatives=[...supported.values()].filter(m=>this.available(m.id,c)&&
         (panorama(c)||!!m.edit===(c.operation==='edit'))&&m.maxReferences>=(c.references?.length||0));
+      if(panorama(c)&&this.status.qwenPanoramaAdapter&&alternatives.some(m=>m.id==='qwen21edit'))
+        return 'This model is unavailable for Cloud panoramas. Choose Qwen Image 2.1 and enable Pano360, or use Local.';
       const suggestion=alternatives.slice(0,2).map(m=>m.name).join(' or ');
       return 'This recipe is unavailable in your Cloud library. '+(suggestion?'Choose '+suggestion+' or use Local.':'Use Local or check Cloud setup.');
     }
@@ -123,7 +125,7 @@ export class SharedImage {
     try{
       const state=await request(this.ui,'/models');
       if(state.configured&&!Array.isArray(state.models))throw Error('Restart ComfyUI to load the current Cloud image catalogue.');
-      if(this.revision===revision)this.status={configured:state.configured===true&&Array.isArray(state.models),models:state.configured?state.models:null,panoramaAdapter:state.panoramaAdapter===true,reason:state.reason||(state.configured?'Cloud model files found. Studio checks the complete graph before submission.':'')};
+      if(this.revision===revision)this.status={configured:state.configured===true&&Array.isArray(state.models),models:state.configured?state.models:null,panoramaAdapter:state.panoramaAdapter===true,qwenPanoramaAdapter:state.qwenPanoramaAdapter===true,reason:state.reason||(state.configured?'Cloud model files found. Studio checks the complete graph before submission.':'')};
     }catch(error){
       if(this.revision===revision)this.status={configured:false,reason:error.message};
     }
@@ -205,7 +207,7 @@ export class SharedImage {
     if(config.edit_area?.guide)add('p','The first image includes your painted guide. Studio asks the model to replace the paint with the finished edit.');
     if(config.image_layer_base)add('p','The source-sized edit returns as a new layer. Studio composites it locally.');
     if(panorama(config))add('p','Only the SDR panorama guide and listed references are uploaded. HDR lighting and EXR export stay local.');
-    if(config.loras?.length)add('p','360° panorama adapter · Strength 0.9');
+    if(config.loras?.length)add('p',(config.model==='qwen21edit'?'Qwen Pano360':'360° panorama')+' adapter · Strength '+config.loras[0].strength);
     add('p',config.prompt).className='zc-shared-image-prompt';
     add('small','Your prompt, workflow and any listed images go to the connected Comfy Cloud workspace. One job uses Comfy Credits. Final cost is unknown and cancelling may still incur charges.');
     const actions=add('div','');

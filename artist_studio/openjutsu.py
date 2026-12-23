@@ -65,7 +65,8 @@ def build_graph(project, check_asset=lambda asset: None):
     replace_background = c.get("openjutsu_background", "keep") == "replace"
     graph["801"]["inputs"]["prompt"] = (
         "Replace the entire head and body of the selected person in <Video 1> with the character in <Picture 1>. "
-        "Match the reference face, headwear, body and complete outfit. Remove the source person's original garments and accessories. "
+        "Match the face, hair, body and clothing visible in <Picture 1> throughout the shot. "
+        "Keep only the accessories shown in that photo. "
         + ("<Picture 2> is the approved complete scene. Replace the background to match its setting, colours and lighting throughout. "
            "Do not return to the original background. Preserve the source performance, camera movement and audio timing. "
            if replace_background else "Preserve the source background, other objects, performance and audio timing. ")

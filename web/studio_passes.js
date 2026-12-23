@@ -1,6 +1,6 @@
 import {attachmentFileURL,removableAttachment,setAttachmentThumbnail} from './studio_composer_patterns.js';
 import {AlphaWorkspace} from './studio_alpha.js';
-import {buildExtractPassesGraph,extractPassesOutput,passAvailability,passValidation,PASS_NAMES,APPLE_SIZES} from './studio_passes_recipes.js';
+import {buildExtractPassesGraph,extractPassesOutput,passAvailability,passValidation,da3Selection,PASS_NAMES,APPLE_SIZES,DA3_SIZES} from './studio_passes_recipes.js';
 
 const defaults={passes:['depth','normals','roto'],depthMethod:'da3',appleSize:'depthpro2-s',rotoMethod:'ltx',subject:'person',screen:'green'};
 
@@ -18,6 +18,7 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     this.page.querySelector('.zalpha-description').outerHTML=`<fieldset data-pass-controls class="zpasses-controls"><legend>Output passes</legend><div class="zpasses-list">
       <div class="zpasses-row">${toggle('depth','Float EXR')}
         <div class="zpasses-fields" data-depth-settings><select data-depth-method aria-label="Depth model"><option value="da3">Depth Anything 3</option><option value="apple">Apple Depth Pro 2</option></select>
+          <select data-da3-size aria-label="Depth Anything 3 model size"></select>
           <select data-apple-size aria-label="Apple model size">${Object.entries(APPLE_SIZES).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select>
           <a data-apple-licence href="https://huggingface.co/apple/DepthPro2-S/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Non-commercial research</a></div></div>
       <div class="zpasses-row">${toggle('normals','16-bit PNG')}<span class="zpasses-model-name" data-normal-settings>NormalCrafter</span></div>
@@ -40,10 +41,11 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     remove.dataset.removeMask='';
     this.$('exports').querySelector('span').insertAdjacentHTML('beforebegin',Object.entries(PASS_NAMES).map(([id,label])=>`<a data-save-${id} download hidden>Save ${label.toLowerCase()} ${id==='depth'?'EXRs':'PNGs'}</a>`).join(''));
     this.page.querySelector('.zalpha-model').hidden=true;
-    this.$('pass-controls').onchange=()=>{
+    this.$('pass-controls').onchange=event=>{
       if(this.busy())return;
       this.state.passes=[...this.page.querySelectorAll('[data-pass]')].filter(input=>input.checked).map(input=>input.value);
       this.state.depthMethod=this.$('depth-method').value;
+      if(event?.target===this.$('da3-size'))this.state.da3Size=event.target.value;
       this.state.appleSize=this.$('apple-size').value;
       this.state.rotoMethod=this.$('roto-method').value;
       this.state.subject=this.$('subject').value;
@@ -70,13 +72,15 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
   initialFrameCount(frames){return Math.min(145,frames);}
   sourceOptions(){
     return {...super.sourceOptions(),passes:this.state.passes??defaults.passes,
-      depthMethod:this.state.depthMethod??defaults.depthMethod,appleSize:this.state.appleSize??defaults.appleSize,rotoMethod:this.state.rotoMethod??defaults.rotoMethod,
+      depthMethod:this.state.depthMethod??defaults.depthMethod,
+      da3Size:Object.hasOwn(DA3_SIZES,this.state.da3Size)?this.state.da3Size:undefined,
+      appleSize:this.state.appleSize??defaults.appleSize,rotoMethod:this.state.rotoMethod??defaults.rotoMethod,
       subject:this.state.subject??defaults.subject,screen:this.state.screen??defaults.screen};
   }
   config(){return {...super.config(),...this.sourceOptions(),firstMask:this.state.firstMask??null};}
   runLabel(){return 'Extracting passes';}
   actionLabel(){return 'Extract passes';}
-  validation(config){return passValidation(config);}
+  validation(config){return this.creditMode?'':passValidation(config);}
   buildGraph(config){return buildExtractPassesGraph(config,this.modelInfo);}
   parseOutput(entry,config){return extractPassesOutput(entry,config);}
   resultView(){return ['depth','normals','roto','preview','matte'].find(role=>this.result?.[role])||'source';}
@@ -87,7 +91,9 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     return missing.length?`Ready to save. Missing ${missing.join(', ')}.`:'Passes ready. Use View to inspect them or save the frames below.';
   }
   updateAvailability(){
-    this.availability=this.modelInfo?passAvailability(this.config(),this.modelInfo):null;
+    const config=this.config();
+    this.singleFrame=config.frameCount===1;
+    this.availability=this.modelInfo?passAvailability(config,this.modelInfo):null;
     const missing=this.availability?.missing||[];
     this.modelDownloads.setMissingContext('extract_passes',missing);
     this.$('model-downloads').hidden=!missing.length;
@@ -104,7 +110,30 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
       return null;
     }
   }
+  renderDepthSize(config){
+    const select=this.$('da3-size');
+    select.hidden=config.depthMethod==='apple'||!!this.creditMode;
+    if(select.hidden)return;
+    const {size,installed}=da3Selection(this.modelInfo,config.da3Size,config.frameCount);
+    const singleOnly=size==='large'&&config.frameCount!==1;
+    const choices=[...installed,size,!!this.modelInfo,singleOnly].join('/');
+    if(select.dataset.choices!==choices){
+      select.replaceChildren();
+      for(const [id,name] of Object.entries(DA3_SIZES)){
+        if(!installed.includes(id)&&id!==size)continue;
+        const option=select.ownerDocument.createElement('option');
+        option.value=id;option.disabled=!installed.includes(id);option.textContent=name;
+        if(option.disabled&&this.modelInfo)option.textContent+=singleOnly?' · Single frame only':' · Unavailable';
+        if(!this.modelInfo&&!config.da3Size)option.textContent='Checking models…';
+        select.append(option);
+      }
+      select.dataset.choices=choices;
+    }
+    select.value=size;
+    select.disabled=!installed.length;
+  }
   render(){
+    if(this.modelInfo&&this.singleFrame!==(this.state.frameCount===1))this.updateAvailability();
     super.render();
     const controls=this.$('pass-controls');if(!controls)return;
     const config=this.config();
@@ -114,6 +143,7 @@ export class ExtractPassesWorkspace extends AlphaWorkspace {
     for(const option of this.$('view').options)option.hidden=option.value!=='source'&&!this.result?.[option.value];
     this.$('depth-method').value=config.depthMethod;this.$('apple-size').value=config.appleSize;
     this.$('depth-settings').hidden=!config.passes.includes('depth');
+    this.renderDepthSize(config);
     this.$('apple-size').hidden=this.$('apple-licence').hidden=config.depthMethod!=='apple';
     this.$('normal-settings').hidden=!config.passes.includes('normals');
     const mask=config.firstMask?.frame===config.startFrame&&config.firstMask?.source===config.source?config.firstMask:null;

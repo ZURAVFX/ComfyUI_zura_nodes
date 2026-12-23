@@ -145,8 +145,9 @@ def verify_catalogue(workflow, info, *, verified_loras=()):
                 "Shared Comfy Cloud cannot run " + name + " in this shot. Keep the original timeline in Local."
             )
         fields = schema.get("input", {}).get("required", {})
-        if name in _MODEL_INPUTS:
-            key = _MODEL_INPUTS[name][0]
+        if name in _MODEL_INPUTS or name == "LoadDA3Model":
+            # Depth uses a fixed Studio recipe, outside Director's graph allowlist.
+            key = "model_name" if name == "LoadDA3Model" else _MODEL_INPUTS[name][0]
             model = node["inputs"][key]
             entry = fields.get(key, [])
             options = (
@@ -154,6 +155,8 @@ def verify_catalogue(workflow, info, *, verified_loras=()):
                 if entry and isinstance(entry[0], list)
                 else (entry[1].get("options", []) if len(entry) > 1 and isinstance(entry[1], dict) else [])
             )
+            if name == "LoadDA3Model" and (not isinstance(options, list) or not options):
+                raise CloudError("Could not verify the shared Depth Anything 3 model library.")
             if options and model not in options and not (name == "LoraLoaderModelOnly" and ("ref2va" in model or model in verified_loras)):
                 raise CloudError("Missing from the shared model library: " + model)
 

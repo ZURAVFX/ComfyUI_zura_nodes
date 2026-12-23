@@ -191,6 +191,50 @@ class SharedImageTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     images.compile_image(shot)
 
+    async def test_qwen_panorama_only_accepts_known_canvas_and_adapter(self):
+        adapter = images._QWEN_PANORAMA_ADAPTER
+        shot = graph(
+            "qwen21edit",
+            operation="edit",
+            shape="custom",
+            width=1024,
+            height=512,
+            references=[{"file": "guide.png", "width": 1024, "height": 512}],
+            loras=[{"name": adapter, "strength": 1}],
+            processingResolution="manual",
+            deliveryResolution="custom",
+        )
+        compiled, report = images.compile_image(shot)
+        self.assertEqual(report["mediaCount"], 1)
+        self.assertEqual(compiled["reference_cache"]["inputs"]["model"], ["custom_image_lora_1", 0])
+        info = inventory(shot)
+        self.assertTrue(images._catalogue(info)["qwenPanoramaAdapter"])
+        self.assertFalse(images._catalogue(info)["panoramaAdapter"])
+        info["LoraLoaderModelOnly"]["input"]["required"]["lora_name"] = [["other.safetensors"]]
+        self.assertFalse(images._catalogue(info)["qwenPanoramaAdapter"])
+        with self.assertRaises(images.CloudError):
+            images._verify_models(compiled, info)
+        for node, key, value in (
+            ("custom_image_lora_1", "strength_model", 0.9),
+            ("custom_image_lora_1", "lora_name", images._PANORAMA_ADAPTER),
+            ("custom_image_lora_1", "lora_name", "other.safetensors"),
+            ("source_size", "width", 960),
+            ("output_size", "height", 576),
+        ):
+            bad = copy.deepcopy(shot)
+            bad[node]["inputs"][key] = value
+            with self.assertRaises(ValueError, msg=key):
+                images.compile_image(bad)
+        self.client._json = AsyncMock(return_value=inventory(shot))
+        self.store.inputs.mkdir()
+        guide = self.store.inputs / "guide.png"
+        Image.new("RGB", (512, 512)).save(guide)
+        with self.assertRaisesRegex(ValueError, "2:1"):
+            await self.store.review(shot)
+        Image.new("RGB", (1024, 512)).save(guide)
+        self.assertTrue((await self.store.review(shot))["configured"])
+        self.client.submit.assert_not_awaited()
+
     async def test_references_are_reviewed_and_bound_before_any_upload(self):
         from PIL.PngImagePlugin import PngInfo
 

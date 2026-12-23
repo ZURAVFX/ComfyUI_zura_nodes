@@ -1,6 +1,7 @@
 """Build one source-video-conditioned H3 graph for a whole Studio shot."""
 
 import asyncio
+import re
 
 from aiohttp import web
 
@@ -178,11 +179,19 @@ def native_context_graph(config, path, refs, instruction, width, height, side,
         face_model_path()
     budget = context_budget(24, float(config.get("segmentSeconds", 2)), reduce_padding=faster)
     opening_look = bool(refs and config.get("openingLook"))
+    has_source_tag = re.search(r"<Video\s+1>", instruction, re.IGNORECASE)
     if opening_look:
+        reference = "the source video" if has_source_tag else "<Video 1>"
         instruction = (
             "Animate <Picture 1> as the full-frame shot. Preserve its subject, framing, set, "
-            "furniture, and lighting throughout. Use <Video 1> to match the speaker's gesture, "
+            f"furniture, and lighting throughout. Use {reference} to match the speaker's gesture, "
             "expression, head movement, and timing. " + instruction
+        )
+    elif not has_source_tag:
+        # Match the single-window Ref2VA recipe when the artist only describes the new scene.
+        instruction = (
+            "Match the performance, screen direction, movement timing and camera framing of <Video 1>. "
+            + instruction
         )
     # The moving reference conditions every context window, so give it a compact canvas.
     reference_side = min(FAST_NATIVE_REFERENCE_SIDE, side) if faster else 0

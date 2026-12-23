@@ -4,9 +4,9 @@ import {checkGraph} from './studio_core_setup.js';
 const h3='MiniMax H3 Max';
 const common=['768P','1080P','480P'];
 const viggleSwap={node:'ViggleVideoRemixNode',publisher:'viggle',title:'Viggle Remix V4',
-  image:'Character photo',hint:'Replace the main person with one photo. Original background mode. No prompt or generated sound.'};
+  image:'Character photo',hint:'Drafts only. Use one photo and the original background. Motion can jitter, especially around hair. For a finished shot, try MAGI-2 or Recast.'};
 const magiSwap={node:'Magi2ReferenceToVideoApi',publisher:'magi',title:'MAGI-2 Reference to Video',
-  image:'Character photo',multiple:true,hint:'4–30 whole seconds. MAGI-2 recreates the shot at 1080p. Check the performance and camera path before tracking.'};
+  image:'Character photo',multiple:true,hint:'4–30 whole seconds at 1080p. Use one photo per person, left to right. Check wardrobe, performance and framing before tracking.'};
 export function partnerRecipe(mode,engine){
   if(mode==='swap'&&engine==='viggle')return viggleSwap;
   return mode==='swap'&&engine==='magi2'?magiSwap:PARTNER_MODES[mode];
@@ -29,7 +29,7 @@ export const PARTNER_MODES=Object.freeze({
   watermark:{node:'BriaVideoEraser',publisher:'bria',title:'Bria Video Eraser',mask:true,
     hint:'Add a matching mask video with white over the area to remove. Up to 5.1 seconds at 20–30 fps. Bria may trim a few frames.'},
   face_fix:{node:'HitPawVideoEnhance',publisher:'hitpaw',title:'HitPaw Portrait Restore',
-    hint:'Restore faces across the entire clip at source size. Use Local for a specific portrait, face track or protected close-ups.'},
+    hint:'HitPaw processes the full frame. Protect surrounding plate blends just one small, front-facing face into your original shot. Use Local for a specific portrait or track.'},
   hdr:{node:'LtxApiVideoSdrToHdr',publisher:'ltxv',title:'LTX SDR to HDR',
     hint:'Convert SDR to 10-bit HLG with source sound. Up to 273 frames at HD, 193 at QHD or 65 at UHD. Use Local for EXR or HDR sources.'}
 });
@@ -87,7 +87,7 @@ export function partnerPlan(c,info){
   const seed=c.seed;
   ensure(number(seed,0,2147483647),'Choose a whole seed between 0 and 2147483647.');
   const rate={'480P':.0715,'768P':.1144,'1080P':.2288}[size];
-  let min,max,inputs,delivery='restore';
+  let min,max,inputs,holdNotice,delivery='restore';
   const source=camera?null:clip('source',s,mode==='extend_length');
   const model=values=>({model:h3,...Object.fromEntries(Object.entries(values).map(([k,v])=>['model.'+k,v]))});
   const range=seconds>=.5&&aspect>=.4&&aspect<=2.5;
@@ -152,8 +152,21 @@ export function partnerPlan(c,info){
     min=seconds*.06435;
   }else if(mode==='face_fix'){
     ensure(seconds>=.5,'Select at least half a second.');
+    if(c.protectFacePlate){
+      ensure(count<=120&&start<=7200&&s.width*s.height<=1920*1080,
+        'Protect surrounding plate supports up to 120 frames at HD or smaller, starting within the first 7,200 frames.');
+      ensure(info?.ZuraPartnerClip?.input?.optional?.protect_face_plate,
+        'Update Zura Nodes and restart ComfyUI to use Protect surrounding plate.');
+      graph.source.inputs.protect_face_plate=true;
+    }
     inputs={video:source,model:'Portrait Restore Model (1x)','model.resolution':'original'};
-    min=seconds*.01;max=seconds*.198;
+    const sent=Math.max(count,Math.ceil(s.fps)),hold=sent-count;
+    if(hold){
+      graph.source.inputs.face_fix_hold=hold;
+      holdNotice='Hold the last frame for '+hold+' extra frame'+(hold===1?'':'s')+
+        ' · Estimate covers '+sent+' frames ('+Number((sent/s.fps).toFixed(4))+' s) · Deliver '+count+' frames';
+    }
+    min=sent/s.fps*.01;max=sent/s.fps*.198;
   }else if(mode==='hdr'){
     const limit=s.width*s.height<=1920*1080?273:s.width*s.height<=2560*1440?193:65;
     ensure(Math.max(s.width,s.height)<=3840&&Math.min(s.width,s.height)<=2160&&count<=limit,'Use SDR up to UHD and select up to '+limit+' frames at this size.');
@@ -173,7 +186,9 @@ export function partnerPlan(c,info){
   const check=checkGraph(graph,info);
   ensure(!check.errors.length,check.errors[0]);
   const details=[recipe===magiSwap?'1080p · '+inputs.aspect_ratio:recipe===viggleSwap?'Original background':size,ratio&&mode==='outpaint'?ratio:null,mode==='swap'&&recipe!==viggleSwap?'Pad to a standard aspect ratio and restore source framing locally':null,camera?'Orbit '+azimuth+'° · Elevation '+elevation+'° · Distance '+distance+'× · '+duration+'s':null,
-    mode==='extend_length'?'Add '+duration+'s':null,delivery==='hdr'?'10-bit HLG':'ProRes 4444',
+    mode==='extend_length'?'Add '+duration+'s':null,holdNotice,
+    graph.source?.inputs.protect_face_plate?'Protect surrounding plate · Check the face track locally before sending the full clip · Keep the original HitPaw download':null,
+    delivery==='hdr'?'10-bit HLG':'ProRes 4444',
     recipe.publisher==='minimax'||recipe===magiSwap?'Seed '+seed:null,recipe===magiSwap?inputs.prompt:prompt].filter(Boolean);
   const media=[camera?'Frame '+start+' only':'Frames '+start+'–'+(start+count-1)+' at '+Number(s.fps.toFixed(3))+' fps',
     s.name,...refs.map(r=>r.name),mode==='extend_length'&&s.hasAudio?'Includes audio':camera?'Source sound stays local':s.hasAudio?'Source sound restored locally':'Silent source'];

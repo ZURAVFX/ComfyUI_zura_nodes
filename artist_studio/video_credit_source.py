@@ -49,7 +49,7 @@ def alpha_geometry(width, height, scale, count):
     return cw, ch, pw, ph
 
 
-def encode_selection(path, output, info, start, count, *, audio=False, geometry=None, canvas=None):
+def encode_selection(path, output, info, start, count, *, audio=False, geometry=None, canvas=None, hold_frames=0):
     if (
         type(start) is not int
         or type(count) is not int
@@ -60,6 +60,11 @@ def encode_selection(path, output, info, start, count, *, audio=False, geometry=
         raise ValueError("Choose at least two frames inside the source clip.")
     rate = Fraction(info["fps_rational"])
     video = f"trim=start_frame={start}:end_frame={start + count},setpts=PTS-STARTPTS"
+    if type(hold_frames) is not int or not 0 <= hold_frames <= 60 or (hold_frames and audio):
+        raise ValueError("Use a short end hold on silent video only.")
+    if hold_frames:
+        # Pad after the trim. No frame beyond the approved range can be sent.
+        video += f",tpad=stop_mode=clone:stop={hold_frames}"
     if geometry:
         cw, ch, pw, ph = geometry
         video += (
@@ -113,7 +118,7 @@ def encode_selection(path, output, info, start, count, *, audio=False, geometry=
     _run([*args, str(output)])
     encoded = probe_source(output)
     if (
-        encoded["source_frames"] != count
+        encoded["source_frames"] != count + hold_frames
         or not audio
         and encoded["has_audio"]
         or Fraction(encoded["fps_rational"]) != rate

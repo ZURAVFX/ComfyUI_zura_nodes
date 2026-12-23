@@ -337,4 +337,6 @@ if getattr(PromptServer, "instance", None) is not None:
     register_switch_x(PromptServer.instance.routes)
     from .artist_studio.switchx_colab_jobs import register as register_switchx_colab
     register_switchx_colab(PromptServer.instance.routes)
+    from .artist_studio.paint_vfx_finish import register as register_paint_vfx_finish
+    register_paint_vfx_finish(PromptServer.instance)
     # Director Credits use the native ComfyUI partner-node queue only.

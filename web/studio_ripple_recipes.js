@@ -1,7 +1,7 @@
 import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
 import {videoPreflight} from './studio_core_video.js';
 import {applyAvailableAttention} from './studio_attention.js';
-import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availability, plateH3Validation} from './studio_plate_h3.js';
+import {addPlateH3Inpaint, addPlateH3Source, buildPlateH3Graph, plateH3Availability, plateH3Validation, plateMaskValidation} from './studio_plate_h3.js';
 // Dedicated Ripple workspace recipes. Keep the artist's source timeline intact;
 // model padding and full-resolution delivery happen inside the native nodes.
 import {buildRippleGraph, rippleAvailability, rippleValidation} from './paintout_studio/ripple_recipes.js';
@@ -21,6 +21,7 @@ const basename=value=>String(value).replaceAll('\\','/').split('/').pop().toLowe
 const choices=(info,node,key)=>{const f=info?.[node]?.input?.required?.[key]||info?.[node]?.input?.optional?.[key];return Array.isArray(f?.[0])?f[0]:f?.[0]==='COMBO'?f[1]?.options||[]:[];};
 const choice=(info,node,key,name)=>choices(info,node,key).find(s=>basename(s)===basename(name))||name;
 const anchorsOf=c=>(Array.isArray(c.anchors)?c.anchors:[]).filter(a=>a?.enabled!==false);
+const replaceMatte=c=>c.plateReplaceMatte===true&&c.plateAction==='replace'&&c.engine==='h3'&&!c.plateH3Fill&&!c.platePartner&&c.intent!=='relight';
 
 /** Round each dimension up independently. Only the AI working canvas changes. */
 export function rippleStudioProcessingSize(sourceWidth,sourceHeight,scale=1,engine='h3'){
@@ -38,7 +39,10 @@ export function rippleStudioAvailability(info={},engine='h3',config={}){
   if(engine==='h3'&&config.plateH3Fill)return {...plateH3Availability(info,maskedTimedGuide(config,info),config.plateAction),route:'h3_plate_fill'};
   if(engine==='ltx')return rippleAvailability(info);
   if(engine!=='h3')return {ready:false,missing:['Choose a Ripple model.']};
-  const missing=H3_NODES.filter(name=>!info[name]);
+  const nodes=replaceMatte(config)?H3_NODES.filter(name=>name!=='ZuraPaintoutFullFrame').concat(
+    config.maskProject?['ZuraPaintoutEditorCrop','ZuraPaintoutMaskSource']:['ZuraPaintoutCrop']):H3_NODES;
+  const missing=nodes.filter(name=>!info[name]);
+  if(replaceMatte(config)&&info.ZuraPaintoutUncrop?.input&&!info.ZuraPaintoutUncrop.input.optional?.preserve_source_sdr)missing.push('ZuraPaintoutUncrop with SDR source preservation');
   for(const [node,key,name] of H3_FILES)if(!choices(info,node,key).some(v=>basename(v)===basename(name)))missing.push(name);
   if(!choices(info,'CLIPLoader','type').includes('minimax'))missing.push('minimax text support');
   return {ready:missing.length===0,missing:[...new Set(missing)]};
@@ -57,6 +61,12 @@ export function rippleStudioValidation(c={}){
   if(!Number.isSafeInteger(c.seed??42)||(c.seed??42)<0)return 'Choose a whole-number seed.';
   if(!['SDR video'].includes(c.outputMode||'SDR video'))return 'Choose SDR video for Ripple.';
   if(c.engine==='h3'&&c.plateH3Fill)return plateH3Validation(c);
+  if(replaceMatte(c)){
+    const error=plateMaskValidation(c);
+    if(error)return error;
+    if(c.maskFrames!=null&&c.maskFrames<c.startFrame+c.frameCount)return 'Start the mask at source frame 0 and include the entire selected range.';
+    if(c.maskFps!=null&&c.maskFps!==c.sequenceFps)return 'Match the mask video to the source frame rate.';
+  }
   const anchors=anchorsOf(c);
   if(!anchors.length)return c.engine==='ltx'?ltxFirstFrameNotice(c.startFrame):'Add an edited frame on the timeline.';
   if(c.engine==='ltx'&&anchors.length!==1)return 'LTX Ripple uses one visual reference. Select one edited frame.';
@@ -101,7 +111,9 @@ function compileRippleStudioGraph(c,info){
     return graph;
   }
   const graph={},r=(id,slot=0)=>[id,slot],n=(id,class_type,inputs,title)=>{graph[id]={class_type,inputs,_meta:{title}};return r(id);};
-  if(masked)addPlateH3Source(n,c);
+  // The matte limits the final composite only. H3 sees the full shot and timed guides.
+  const matte=replaceMatte(c);
+  if(masked||matte)addPlateH3Source(n,c,matte);
   else n('source','ZuraPaintoutFullFrame',{plate_path:c.source,colour_space:c.sourceColour||'auto',start_frame:c.startFrame,frame_count:c.frameCount,sequence_fps:c.sequenceFps,context_pixels:128,max_crop_side:768,repair_grow:0,feather_pixels:0,processing_mode:'SDR (sRGB)',framing_mode:'Full frame (stretch to working size)',render_width:c.width,render_height:c.height},'Reading the selected source frames');
   n('anchors','ZuraPaintoutAnchors',{plate:r('source',2),anchors:JSON.stringify(anchors.map(a=>({file:a.file,frame:Number(a.frame),strength:1,enabled:true,colour_space:a.colour_space||'srgb_display'})))},'Loading edited keyframes');
   n('ripple_guide','ZuraRippleH3Guide',{plate:r('source',2),anchors:r('anchors')},'Preparing source and edited keyframes');
@@ -113,13 +125,14 @@ function compileRippleStudioGraph(c,info){
   n('apply','WN_RippleApply',{clip:r('text'),vae:r('video_vae'),ripple:r('ripple_guide'),edited_images:r('ripple_guide',1),prompt:H3_RIPPLE_PROMPT+(String(c.prompt||'').trim()?'\n'+String(c.prompt).trim():'')},'Applying your edited keyframes');
   n('noise','RandomNoise',{noise_seed:c.seed??42},'Preparing noise');
   n('sampler','KSamplerSelect',{sampler_name:'euler'},'Preparing sampler');
-  n('sigmas','BasicScheduler',{model:omni,scheduler:'simple',steps:8,denoise:1},'Preparing eight sampling steps');
+  const steps=c.intent==='relight'&&c.relightSteps===10?10:8;
+  n('sigmas','BasicScheduler',{model:omni,scheduler:'simple',steps,denoise:1},steps===10?'Preparing ten sampling steps':'Preparing eight sampling steps');
   const model=masked?addPlateH3Inpaint(n,info,omni,r('video_vae'),r('source'),.45):omni;
   n('guider','BasicGuider',{model,conditioning:r('apply')},'Preparing H3 guidance');
   n('sample','SamplerCustomAdvanced',{noise:r('noise'),guider:r('guider'),sampler:r('sampler'),sigmas:r('sigmas'),latent_image:r('apply',1)},c.plateAction==='paint'?'Adding the object throughout your clip':c.plateAction==='replace'?'Replacing the object throughout your clip':'Propagating edits through the clip');
   n('decode','VAEDecode',{samples:r('sample'),vae:r('video_vae')},'Decoding the video');
   n('save','ZuraPaintoutUncrop',{decoded_crop:r('decode'),plate:r('source',2),output_name:c.savePrefix||'ZURA STUDIO/ripple',precision:'float32',match_context:false,export_format:'SDR video',motion_preview:true},'Restoring source size, frame rate and audio');
-  if(masked)graph.save.inputs.preserve_source_sdr=true;
+  if(masked||matte)graph.save.inputs.preserve_source_sdr=true;
   if(c.intent==='relight')Object.assign(graph.save.inputs,{restore_source_size:c.returnSourceResolution!==false,verify_source_clock:true});
   return applyAvailableAttention(graph,info);
 }

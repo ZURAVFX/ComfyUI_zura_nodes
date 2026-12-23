@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import tempfile
 import types
@@ -43,6 +44,8 @@ class CloudStemTests(unittest.TestCase):
                 if 2 <= seconds <= 360:
                     self.assertEqual(stems.inspect_cloud_track(tmp, path.name),
                                      {"seconds": seconds, "bytes": path.stat().st_size})
+                    self.assertEqual(stems.inspect_cloud_track(tmp, path.name, fingerprint=True)["sha256"],
+                                     hashlib.sha256(path.read_bytes()).hexdigest())
                 else:
                     with self.assertRaisesRegex(ValueError, "6 minutes"):
                         stems.inspect_cloud_track(tmp, path.name)
@@ -56,7 +59,10 @@ class CloudStemTests(unittest.TestCase):
             tracks = [{"waveform": torch.full((1, 2, 8000), v), "sample_rate": 8000}
                       for v in (0.25, 0.5, 0.75)]
             with patch.dict(sys.modules, {"folder_paths": folders}):
-                files = stems.ZuraSaveDialogueStems().save(*tracks)["ui"]["audio"]
+                result = stems.ZuraSaveDialogueStems().save(*tracks, source_sha256="a" * 64)["ui"]
+                files = result["audio"]
+                self.assertEqual(len(result["stem_hashes"]), 3)
+                self.assertEqual(len(set(result["stem_hashes"])), 3)
                 self.assertEqual([i["filename"] for i in files], ["vocals.wav", "effects.wav", "music.wav"])
                 for track, file in zip(tracks, files):
                     path = Path(tmp) / file["subfolder"] / file["filename"]

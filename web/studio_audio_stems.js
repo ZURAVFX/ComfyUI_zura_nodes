@@ -21,12 +21,13 @@ export function cloudStemRate(info){
     throw Error('ComfyUI did not provide a per-minute price. Check setup before using Cloud.');
   return badge.usd;
 }
-export function buildCloudStemGraph(audio,seed=42){
+export function buildCloudStemGraph(audio,seed=42,sourceHash){
   if(typeof audio!=='string'||!audio||!Number.isSafeInteger(seed)||seed<0||seed>2147483647)throw Error('Check the source track and run settings.');
   return {
     source:{class_type:'LoadAudio',inputs:{audio},_meta:{title:'Load source audio'}},
     split:{class_type:partner,inputs:{audio:['source',0],seed},_meta:{title:'Separate vocals, effects and music with ByteDance'}},
-    save:{class_type:'ZuraSaveDialogueStems',inputs:{vocals:['split',0],effects:['split',1],music:['split',2]},_meta:{title:'Save three WAV stems'}},
+    save:{class_type:'ZuraSaveDialogueStems',inputs:{vocals:['split',0],effects:['split',1],music:['split',2],
+      ...(/^[a-f0-9]{64}$/.test(sourceHash)?{source_sha256:sourceHash}:{})},_meta:{title:'Save three WAV stems'}},
   };
 }
 
@@ -48,10 +49,22 @@ export function parseStemOutput(entry,cloud=false){
   return files.every((file,i)=>file?.type==='output'&&file.filename===expected[i]+'.wav'&&file.subfolder===files[0].subfolder)?files:null;
 }
 
+const pairRoles=['dialogue','backing'];
+function validPair(files,original){
+  return original?.length===3&&Array.isArray(files)&&files.length===2&&files.every((f,i)=>
+    f?.filename===pairRoles[i]+'.wav'&&f.type==='output'&&f.subfolder===original[0].subfolder+'/original_mix');
+}
+
 export class StemWorkspace{
   constructor(owner){
     this.owner=owner;this.api=owner.api;this.storage=owner.storage;
-    try{const saved=JSON.parse(this.storage.getItem(key)||'{}');this.job=saved.job;this.pendingSubmission=saved.pendingSubmission;this.result=saved.result;this.resultPromptId=saved.resultPromptId;}catch{}
+    try{
+      const saved=JSON.parse(this.storage.getItem(key)||'{}');
+      this.job=saved.job;this.pendingSubmission=saved.pendingSubmission;
+      this.result=saved.result;this.resultPromptId=saved.resultPromptId;
+      this.canRefine=!!saved.canRefine;
+      if(validPair(saved.pair,this.result))this.pair=saved.pair;
+    }catch{}
     this.cloud=!!(this.job?.config?.comfyCredits||this.pendingSubmission?.config?.comfyCredits);
     if(this.job?.cancelPending)this.job.cancelRetryAvailable=true;
     this.page=owner.root.ownerDocument.createElement('section');this.page.className='zstem-page';
@@ -82,7 +95,11 @@ export class StemWorkspace{
         <button data-stem="cancel" type="button">Cancel</button></div>
       <button type="button" data-stem="release" hidden>Stop tracking</button>
       <p data-stem="message" role="status" aria-live="polite"></p>
-      <div data-stem="result" class="zstem-results" hidden>${[...roles,...cloudRoles.slice(1)].map(role=>`<section data-role="${role}"><h3>${role[0].toUpperCase()+role.slice(1)}</h3><audio controls preload="none" aria-label="Preview ${role}"></audio><a>Download WAV</a></section>`).join('')}</div>
+      <div data-stem="result" class="zstem-results" hidden>${[...roles,...cloudRoles.slice(1),...pairRoles].map(role=>`<section data-role="${role}"><h3>${role[0].toUpperCase()+role.slice(1)}</h3><audio controls preload="none" aria-label="Preview ${role}"></audio><a>Download WAV</a></section>`).join('')}</div>
+      <div data-stem="refinement" hidden>
+        <button type="button" data-stem="refine">Create dialogue + backing</button>
+        <p>Use the original mix to make two extra WAVs locally. Backing includes music and effects. No extra credits.</p>
+      </div>
     </div>`;
     owner.root.append(this.page);
     this.page.querySelector('form').onsubmit=e=>{e.preventDefault();void this.generate();};
@@ -97,9 +114,23 @@ export class StemWorkspace{
     this.$('file').onchange=()=>this.render();
     this.$('check').onclick=()=>void this.check();
     this.$('cancel').onclick=()=>void this.cancel();
+    this.$('refine').onclick=()=>void this.refine();
   }
   $(name){return this.page.querySelector('[data-stem="'+name+'"]');}
-  save(){try{this.storage.setItem(key,JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result,resultPromptId:this.resultPromptId}));return true;}catch{return false;}}
+  save(){try{this.storage.setItem(key,JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result,resultPromptId:this.resultPromptId,canRefine:this.canRefine,pair:this.pair}));return true;}catch{return false;}}
+  async refine(){
+    if(this.busy()||this.pair||!this.canRefine||!this.resultPromptId||this.result?.length!==3||!cloudHost(this))return;
+    const id=this.resultPromptId;
+    this.refining=true;this.message('Creating two WAVs locally…');this.render();
+    try{
+      const {audio}=await this.fetch('/zura/audio/stems/refine',{prompt_id:id});
+      if(this.resultPromptId!==id)return;
+      if(!validPair(audio,this.result))throw Error('No complete pair was returned. The original stems are still available.');
+      this.pair=audio;this.save();
+      this.message('Dialogue and backing are ready. The three original Cloud stems are unchanged.');
+    }catch(error){this.message(error.message||'Could not create the pair. The original stems are still available.');}
+    finally{this.refining=false;this.render();}
+  }
   message(value){this.$('message').textContent=value;}
   async fetch(path,body){
     const response=await this.api.fetchApi(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -116,13 +147,13 @@ export class StemWorkspace{
   reset(){
     if(this.busy())return false;
     this.$('file').value='';
-    this.result=this.resultPromptId=null;
+    this.result=this.resultPromptId=this.pair=null;this.canRefine=false;
     for(const audio of this.page.querySelectorAll('audio')){audio.pause();audio.removeAttribute('src');audio.load();}
     this.message('');this.save();this.render();
     return true;
   }
   get graphOverlap(){return DEFAULT_STEM_OVERLAP;}
-  busy(){return Boolean(this.job||this.pendingSubmission||this.submitting||this.reviewing);}
+  busy(){return Boolean(this.job||this.pendingSubmission||this.submitting||this.reviewing||this.refining);}
   applySetupPlan(plan){
     if(this.cloud)return;
     this.setupRequest=null;
@@ -184,13 +215,13 @@ export class StemWorkspace{
       if(this.cloud){
         if(asset.name!==filename)throw Error('The uploaded track changed. Choose it again.');
         this.$('progress-title').textContent='Checking audio duration locally…';
-        const {seconds,bytes}=await this.fetch('/zura/audio/stems/inspect',{name:asset.name});
+        const {seconds,bytes,sha256}=await this.fetch('/zura/audio/stems/inspect',{name:asset.name});
         if(!Number.isFinite(seconds)||seconds<2||seconds>360||bytes!==file.size)throw Error('Choose a 2 second to 6 minute track.');
         const seed=crypto.getRandomValues(new Uint32Array(1))[0]&0x7fffffff;
         const current=()=>!this.closed&&this.owner.mode==='audio'&&this.cloud&&this.$('file').files[0]===file&&this.submitAttempt===upload;
         if(!current())return;
         this.submitting=false;
-        await submitPartnerGraph(this,{graph:buildCloudStemGraph(route,seed),config:{source:route,seed,seconds},current,storageKey:key,
+        await submitPartnerGraph(this,{graph:buildCloudStemGraph(route,seed,sha256),config:{source:route,seed,seconds},current,storageKey:key,
           title:'ByteDance Seed Audio 1.5',
           summary:'Separate '+seconds.toFixed(2)+' seconds into three WAV files for vocals, sound effects and music.',
           media:file.name+' · ComfyUI sends an MP3 copy of the full track to ByteDance. Songs may be rejected.',
@@ -228,7 +259,10 @@ export class StemWorkspace{
       if(this.job!==job)return;
       if(entry?.status?.completed||entry?.status?.status_str==='error'){
         const files=entry.status.status_str==='success'?parseStemOutput(entry,job.config?.comfyCredits):null;
-        if(files){this.result=files;this.resultPromptId=job.id;}
+        if(files){
+          this.result=files;this.resultPromptId=job.id;this.pair=null;
+          this.canRefine=!!job.config?.comfyCredits&&entry.outputs.save.stem_hashes?.length===3;
+        }
         this.job=null;this.uncertain=false;this.stopPolling();this.save();
         const error=entry.status.messages?.find(row=>row[0]==='execution_error')?.[1]?.exception_message;
         if(job.config?.comfyCredits)this.message(files?'Saved the vocals, effects and music WAVs locally.':error||(job.cancelPending?'Separation cancelled. Check Comfy usage for any charges.':'The job finished without all three stems. Check ComfyUI history before starting another run.'));
@@ -268,16 +302,20 @@ export class StemWorkspace{
     if(this.$('track').textContent!==track)this.$('track').textContent=track;
     this.$('run').disabled=busy||!signIn&&(!this.ready||!file||tooLarge);
     this.$('choose').disabled=this.$('file').disabled=busy;
-    this.$('progress').hidden=!busy;this.$('cancel').hidden=!this.upload&&!this.job&&!this.pendingSubmission;
+    this.$('progress').hidden=!busy||!!this.refining;this.$('cancel').hidden=!this.upload&&!this.job&&!this.pendingSubmission;
     this.$('cancel').disabled=Boolean(this.pendingSubmission?.cancelRequested||this.job?.cancelPending&&!this.job?.cancelRetryAvailable);
     if(this.pendingSubmission?.config?.comfyCredits)this.$('cancel').hidden=true;
     if(this.cloud&&(this.job||this.pendingSubmission)&&!this.job?.cancelPending){
       this.$('progress-title').textContent=this.pendingSubmission?'Checking paid request…':'Separating audio…';
     }
     this.$('result').hidden=!this.result;
+    this.$('refinement').hidden=!this.canRefine||this.result?.length!==3||!!this.pair||!cloudHost(this);
+    this.$('refine').disabled=busy;
+    this.$('refine').textContent=this.refining?'Creating a local pair…':'Create dialogue + backing';
     if(this.result){
+      const available=this.pair?[...this.result,...this.pair]:this.result;
       this.$('result').querySelectorAll('section').forEach(section=>{
-        const file=this.result.find(f=>f.filename===section.dataset.role+'.wav');
+        const file=available.find(f=>f.filename===section.dataset.role+'.wav');
         section.hidden=!file;
         if(!file){const old=section.querySelector('audio');if(old.hasAttribute('src')){old.pause();old.removeAttribute('src');old.load();}return;}
         const url=this.api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder,type:'output'}));

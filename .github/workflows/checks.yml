@@ -94,6 +94,20 @@ jobs:
           python -m unittest discover -s tests -p 'test_h3_result_storage.py'
           python -m unittest discover -s tests -p 'test_video_credit_source.py'
           node tests/test_studio_partner_workspace.mjs
+          node tests/test_studio_partner_inheritance.mjs
+          node tests/test_studio_passes_sizes.mjs
+          node tests/test_studio_plate_defaults.mjs
+          node tests/test_studio_face_fix.mjs
+          node tests/test_studio_face_fix_ui.mjs
+          node tests/test_hdri_generation_ui.mjs
+          python -m unittest discover -s tests -p 'test_studio_hdri_output.py'
+          python -m unittest discover -s tests -p 'test_studio_helper_aliases.py'
+          node tests/test_relight_engines.mjs
+          node tests/test_ripple_studio_recipes.mjs
+          python -m unittest discover -s tests -p 'test_h3_face_fix.py'
+          python -m unittest discover -s tests -p 'test_openjutsu.py'
+          python -m unittest discover -s tests -p 'test_paint_vfx_finish.py'
+          python -m unittest discover -s tests -p 'test_ripple_studio.py'
           node tests/test_studio_references_shared.mjs
           node tests/test_studio_switchlight_shared.mjs
           node tests/test_shared_plate.mjs
@@ -151,7 +165,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_registry_file_boundaries.py'
           python -m unittest discover -s tests -p 'test_browser_sessions.py'
           python tests/test_browser_image_routes.py
-          python -m unittest discover -s tests -p 'test_audio_stems.py'
+          python -m unittest discover -s tests -p 'test_audio_stems*.py'
           python -m unittest discover -s tests -p 'test_paintout_browser.py'
           python -m unittest discover -s tests -p 'test_paintout_decode.py'
           python tests/test_switch_x.py

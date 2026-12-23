@@ -253,6 +253,47 @@ function buildImageGraphBase({model="flux3",prompt,shape="square",seed=42,width,
   node("save","SaveImage","Save to Zura images",{images:restoreEdit("output_size",image),filename_prefix:"zura_images/"+model});
   return graph;
 }
+// Shift the back of a 360° map to the centre so that the outpaint model
+// can see both sides of the join. Only the masked band and its feather
+// are copied back, leaving the artist's forward view exactly as delivered.
+export function repairPanoramaWrap(graph,width,height){
+  if(width!==height*2||height%16||height<256||!graph.guider||!graph.source_size)
+    throw Error('Use a 2:1 Klein panorama with a height in multiples of 16 for wrap repair.');
+  const add=(id,class_type,title,inputs)=>{
+    graph['wrap_'+id]={class_type,_meta:{title},inputs};
+    return ['wrap_'+id,0];
+  };
+  const crop=(name,image,x,w)=>add(name,'ImageCrop','Extract panorama section',{image,x,y:0,width:w,height});
+  const paste=(name,destination,source,x,mask)=>add(name,'ImageCompositeMasked','Assemble panorama',
+    {destination,source,x,y:0,resize_source:false,...(mask?{mask}:{})});
+  const original=graph.save.inputs.images;
+  const half=width/2,band=Math.max(16,Math.round(width/320)*16),fade=Math.max(8,Math.round(width/48));
+  const left=crop('left',original,0,half),right=crop('right',original,half,half);
+  const rotated=paste('rotate',paste('rotate_first',original,right,0),left,half);
+  const green=add('green','EmptyImage','Mark the missing area',{width:band*2,height,batch_size:1,color:0x00ff00});
+  const guide=paste('guide',rotated,green,half-band);
+  const prompt=add('prompt','CLIPTextEncode','Continue the scene across the join',{
+    clip:graph.prompt.inputs.clip,
+    text:'Fill the green spaces according to the image. Outpaint as a seamless 360 equirectangular panorama (2:1). Keep the horizon level. Match left and right edges. Continue the existing surfaces, lighting and perspective across the narrow green strip. Preserve the rest of the image.'
+  });
+  const negative=add('negative','ConditioningZeroOut','Panorama negative',{conditioning:prompt});
+  const reference=add('reference','ReferenceMultiLatent','Repair guide',{
+    positive:prompt,negative,vae:graph.decode.inputs.vae,resolution:'keep resolution','images.image0':guide
+  });
+  const guider=add('guider','BasicGuider','Wrap repair guidance',{...graph.guider.inputs,conditioning:reference});
+  const samples=add('sample','SamplerCustomAdvanced','Repair the panorama join',
+    {...graph.sample.inputs,guider,latent_image:[reference[0],2]});
+  const repair=add('decode','VAEDecode','Decode wrap repair',{...graph.decode.inputs,samples});
+  const patchWidth=band+fade;
+  const solid=add('mask','SolidMask','Wrap patch',{value:1,width:patchWidth,height});
+  const edge=(side)=>add('fade_'+side,'FeatherMask','Feather outside the repaired area',
+    {mask:solid,top:0,bottom:0,left:0,right:0,[side]:fade});
+  const head=crop('head',repair,half,patchWidth);
+  const tail=crop('tail',repair,half-patchWidth,patchWidth);
+  const result=paste('head_patch',original,head,0,edge('right'));
+  graph.save.inputs.images=paste('result',result,tail,width-patchWidth,edge('left'));
+  return graph;
+}
 export function buildImageGraph(config={}){
   const guide=config.edit_area?.guide?.file;
   if(guide){
@@ -291,6 +332,13 @@ export function buildImageGraph(config={}){
     const image=!config.edit_area?.enabled&&graph.output_size?.inputs?.image&&plan.delivery!=='original'?graph.output_size.inputs.image:canonical;
     graph.delivery_size={class_type:'ImageScale',_meta:{title:plan.delivery==='original'?'Deliver original source dimensions':plan.delivery==='custom'?'Deliver exact dimensions':'Deliver processing dimensions'},inputs:{image,upscale_method:'lanczos',width:output.width,height:output.height,crop:plan.delivery==='custom'?'center':'disabled'}};
     graph.save.inputs.images=['delivery_size',0];
+  }
+  if(config.hdri_repair_wrap){
+    if(config.image_intent!=='hdri'||!config.hdri_prepared||!['flux2','flux2bf16','klein9b','klein9bbf16'].includes(model)||
+       !config.loras?.some(l=>l.name.endsWith('flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors'))||
+       plan.processing.width!==output.width||plan.processing.height!==output.height)
+      throw Error('Wrap repair needs a full-size Local Klein panorama with the 360° adapter.');
+    return repairPanoramaWrap(graph,output.width,output.height);
   }
   return graph;
 }

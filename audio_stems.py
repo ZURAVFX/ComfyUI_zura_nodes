@@ -185,10 +185,26 @@ class ZuraSaveDialogueStems:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"vocals": ("AUDIO",), "effects": ("AUDIO",), "music": ("AUDIO",)}}
+        return {"required": {"vocals": ("AUDIO",), "effects": ("AUDIO",), "music": ("AUDIO",)},
+                "optional": {"source_sha256": ("STRING", {"default": ""})}}
 
-    def save(self, vocals, effects, music):
-        return _write_tracks({"vocals": vocals, "effects": effects, "music": music})
+    def save(self, vocals, effects, music, source_sha256=""):
+        result = _write_tracks({"vocals": vocals, "effects": effects, "music": music})
+        # Keep the original WAVs and the successful paid receipt even if the
+        # optional local refinement cannot be offered.
+        if isinstance(source_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+            import folder_paths
+
+            try:
+                pins = []
+                for file in result["ui"]["audio"]:
+                    path = _fixed_path(folder_paths.get_output_directory(), file["subfolder"], file["filename"])
+                    with path.open("rb") as stream:
+                        pins.append(file_digest(stream, "sha256").hexdigest())
+                result["ui"]["stem_hashes"] = pins
+            except OSError:
+                pass
+        return result
 
 
 def _write_tracks(tracks):
@@ -228,7 +244,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 }
 
 
-def inspect_cloud_track(root, name):
+def inspect_cloud_track(root, name, *, fingerprint=False):
     """Count decoded samples locally before reviewing the provider's per-minute rate."""
     import av
 
@@ -242,7 +258,14 @@ def inspect_cloud_track(root, name):
             or not 0 < path.stat().st_size <= 100 * 1024**2):
         raise ValueError("Choose a supported audio file up to 100 MB.")
     samples = 0
-    with path.open("rb") as source, av.open(source, format=fmt, options={"protocol_whitelist": ""}) as media:
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        source = stack.enter_context(path.open("rb"))
+        if fingerprint:
+            sha256 = file_digest(source, "sha256").hexdigest()
+            source.seek(0)
+        media = stack.enter_context(av.open(source, format=fmt, options={"protocol_whitelist": ""}))
         if len(media.streams.audio) != 1:
             raise ValueError("Choose a single audio track.")
         audio = media.streams.audio[0]
@@ -257,7 +280,10 @@ def inspect_cloud_track(root, name):
                 break
     if not rate * 2 <= samples <= rate * 360:
         raise ValueError("Cloud separation requires 2 seconds to 6 minutes of audio.")
-    return {"seconds": samples / rate, "bytes": path.stat().st_size}
+    report = {"seconds": samples / rate, "bytes": path.stat().st_size}
+    if fingerprint:
+        report["sha256"] = sha256
+    return report
 
 
 def register_routes(server):
@@ -279,11 +305,34 @@ def register_routes(server):
         try:
             data = await request.json()
             name = data.get("name") if isinstance(data, dict) else None
-            report = await asyncio.to_thread(inspect_cloud_track, folder_paths.get_input_directory(), name)
+            report = await asyncio.to_thread(inspect_cloud_track, folder_paths.get_input_directory(),
+                                             name, fingerprint=True)
             return web.json_response(report, headers={"Cache-Control": "no-store"})
         except (ValueError, OSError, RuntimeError) as exc:
             reason = str(exc) if type(exc) is ValueError else "Could not read this track. Try a WAV file."
             return web.json_response({"error": reason}, status=400)
+
+    @server.routes.post("/zura/audio/stems/refine")
+    async def refine_track(request):
+        import asyncio
+        import folder_paths
+        from .artist_studio.director_cloud_routes import local_request
+        from .audio_stems_refine import refine_job, RefinementError
+
+        local_request(request)
+        if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 256:
+            raise web.HTTPBadRequest()
+        try:
+            data = await request.json()
+            if type(data) is not dict or data.keys() != {"prompt_id"}:
+                raise web.HTTPBadRequest()
+            files = await asyncio.to_thread(refine_job, server.prompt_queue, data["prompt_id"],
+                                            folder_paths.get_input_directory(), folder_paths.get_output_directory())
+            return web.json_response({"audio": files}, headers={"Cache-Control": "no-store"})
+        except RefinementError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        except (ValueError, TypeError, OSError, RuntimeError, ImportError):
+            return web.json_response({"error": "Could not create the local pair. Your three original stems are unchanged."}, status=400)
 
     @server.routes.get("/zura/audio/stems/readiness")
     async def readiness(request):

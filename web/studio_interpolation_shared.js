@@ -27,7 +27,7 @@ export async function submitSharedUtility(ui,plan,current){
     if(!current())return;
     if(!data.configured||!data.fingerprint)throw Error(data.reason||'Check your shared cloud connection.');
     if(config.sharedPass){
-      const model=config.sharedPass==='depth'?'Depth Anything V3 Large':'NormalCrafter';
+      const model=config.sharedPass==='depth'?'Depth Anything 3 Base':'NormalCrafter';
       if(data.engine!=='switchlight'||data.models?.length!==1||data.models[0]!==model||data.sharedMediaCount!==1||
          !Number.isSafeInteger(data.sharedBytes)||data.sharedBytes<=0||!/^[0-9a-f]{64}$/.test(data.fingerprint))
         throw Error('Check the shared pass recipe and the selected media before rendering.');

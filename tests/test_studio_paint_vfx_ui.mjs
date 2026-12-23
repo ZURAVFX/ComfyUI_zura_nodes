@@ -61,6 +61,42 @@ await w.generate();assert.equal(w.job.id,'owned-vfx-job');assert.equal(submitted
 w.state.prompt='Later draft';assert.equal(w.job.config.prompt,'A rising smoke plume','Submitted generation owns an immutable key/prompt snapshot');
 history={'owned-vfx-job':{status:{completed:true},outputs:{save:{images:[{filename:'effect.mp4',subfolder:'zura/paint_vfx',type:'output'}]}}}};await w.poll();assert.equal(w.items.length,1);assert.equal(w.review,true);assert.equal(w.$('download').hidden,false);
 const out=studioModeAdapter('paint_vfx').getSelectedOutput(owner);assert.equal(out.width,512);assert.equal(out.frameCount,121);assert.equal(out.fps,24);assert.equal(out.colour.encoding,'srgb_display');
+assert.equal(w.lockButton.hidden,true,'No lock action without a background still');
+{
+  const {sharedPaintPlan}=await import('../web/studio_paint_vfx.js');
+  const original=w.items[0],oldFetch=w.fetch;
+  const background='zura_paint_vfx/background_'+crypto.randomUUID()+'.png';
+  w.state.backgroundImage={file:background,width:8192,height:4096};
+  assert.equal(w.config().paintPlate,undefined,'An oversized still cannot be offered for the CPU finish');
+  w.state.backgroundImage={file:'other/background.png'};
+  assert.equal(w.config().paintPlate,undefined,'Only Paint VFX background assets are eligible');
+  w.state.backgroundImage={file:background,width:4096,height:4096};
+  const config=w.config();
+  assert.ok(config.paintPlate.sketches[0]);
+  assert.doesNotMatch(JSON.stringify(sharedPaintPlan(config).graph),/background_|sketches|paintPlate/);
+  w.state.backgroundImage=null;
+  for(const backend of ['local','shared']){
+    const take={...original,config,...(backend==='shared'?{sharedId:'shared-shot'}:{})};
+    w.showResult(take);assert.equal(w.lockButton.hidden,false);
+    w.fetch=async(path,body)=>{
+      assert.equal(path,'/zura/studio/paint-vfx/lock-background');
+      assert.equal(body.backend,backend);
+      assert.equal(body.id,backend==='shared'?'shared-shot':'owned-vfx-job');
+      assert.equal(body.background,background);
+      assert.deepEqual(body.keys,config.keys);
+      return {file:{type:'output',filename:'locked.mov',preview:{type:'output',filename:'locked_preview.mp4'}}};
+    };
+    await w.lockBackground();
+    assert.equal(w.result.locked,true);assert.equal(w.items[1],take);
+    assert.match(w.$('result').src,/locked_preview/);
+    assert.match(w.$('download').href,/locked\.mov/);
+    assert.equal(w.lockButton.hidden,true);
+    w.showResult(take);w.fetch=async()=>{throw Error('Shot expired');};
+    await assert.rejects(w.lockBackground(),/expired/);
+    assert.equal(w.result,take);assert.equal(w.busy(),false);
+  }
+  w.fetch=oldFetch;w.items=[original];w.showResult(original);
+}
 await assert.rejects(studioModeAdapter('paint_vfx').acceptInput(owner,{frameCount:121,width:512,height:512}),/independent asset/);
 w.$('edit').click();w.viewer.clear();await w.flushKey();assert.equal(w.config().keys.length,1);assert.equal(w.$('generate').disabled,true,'Clearing a required key invalidates generation');
 w.viewer.paint();await w.flushKey();w.state.background='#444444';w.invalidateControls();assert.ok(w.state.keys.every(key=>!key.image));await w.generate();assert.ok(w.state.keys.every(key=>key.image),'All painted keys rebuild after a background change');
@@ -101,3 +137,53 @@ await begin();const {cancelOwnedJob}=await import('../web/studio_owned_jobs.js')
 assert.ok(posts.some(([path,body])=>path==='/queue'&&body?.delete?.includes('cancel-vfx')),'Shared cancellation uses the scoped job ID and the real progress control');
 w.close();await new Promise(resolve=>setImmediate(resolve));
 console.log('Paint VFX deferred admission: close, mode roundtrip, AE handoff and revision fence uploads/preparation; final queue admission and cancellation pass.');
+
+// Pure in-memory fixtures. Check the same key order and filenames in both receipts.
+{
+  const {buildPaintVfxGraph}=await import('../web/studio_paint_vfx_recipes.js');
+  const {sharedPaintPlan}=await import('../web/studio_paint_vfx.js');
+  const saved=memoryStorage(),name='zura-paint-vfx-v1';
+  const ref=filename=>({file:'zura_paint_vfx/'+filename,filename,subfolder:'zura_paint_vfx'});
+  const key=frame=>({frame,painted:true,image:ref('key_'+frame+'_'+crypto.randomUUID()+'.png'),sketch:ref('paint_'+frame+'_'+crypto.randomUUID()+'.png')});
+  const state={frames:121,width:512,height:512,fps:24,prompt:'A fine water spray',
+    backgroundImage:ref('background_'+crypto.randomUUID()+'.png'),keys:[key(0),key(120),key(17),key(9)]};
+  saved.setItem(name,JSON.stringify({state}));
+  const fakeOwner={...owner,studio:{},storage:saved,sharedSetup:null,mode:'paint_vfx',fetch:async path=>{
+    assert.equal(path,'/object_info','No prompt or credit calls during draft preparation');return info;
+  }};
+  const draft=new PaintVFXWorkspace(fakeOwner,{Viewer});
+  await draft.open();
+  const ordered=draft.config();
+  assert.deepEqual(ordered.keys.map(k=>k.frame),[0,9,17,120]);
+  assert.deepEqual(ordered.keys,JSON.parse(buildPaintVfxGraph(ordered,info).control.inputs.keys));
+  assert.deepEqual(ordered.keys,sharedPaintPlan(ordered).graph.paint_control.keys);
+  assert.deepEqual(draft.state.keys.map(k=>k.frame),[0,120,17,9],'Sorting a receipt cannot reorder the editable draft');
+  const last=draft.state.keys[1],oldSketch=last.sketch;
+  draft.$('frames').value='33';await draft.change('frames');
+  assert.equal(last.frame,32);assert.equal(last.image,null);assert.equal(last.sketch,oldSketch);
+  assert.equal(draft.$('generate').disabled,false,'Saved strokes can be rebuilt before generation');
+  assert.deepEqual(draft.config().keys.map(k=>k.frame),[0,9,17],'Never submit the stale flattened image');
+  draft.sharedMode=true;draft.sharedConnection={configured:true};draft.render();
+  assert.equal(draft.$('generate').disabled,false,'Cloud review can also rebuild a pending key');
+  draft.sharedMode=false;
+  const rebuilt=[];
+  draft.upload=async(canvas,filename)=>{rebuilt.push(filename);return ref(filename);};
+  await draft.selectKey(32);await draft.flushKey();
+  assert.deepEqual(rebuilt.map(file=>file.split('_').slice(0,2).join('_')),['key_32','paint_32']);
+  assert.equal(draft.config().paintPlate.sketches[32],last.sketch.file);
+  draft.$('frames').value='41';await draft.change('frames');
+  assert.equal(draft.selected,40);assert.equal(last.image,null);
+  await draft.flushKey();assert.match(last.image.file,/key_40_/);assert.match(last.sketch.file,/paint_40_/);
+  draft.close();
+  // Older drafts may still have a key and/or sketch named for the former endpoint.
+  state.frames=33;state.keys[1].frame=32;
+  saved.setItem(name,JSON.stringify({state}));
+  const restored=new PaintVFXWorkspace(fakeOwner,{Viewer});await restored.open();
+  const old=restored.state.keys[1];
+  assert.equal(old.image,null);assert.match(old.sketch.file,/paint_120_/);
+  assert.ok(restored.state.keys[2].image,'Leave unaffected keys untouched');
+  restored.upload=draft.upload;await restored.selectKey(32);await restored.flushKey();
+  assert.match(old.image.file,/key_32_/);assert.match(old.sketch.file,/paint_32_/);
+  assert.deepEqual(restored.config().keys.map(k=>k.frame),[0,9,17,32]);
+  restored.close();
+}

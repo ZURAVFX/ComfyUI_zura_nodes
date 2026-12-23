@@ -256,6 +256,136 @@ class PartnerMedia(unittest.IsolatedAsyncioTestCase):
         master = self.outputs / ref["subfolder"] / ref["filename"]
         return master, ref["timing"]
 
+    def test_face_fix_end_hold_uses_only_the_reviewed_frames(self):
+        def indices(clip):
+            raw = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-i", str(clip), "-vf", "format=yuv444p,extractplanes=y",
+                "-f", "rawvideo", "-",
+            ])
+            pixels = np.frombuffer(raw, dtype="u1").reshape(-1, 160 * 96)
+            return np.rint((pixels.mean(axis=1) - 32) / 7).astype(int).tolist()
+
+        for rate, count, hold in [(24, 22, 2), (25, 24, 1), ("30000/1001", 15, 15)]:
+            with self.subTest(rate=rate):
+                source = self.source.with_name(f"trim-{count}.mp4")
+                self.numbered(source, 30, rate)
+                clip, selection = media.ZuraPartnerClip().prepare(
+                    str(source), media._digest(source), 3, count, False, face_fix_hold=hold
+                )
+                self.assertEqual((selection["start_frame"], selection["frame_count"]), (3, count))
+                sent = media._stream(clip, self.root / f"sent-{count}.mp4")
+                expected = list(range(3, 3 + count))
+                self.assertEqual(indices(sent), expected + [expected[-1]] * hold)
+                # Give the returned tail different values so an incorrect last-frame
+                # substitution or a hidden retime cannot pass unnoticed.
+                provider = self.root / f"face-fix-{count}.mp4"
+                self.numbered(provider, count + hold, rate)
+                master, timing = self.deliver(provider, selection)
+                self.assertEqual(timing["sampling"], "trimmed_tail")
+                self.assertEqual(timing["provider_frames"], count + hold)
+                self.assertEqual(timing["source_frames"], count)
+                self.assertEqual(media._video(master)["fps_rational"], str(rate))
+                self.assertEqual(indices(master), list(range(count)))
+
+    def test_face_fix_strict_return_and_original_sound(self):
+        node = media.ZuraPartnerClip()
+        sha = media._digest(self.source)
+        for count, hold in [(11, 13), (12, 11), (22, 3), (24, 1), (23, True)]:
+            with self.subTest(count=count, hold=hold), self.assertRaisesRegex(ValueError, "Face Fix"):
+                node.prepare(self.ref, sha, 0, count, False, face_fix_hold=hold)
+        for audio, recast, magi in [(True, False, False), (False, True, False), (False, False, True)]:
+            with self.assertRaisesRegex(ValueError, "Face Fix"):
+                node.prepare(self.ref, sha, 0, 22, audio, recast, magi, 2)
+        clip, selection = node.prepare(self.ref, sha, 2, 22, False, face_fix_hold=2)
+        sent = media._stream(clip, self.root / "silent.mp4")
+        self.assertFalse(media._video(sent)["has_audio"])
+        for count in (22, 24):
+            provider = self.root / f"returned-{count}.mp4"
+            self.numbered(provider, count, 24)
+            master, timing = self.deliver(provider, selection)
+            self.assertEqual(timing["sampling"], "one_to_one" if count == 22 else "trimmed_tail")
+            self.assertEqual(media._video(master)["fps_rational"], "24000/1001")
+            samples = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-i", str(master), "-vn", "-ac", "1", "-f", "s16le", "-",
+            ])
+            self.assertEqual(len(samples) // 2, round(22 * 44100 * Fraction(1001, 24000)))
+        for i, (count, rate, size) in enumerate([(23, 24, "160x96"), (24, 25, "160x96"), (24, 24, "320x192")]):
+            provider = self.root / f"bad-{i}.mp4"
+            self.numbered(provider, count, rate, size)
+            with self.assertRaisesRegex(ValueError, "Face Fix"):
+                self.deliver(provider, selection)
+        with self.assertRaisesRegex(ValueError, "Face Fix"):
+            self.deliver(sent, dict(selection, face_fix_hold=1))
+        with self.assertRaisesRegex(ValueError, "Face Fix"):
+            self.deliver(sent, selection, mode="silent")
+
+    def test_protect_face_plate_stops_before_handoff_or_recovers_paid_input(self):
+        node = media.ZuraPartnerClip()
+        face = importlib.import_module("_partner_test.artist_studio.face_plate")
+        sha = media._digest(self.source)
+        args = (self.ref, sha, 2, 22, False)
+        for issue in (ImportError(), face.UncertainFace("ambiguous")):
+            with (
+                patch.object(face, "track_source", side_effect=issue),
+                patch.object(media, "encode_selection") as send,
+            ):
+                with self.assertRaisesRegex(ValueError, "Nothing was sent"):
+                    node.prepare(*args, protect_face_plate=True)
+                send.assert_not_called()
+        with patch.object(face, "track_source", return_value=((80.0, 48.0, 32.0),) * 22) as tracker:
+            _, plain = node.prepare(*args)
+            self.assertNotIn("face_plate_track", plain)
+            tracker.assert_not_called()
+            _, selection = node.prepare(*args, face_fix_hold=2, protect_face_plate=True)
+            self.assertEqual(tracker.call_args.args[2:], (2, 22))
+        provider = self.root / "paid.mp4"
+        self.numbered(provider, 24, 24)
+        saved = media.ZuraPartnerDelivery().save(Clip(str(provider)), "restore", selection=selection)
+        ref = saved["ui"]["images"][0]
+        raw = saved["ui"]["zura_provider"][0]
+        self.assertEqual(
+            (self.outputs / raw["subfolder"] / raw["filename"]).read_bytes(), provider.read_bytes()
+        )
+        timing = ref["timing"]
+        self.assertTrue(timing["protected_face_plate"])
+        self.assertEqual((timing["provider_frames"], timing["source_frames"]), (24, 22))
+        self.assertEqual(timing["sampling"], "trimmed_tail")
+        master = media._video(self.outputs / ref["subfolder"] / ref["filename"])
+        self.assertEqual(master["fps_rational"], "24000/1001")
+        self.assertTrue(master["has_audio"])
+        # A failed local composite cannot be passed to downstream nodes as a master.
+        blocker = object()
+        fake = types.SimpleNamespace(ExecutionBlocker=lambda _: blocker)
+        with patch.dict(sys.modules, {"comfy_execution.graph_utils": fake}):
+            for invalid in [dict(selection, sha256="0" * 64), dict(selection, face_plate_track=())]:
+                saved = media.ZuraPartnerDelivery().save(
+                    Clip(BytesIO(provider.read_bytes())), "restore", selection=invalid
+                )
+                self.assertNotIn("images", saved["ui"])
+                self.assertIs(saved["result"][0], blocker)
+                raw = saved["ui"]["zura_provider"][0]
+                self.assertEqual(
+                    (self.outputs / raw["subfolder"] / raw["filename"]).read_bytes(), provider.read_bytes()
+                )
+
+    def test_face_plate_is_spatially_bounded_and_rejects_unreliable_tracks(self):
+        face = importlib.import_module("_partner_test.artist_studio.face_plate")
+        source = np.full((160, 160, 3), 128, dtype=np.uint8)
+        proposed = source.copy()
+        proposed[::2] += 8
+        proposed[1::2] -= 8
+        proposed[75:85, 68:78] = 0
+        mask = np.zeros((160, 160), bool)
+        mask[58:103, 62:99] = True
+        blended = face.composite(source, proposed, (80.0, 80.0, 40.0))
+        self.assertTrue(np.array_equal(source[~mask], blended[~mask]))
+        self.assertEqual(int(blended[80, 72, 0]), 128)
+        self.assertGreater(int(blended[80, 85, 0]), 132)
+        with self.assertRaises(ValueError):
+            face.composite(source, proposed[:-1], (80.0, 80.0, 40.0))
+        with self.assertRaisesRegex(ValueError, "120 frames"):
+            face.track_source(self.source, media._video(self.source), 0, 121)
+
     def test_delivery_preserves_exact_ticks_and_visible_frame_identity(self):
         for i, (rate, count, returned, provided_rate) in enumerate(
             [("24000/1001", 24, 24, 24), ("30000/1001", 30, 24, 24), ("25", 25, 24, 24),

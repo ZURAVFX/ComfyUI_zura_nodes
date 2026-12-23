@@ -9,6 +9,20 @@ const supports=owner=>owner.studio.host?.kind==='comfy'&&!owner.studio.aeSession
 const basename=path=>String(path||'').split(/[\\/]/).pop();
 const fileURL=(api,{filename,subfolder,type})=>api.apiURL('/view?'+new URLSearchParams({filename,subfolder,type}));
 const fields=['start','count','size','duration','ratio','azimuth','elevation','distance','prompt','seed'];
+const canvasRatios=['16:9','9:16','1:1','4:3','3:4','21:9','9:21'];
+function cloudCanvas(workspace){
+  const shape=workspace.mode==='black'?'source':workspace.canvasChoice?.shape;
+  const preset=({landscape:'16:9',portrait:'9:16',square:'1:1',standard:'4:3',vertical:'3:4'})[shape];
+  if(preset)return {ratio:preset};
+  const {width,height}=(shape==='source'?workspace.source:workspace.dimensions?.())||{};
+  if(!(width>0&&height>0))return {};
+  const difference=ratio=>{
+    const [w,h]=ratio.split(':');
+    return Math.abs(Math.log((width/height)/(w/h)));
+  };
+  const ratio=canvasRatios.reduce((a,b)=>difference(a)<=difference(b)?a:b);
+  return {ratio,approximate:difference(ratio)>.01};
+}
 const key=mode=>'zura-partner-v1:'+mode;
 const saved=(storage,mode)=>{try{return JSON.parse(storage.getItem(key(mode)))||{};}catch{return {};}};
 const selected=owner=>owner.mode==='video'?(owner.studio.config.workflow_mode==='motion'?'swap':owner.studio.config.workflow_mode):
@@ -20,8 +34,12 @@ function localDraft(o,mode){
     case 'swap':case 'relight':return {source:s.source,refs:mode==='swap'?s.references:[s.readyAsset].filter(Boolean),
       prompt:s.$('prompt')?.value||s.config.image_prompt,startTime:s.config.length_mode==='original'?0:s.config.start,
       seconds:s.config.length_mode==='original'?0:s.config.duration};
-    case 'camera':return {source:o.panorama.state.source,startTime:o.panorama.config().start,prompt:o.panorama.$('prompt')?.value};
-    case 'outpaint':return {source:o.outpaint.source,startTime:+o.outpaint.$('start').value,seconds:+o.outpaint.$('duration').value,prompt:o.outpaint.$('prompt')?.value};
+    case 'camera':{
+      const {start,duration}=o.panorama.config(),source=o.panorama.state.source;
+      return {source,startTime:start,duration:source?duration:undefined,prompt:o.panorama.$('prompt')?.value};
+    }
+    case 'outpaint':return {source:o.outpaint.source,startTime:+o.outpaint.$('start').value,seconds:+o.outpaint.$('duration').value,
+      ...cloudCanvas(o.outpaint),prompt:o.outpaint.$('prompt')?.value};
     case 'extend_length':return {source:o.extendLength.source,prompt:o.extendLength.prompt,startTime:o.extendLength.range?.start,
       seconds:o.extendLength.range?.duration,duration:o.extendLength.extension?.seconds};
     case 'hdr':{
@@ -88,7 +106,7 @@ class HostedShot{
       this.$('run').before(wrap);
     };
     if(mode==='swap'){
-      add('engine','Model',['MiniMax H3 Recast','MAGI-2','Viggle Remix V4']);
+      add('engine','Model',['MiniMax H3 Recast','MAGI-2','Viggle Remix V4 · Draft']);
       const select=this.$('engine');
       [...select.querySelectorAll('option')].forEach((o,i)=>o.value=['recast','magi2','viggle'][i]);
       select.onchange=()=>{
@@ -104,8 +122,12 @@ class HostedShot{
     }
     add('start',mode==='camera'?'Source frame':'Start frame',0,99999999,0);
     if(mode!=='camera')add('count','Frames',2,7200,120);
+    if(mode==='face_fix'){
+      this.$('run').insertAdjacentHTML('beforebegin','<label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-p="protect-plate" style="width:1rem;height:1rem">Protect surrounding plate</label>');
+      this.$('download').insertAdjacentHTML('afterend','<a data-p="provider" download hidden>Save original HitPaw video</a>');
+    }
     if(r.sizes)add('size','Resolution',r.sizes);
-    if(mode==='outpaint')add('ratio','Canvas',['16:9','9:16','1:1','4:3','3:4','21:9','9:21']);
+    if(mode==='outpaint')add('ratio','Canvas',canvasRatios);
     if(['camera','extend_length'].includes(mode))add('duration',mode==='camera'?'Seconds':'Add seconds',1,15,5);
     if(mode==='camera'){
       add('azimuth','Orbit °',-360,360,45);add('elevation','Elevation °',-90,90,0);
@@ -114,7 +136,8 @@ class HostedShot{
     if(r.publisher==='minimax')add('seed','Seed',0,2147483647,42);
     this.refs=[];
     const previous=saved(this.storage,mode);
-    this.job=previous.job;this.pendingSubmission=previous.pendingSubmission;this.result=previous.result;
+    this.job=previous.job;this.pendingSubmission=previous.pendingSubmission;this.result=previous.result;this.resultSelection=previous.resultSelection;
+    if(mode==='face_fix')this.provider=previous.provider;
     this.$('empty').onclick=this.$('source').onclick=()=>this.$('video').click();
     this.$('add').onclick=()=>this.$('files').click();
     for(const id of ['video','files'])this.$(id).onchange=e=>{
@@ -154,7 +177,7 @@ class HostedShot{
   $(id){return this.page.querySelector('[data-p="'+id+'"]');}
   busy(){return !!(this.job||this.pendingSubmission||this.uploading||this.reviewing||this.submitting);}
   save(){
-    try{this.storage.setItem(key(this.mode),JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result}));return true;}
+    try{this.storage.setItem(key(this.mode),JSON.stringify({job:this.job,pendingSubmission:this.pendingSubmission,result:this.result,provider:this.provider,resultSelection:this.resultSelection}));return true;}
     catch{return false;}
   }
   message(text){this.$('message').textContent=text||'';this.$('message').hidden=!text;}
@@ -201,8 +224,10 @@ class HostedShot{
       if(!main&&files.length+this.refs.length>(this.recipe.multiple?4:1))throw Error('Remove a reference before adding another.');
       const items=[];
       for(const f of files)items.push(await this.upload(f,main||this.recipe.mask?'video':'image'));
-      if(main){this.setSource(items[0],{});if(this.recipe.mask)this.refs=[];}
-      else this.refs.push(...items);
+      if(main){
+        this.setSource(items[0],{});this.retrySource=false;this.retryRefs=false;
+        if(this.recipe.mask)this.refs=[];
+      }else{this.refs.push(...items);this.retryRefs=false;}
       this.display(false);this.message('');
     }catch(e){this.message(e.message);}
     finally{this.uploading=false;this.render();}
@@ -217,26 +242,67 @@ class HostedShot{
     this.page.hidden=false;this.closed=false;
     if(this.job||this.pendingSubmission)this.startPolling();
     void this.check();
-    const draft=localDraft(this.owner,this.mode),sig=JSON.stringify(draft);
-    if(!this.busy()&&this.localSignature!==sig){
+    const sig=JSON.stringify(localDraft(this.owner,this.mode));
+    if(!this.busy()&&(this.localSignature!==sig||this.retrySource||this.retryRefs)){
+      const previous=this.localSignature&&JSON.parse(this.localSignature);
       this.localSignature=sig;
-      void this.inherit(draft);
+      void this.inherit(JSON.parse(sig),previous);
     }
     this.display(!!this.result&&(!this.source||this.showResult));this.render();
   }
-  async inherit(draft){
-    this.uploading=true;this.message('');this.source=null;this.refs=[];
-    this.$('prompt').value=this.$('prompt').hidden&&this.mode!=='swap'?'':draft.prompt||'';
-    if(this.$('duration')&&Number.isInteger(draft.duration))this.$('duration').value=draft.duration;
+  async inherit(draft,previous){
+    // Diff Local snapshots, so a trim edit does not overwrite a Cloud prompt or reference.
+    const changed=key=>!previous||JSON.stringify(previous[key])!==JSON.stringify(draft[key]);
+    const newShot=changed('source'),loadSource=newShot||this.retrySource;
+    // A replacement uploaded in Cloud is a separate shot until Local changes its source.
+    if(!newShot&&this.source&&this.source.file!==(draft.source?.file||draft.source)){
+      this.retrySource=false;this.retryRefs=false;
+      return;
+    }
+    const loadRefs=newShot||changed('refs')||this.retryRefs;
+    this.uploading=true;this.message('');
+    if(newShot||changed('prompt'))this.$('prompt').value=draft.prompt||'';
+    if(draft.ratio&&(newShot||changed('ratio')||changed('approximate'))){
+      this.$('ratio').value=draft.ratio;
+      if(draft.approximate)this.message('Cloud uses the closest available canvas, '+draft.ratio+'. Check the framing before rendering.');
+    }
+    if(Number.isFinite(draft.duration)&&(newShot||changed('duration'))){
+      const seconds=Math.max(1,Math.min(15,Math.round(draft.duration)));
+      this.$('duration').value=seconds;
+      if(seconds!==draft.duration)this.message('Cloud uses 1–15 whole seconds. Check the adjusted duration of '+seconds+'s before rendering.');
+    }
+    if(loadSource)this.source=null;
+    if(loadRefs)this.refs=[];
+    this.retrySource=!!(loadSource&&draft.source);
+    this.retryRefs=!!(loadRefs&&draft.refs?.length);
     try{
-      if(draft.source)this.setSource(await this.probe(draft.source,'video'),draft);
-      if(draft.refs?.length){
-        if(draft.refs.length>(this.recipe.multiple?4:1))throw Error('Choose which references to use in Cloud. The local set is saved.');
+      if(this.retrySource){
+        this.setSource(await this.probe(draft.source,'video'),draft);
+        this.retrySource=false;
+      }else if(this.source&&this.source.file===(draft.source?.file||draft.source)&&['start','count','startTime','seconds'].some(changed)){
+        this.setSource(this.source,draft);
+      }
+      if(this.retryRefs){
+        if(draft.refs.length>(this.recipe.multiple?4:1)){
+          this.retryRefs=false;
+          throw Error('Choose which references to use in Cloud. The local set is saved.');
+        }
         const references=await Promise.all(draft.refs.map(item=>this.probe(item,this.recipe.mask?'video':'image')));
-        this.refs=references;
+        this.refs=references;this.retryRefs=false;
       }
     }catch(e){this.message(e.message);}
     finally{this.uploading=false;this.display(!this.source&&!!this.result);this.render();}
+  }
+  selectionKey(){
+    const source=this.source;
+    if(!source?.sha256)return null;
+    return JSON.stringify([source.sha256,this.$('start').value,this.$('count')?.value]);
+  }
+  labelDownloads(){
+    const previous=!!this.source&&(!this.resultSelection||this.resultSelection!==this.selectionKey());
+    this.$('download').textContent=previous?'Save previous master':'Save master';
+    if(this.mode==='face_fix')this.$('provider').textContent=previous?'Save previous HitPaw video':'Save original HitPaw video';
+    this.$('view').textContent=this.showResult?'View source':previous?'View previous result':'View result';
   }
   display(result){
     this.showResult=result&&!!this.result;
@@ -246,9 +312,14 @@ class HostedShot{
       player.pause();if(url)player.src=url;else player.removeAttribute('src');
     }
     player.hidden=!!this.closed||!url;this.$('empty').hidden=!!url;
-    this.$('view').hidden=!this.result||!this.source;this.$('view').textContent=this.showResult?'View source':'View result';
+    this.$('view').hidden=!this.result||!this.source;this.labelDownloads();
     this.$('download').hidden=!this.result;
     if(this.result)this.$('download').href=fileURL(this.api,this.result);
+    if(this.mode==='face_fix'){
+      const raw=this.$('provider');
+      raw.hidden=!this.provider;
+      if(this.provider)raw.href=fileURL(this.api,this.provider);else raw.removeAttribute('href');
+    }
     if(this.source&&!this.showResult){
       const frame=Number(this.$('start').value);
       if(Number.isInteger(frame)&&frame>=0&&frame<this.source.frames)player.currentTime=frame/this.source.fps;
@@ -256,6 +327,7 @@ class HostedShot{
   }
   config(){
     const c={mode:this.mode,source:this.source,refs:this.refs,seed:42};
+    if(this.mode==='face_fix')c.protectFacePlate=!!this.$('protect-plate').checked;
     for(const id of fields){
       const el=this.$(id);
       if(el)c[id]=el.type==='number'?el.value===''?NaN:Number(el.value):el.value;
@@ -274,6 +346,7 @@ class HostedShot{
     catch(e){return {state:'missing',reason:e.message};}
   }
   render(){
+    this.labelDownloads();
     const busy=this.busy(),s=this.source,status=this.status();
     const el=this.$('run');
     for(const input of this.page.querySelectorAll('button,input,textarea,select'))input.disabled=busy;
@@ -309,7 +382,7 @@ class HostedShot{
       const c=this.config(),snapshot=JSON.stringify(c),plan=partnerPlan(c,this.info);
       const current=()=>!this.closed&&this.owner.partner?.active===this&&snapshot===JSON.stringify(this.config());
       this.message('');
-      await submitPartnerGraph(this,{...plan,config:{mode:this.mode},storageKey:key(this.mode),current});
+      await submitPartnerGraph(this,{...plan,config:{mode:this.mode,selectionKey:this.selectionKey(),...(c.protectFacePlate?{protectFacePlate:true}:{})},storageKey:key(this.mode),current});
     }catch(e){this.message(e.message);}
   }
   startPolling(){if(!this.closed&&!this.timer){this.timer=setInterval(()=>void this.poll(),2000);void this.poll();}}
@@ -331,7 +404,7 @@ class HostedShot{
         const queue=await this.fetch('/queue');
         if(this.job!==job)return;
         const matches=row=>row[1]===job.id;
-        if(queue.queue_running?.some(matches))this.$('progress-title').textContent='Rendering on Cloud';
+        if(queue.queue_running?.some(matches))this.$('progress-title').textContent=job.config?.protectFacePlate?'Checking the face track and restoring the shot':'Rendering on Cloud';
         else if(queue.queue_pending?.some(matches))this.$('progress-title').textContent='Queued';
         else if(Date.now()-job.started>15000){
           this.pendingSubmission=job;this.job=null;this.save();this.render();
@@ -340,13 +413,22 @@ class HostedShot{
         return;
       }
       const file=entry.outputs?.save?.images?.[0];
+      const provider=this.mode==='face_fix'&&entry.outputs?.save?.zura_provider?.[0];
+      const raw=provider?.type==='output'&&provider.filename==='provider.mp4'?provider:null;
       this.job=null;this.stopPolling();
       if(entry.status.status_str==='success'&&file?.type==='output'&&file.preview?.type==='output'){
-        this.result=file;this.display(true);
+        if(this.mode==='face_fix')this.provider=raw;
+        this.resultSelection=job.config?.selectionKey;this.result=file;this.display(true);
         const timing=file.timing;
         const note=timing?.sampling==='nearest'?' The provider changed cadence. Check repeated or skipped frames before tracking.':
           timing?.sampling==='trimmed_tail'?' Extra frames at the end were trimmed.':'';
         this.message((timing?'Saved '+timing.source_frames+' frames at '+timing.source_fps+' fps.':'Master saved to ComfyUI output.')+note);
+      }else if(raw){
+        this.resultSelection=job.config?.selectionKey;this.provider=raw;this.result=null;this.display(false);
+        this.message('Plate protection failed. Save the original HitPaw video here. It may include held frames and has no source audio. No need to pay again.');
+      }else if(job.config?.protectFacePlate&&entry.status.messages?.some(([kind,data])=>
+        kind==='execution_error'&&data?.node_id==='source'&&data?.node_type==='ZuraPartnerClip')){
+        this.message('Face check failed before sending to HitPaw. Try one clear, front-facing face, check the detector or turn off Protect surrounding plate.');
       }else this.message(job.cancelPending?'Cancelled. Check Comfy usage for any charges.':'No master was saved. Check the original job in ComfyUI history before retrying.');
       this.save();this.render();
     }catch{this.message('Reconnecting to the existing job…');}
@@ -357,7 +439,8 @@ class HostedShot{
   }
   reset(){
     if(this.busy())return false;
-    this.result=null;this.source=null;this.refs=[];this.$('prompt').value='';
+    this.retrySource=false;this.retryRefs=false;
+    this.result=null;this.resultSelection=null;this.provider=null;this.source=null;this.refs=[];this.$('prompt').value='';
     this.display(false);this.message('');this.save();this.render();return true;
   }
   close(){this.closed=true;this.checkToken=null;this.partnerDialog?.close('cancel');this.stopPolling();this.page.hidden=true;this.$('player').pause();}

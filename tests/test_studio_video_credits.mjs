@@ -148,7 +148,7 @@ api.fetchApi=async(path,opts)=>{
     const {graph}=JSON.parse(opts.body);
     assert.equal(graph.switchlight.source,file);
     assert.equal(graph.switchlight.count,24);
-    const label=graph.switchlight.pass==='depth'?'Depth Anything V3 Large':'NormalCrafter';
+    const label=graph.switchlight.pass==='depth'?'Depth Anything 3 Base':'NormalCrafter';
     return data({engine:'switchlight',models:[label],sharedMediaCount:1,sharedBytes:256,configured:true,fingerprint:'a'.repeat(64)});
   }
   if(opts.method==='POST'){

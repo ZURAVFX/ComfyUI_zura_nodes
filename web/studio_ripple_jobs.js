@@ -34,7 +34,8 @@ export function installRippleJobs(ui){
     const isCurrent=()=>{
       if(disposed||ui.sharedMode||ui.partnerMode||ui.privateMode||ui.state.engine!==engine)return false;
       const current=ui.config();
-      return current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction;
+      return current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction&&
+        current.plateReplaceMatte===config.plateReplaceMatte&&current.maskProject===config.maskProject;
     };
     if(!modelRequest){
       modelRequest=ui.fetch('/object_info').finally(()=>{modelRequest=null;});

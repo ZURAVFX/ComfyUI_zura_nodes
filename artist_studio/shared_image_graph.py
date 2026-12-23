@@ -58,6 +58,7 @@ _EDIT = {
 }
 _MODELS.update({key: _MODELS[target] for key, target in _EDIT.items()})
 _PANORAMA_ADAPTER = "flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors"
+_QWEN_PANORAMA_ADAPTER = "Gogodr__qwen-image-21-edit-pano360-lora__pano360_qwen21_edit_v1.safetensors"
 
 
 def _size(fields, grid=1, pixels=16 * 1024**2, limit=16384):
@@ -166,9 +167,12 @@ def compile_image(graph):
         )
 
     base = node("model", "UNETLoader", unet_name=unet, weight_dtype="default")
+    qwen_panorama = "custom_image_lora_1" in clean and model == "qwen21edit"
+    if qwen_panorama and (width != height * 2 or not editing or layered):
+        raise ValueError("Use a 2:1 panorama canvas for the Qwen 360° adapter.")
     if (
         "custom_image_lora_1" in clean
-        and model in ("flux2", "flux2bf16", "klein9b", "klein9bbf16")
+        and (qwen_panorama or model in ("flux2", "flux2bf16", "klein9b", "klein9bbf16"))
         and editing
         and not layered
     ):
@@ -176,8 +180,8 @@ def compile_image(graph):
             "custom_image_lora_1",
             "LoraLoaderModelOnly",
             model=base,
-            lora_name=_PANORAMA_ADAPTER,
-            strength_model=0.9,
+            lora_name=_QWEN_PANORAMA_ADAPTER if qwen_panorama else _PANORAMA_ADAPTER,
+            strength_model=1 if qwen_panorama else 0.9,
         )
     clip = encoder("text", text)
     decoder = node("vae", "VAELoader", vae_name=vae + ".safetensors")
@@ -436,6 +440,8 @@ def compile_image(graph):
         )
         crop = "disabled" if editing and fields("delivery_size").get("crop") == "disabled" else "center"
         image = scale("delivery_size", decoded, width, height, crop)
+    if qwen_panorama and (source[0] != source[1] * 2 or width != height * 2):
+        raise ValueError("Keep the Qwen 360° panorama output at 2:1.")
     if layered:
         target = "zura_working_layers/intermediate"
     else:

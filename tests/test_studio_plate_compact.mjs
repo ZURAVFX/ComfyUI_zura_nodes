@@ -41,8 +41,13 @@ for(const action of ['paint','remove','replace']){plate.action=action;editor.sta
 editor.importFrame=originalImportFrame;plate.action=oldAction;editor.stage='clean';surface.sync();
 plate.action='replace';editor.stage='clean';const editedFile=anchor.file;anchor.file='';
 surface.sync();
-assert.equal(surface.$('run').textContent,'Edit first frame','A draft frame offers a next step instead of a disabled render');
+assert.equal(surface.$('model').value,'h3');
+assert.equal(surface.$('run').textContent,'Edit keyframe','Fresh Replace offers a timed H3 keyframe');
 assert.equal(surface.$('run').disabled,false);
+workspace.state.plateEngine='ltx';surface.sync();
+assert.equal(surface.$('run').textContent,'Edit first frame','Saved LTX drafts still start on the first frame');
+assert.equal(surface.$('run').disabled,false);
+delete workspace.state.plateEngine;surface.sync();
 editor.candidate={review:{token:'manual-review',outside_pixels:7},anchor:anchor.id};
 surface.sync();
 assert.equal(editor.importReview.hidden,false);

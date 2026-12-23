@@ -150,12 +150,13 @@ class ZuraFaceFixStitch:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required":{"images":("IMAGE",),"masks":("MASK",),"transform":("ZURA_FACE_FIX_TRANSFORM",),
-                            "repaired":("IMAGE",{"lazy":True})}}
+                            "repaired":("IMAGE",{"lazy":True})},
+                "optional":{"preserve_expression":("BOOLEAN",{"default":False})}}
 
-    def check_lazy_status(self, images, masks, transform, repaired):
+    def check_lazy_status(self, images, masks, transform, repaired, preserve_expression=False):
         return ["repaired"] if repaired is None and any(transform[1]) else []
 
-    def stitch(self, images, masks, transform, repaired):
+    def stitch(self, images, masks, transform, repaired, preserve_expression=False):
         from comfy.model_management import throw_exception_if_processing_interrupted
         boxes, strengths = transform
         if len(boxes)!=len(images) or len(strengths)!=len(images) or masks.shape!=images.shape[:3]:
@@ -181,7 +182,17 @@ class ZuraFaceFixStitch:
                 # A bounded RGB offset keeps the rendered patch close to source exposure.
                 offset = (((dst-src)*mask).sum((-2,-1),keepdim=True)/mask.sum()).clamp(-.08,.08)
                 src = (src+offset).clamp(0,1)
-            output[i,y:y+side,x:x+side] = dst.lerp(src,mask).permute(1,2,0)
+            blended = dst.lerp(src,mask)
+            if preserve_expression:
+                # Keep the actor's motion where the repair disagrees with the
+                # plate (e.g. a blink or smile). Pool spatially so individual
+                # pixels of new texture can survive in otherwise aligned areas.
+                error = (blended-dst).abs().mean(dim=0,keepdim=True)
+                error = F.avg_pool2d(error,2*pad+1,stride=1,padding=pad,count_include_pad=False)
+                # Half strength at a 5% neighbourhood difference, 1/17 at 10%.
+                agreement = (1 + (error/.05).pow(4)).reciprocal()
+                blended = dst.lerp(blended,agreement)
+            output[i,y:y+side,x:x+side] = blended.permute(1,2,0)
         repaired_count = sum(strength > 0 for strength in strengths)
         return output, f"Repaired {repaired_count} of {len(images)} frames."
 

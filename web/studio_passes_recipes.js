@@ -2,17 +2,31 @@ import {alphaVideoAvailability,alphaVideoOutput,alphaVideoValidation,buildAlphaV
 
 export const PASS_NAMES={depth:'Depth',normals:'Normals',roto:'Roto'};
 export const APPLE_SIZES={'depthpro2-s':'Small','depthpro2-b':'Base','depthpro2-l':'Large','depthpro2-h':'Huge Plus'};
+export const DA3_SIZES={small:'Small',base:'Base',large:'Mono Large'};
 const usesApple=c=>c.depthMethod==='apple';
-const DEPTH_MODEL='depth_anything_3_small.safetensors';
 const SAM_MODEL='sam3.1_multiplex_fp16.safetensors';
 const KEY_MODEL='corridorkey_v2.safetensors';
 const weights=(info,node,key)=>{const entry=info?.[node]?.input?.required?.[key];return Array.isArray(entry?.[0])?entry[0]:entry?.[1]?.options||[];};
-const weight=(info,node,key,filename)=>weights(info,node,key).find(path=>path.replaceAll('\\','/').split('/').pop().toLowerCase()===filename);
+const weight=(info,node,key,filename)=>weights(info,node,key).find(path=>typeof path==='string'&&path.replaceAll('\\','/').split('/').pop().toLowerCase()===filename);
 const ltx=c=>c.passes.includes('roto')&&c.rotoMethod==='ltx';
+
+// Persist a size, never a machine-specific model path. A missing explicit choice
+// stays visible so a different workstation cannot silently change a shot.
+export function da3Selection(info,requested,frameCount){
+  const filename=size=>'depth_anything_3_'+(size==='large'?'mono_large':size)+'.safetensors';
+  const paths=Object.fromEntries(Object.keys(DA3_SIZES).map(size=>[size,weight(info,'LoadDA3Model','model_name',filename(size))]));
+  // Comfy's native multiview node needs a camera head. Mono Large has none.
+  const mono=frameCount===1&&weights(info,'DA3Inference','mode').some(option=>(option?.key??option)==='mono');
+  const installed=Object.keys(paths).filter(size=>paths[size]&&(size!=='large'||mono));
+  const size=Object.hasOwn(DA3_SIZES,requested)?requested:paths.base?'base':installed[0]??'small';
+  return {size,installed,path:installed.includes(size)?paths[size]:undefined,filename:filename(size)};
+}
 
 export function passValidation(c){
   if(!Array.isArray(c.passes)||!c.passes.length||new Set(c.passes).size!==c.passes.length||c.passes.some(k=>!Object.hasOwn(PASS_NAMES,k)))return 'Choose one or more passes.';
   if(!['da3','apple'].includes(c.depthMethod??'da3'))return 'Choose a depth model.';
+  if(c.passes.includes('depth')&&!usesApple(c)&&c.da3Size!=null&&!Object.hasOwn(DA3_SIZES,c.da3Size))return 'Choose a Depth Anything 3 model size.';
+  if(c.passes.includes('depth')&&!usesApple(c)&&c.da3Size==='large'&&c.frameCount>1)return 'Mono Large needs one frame. Choose Small or Base for a video pass.';
   if(usesApple(c)&&!Object.hasOwn(APPLE_SIZES,c.appleSize??'depthpro2-s'))return 'Choose an Apple model size.';
   if(c.passes.includes('roto')&&c.rotoMethod==='matanyone'&&(!c.firstMask?.file||c.firstMask.source!==c.source||c.firstMask.frame!==c.startFrame))return 'Add a black-and-white mask of the first selected frame.';
   if(!['ltx','corridor','sam','matanyone'].includes(c.rotoMethod))return 'Choose a roto method.';
@@ -28,7 +42,8 @@ export function passAvailability(c,info={}){
     required.add('DepthPro2Loader');required.add('DepthPro2Video');
   }else if(c.passes.includes('depth')){
     for(const node of ['LoadDA3Model','DA3Inference'])required.add(node);
-    if(!weight(info,'LoadDA3Model','model_name',DEPTH_MODEL))models.push(DEPTH_MODEL);
+    const model=da3Selection(info,c.da3Size,c.frameCount);
+    if(!model.path)models.push(model.filename);
   }
   if(c.passes.includes('normals'))required.add('NormalCrafterNode');
   if(c.passes.includes('roto')){
@@ -58,7 +73,8 @@ export function buildExtractPassesGraph(c,info={}){
     n('depth','DepthPro2Video',{model,images:r('pass_frames'),window:16,overlap:4,focal_length_mm:0,max_size:0,mode:'buffered'},'Estimating metric depth across the clip');
     save('depth',{metric_depth:r('depth',1),filename_prefix:root+'depth_apple_'+(c.appleSize??'depthpro2-s').split('-').pop()});
   }else if(c.passes.includes('depth')){
-    const model=n('depth_model','LoadDA3Model',{model_name:weight(info,'LoadDA3Model','model_name',DEPTH_MODEL)||DEPTH_MODEL,weight_dtype:'default'},'Loading Depth Anything 3');
+    const selected=da3Selection(info,c.da3Size,c.frameCount);
+    const model=n('depth_model','LoadDA3Model',{model_name:selected.path||selected.filename,weight_dtype:'default'},'Loading Depth Anything 3');
     const mode=c.frameCount===1?{mode:'mono'}:{mode:'multiview','mode.ref_view_strategy':'saddle_balanced','mode.pose_method':'cam_dec'};
     const geometry=n('depth','DA3Inference',{da3_model:model,image:r('pass_frames'),resolution:504,resize_method:'upper_bound_resize',...mode},'Estimating depth across the clip');
     save('depth',{geometry});

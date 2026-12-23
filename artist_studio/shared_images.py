@@ -16,7 +16,7 @@ from .director_cloud_jobs import job_id, public
 from .director_cloud_routes import local_request
 from .director_shared_api import ORIGIN, SharedClient, credentials
 from .director_shared_jobs import SharedJobs, recipe, verify_catalogue
-from .shared_image_graph import _MODELS, _PANORAMA_ADAPTER, compile_image
+from .shared_image_graph import _MODELS, _PANORAMA_ADAPTER, _QWEN_PANORAMA_ADAPTER, compile_image
 
 
 def describe_image(graph, root=None):
@@ -69,6 +69,8 @@ def _catalogue(info):
         "configured": True,
         "models": ready,
         "panoramaAdapter": _available(info, "LoraLoaderModelOnly", "lora_name", _PANORAMA_ADAPTER),
+        "qwenPanoramaAdapter": "qwen21edit" in ready
+        and _available(info, "LoraLoaderModelOnly", "lora_name", _QWEN_PANORAMA_ADAPTER),
     }
 
 
@@ -120,6 +122,13 @@ def _prepare(workflow, report, root, folder, principal):
                 ):
                     raise ValueError("Flatten transparent references before using Cloud.")
                 rgb = ImageOps.exif_transpose(image).convert("RGB")
+                if (
+                    index == 1
+                    and report["model"] == "qwen21edit"
+                    and "custom_image_lora_1" in workflow
+                    and rgb.width != rgb.height * 2
+                ):
+                    raise ValueError("Use a 2:1 panorama guide with Pano360.")
                 rgb.info.clear()
                 target = folder / f"{key}.png"
                 rgb.save(target, compress_level=1)

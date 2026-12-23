@@ -44,6 +44,10 @@ export class PlateSurface{
   this.importH3Mask.textContent='Import mask';this.importH3Mask.title='White edits. Black keeps the original footage.';
   this.importH3Mask.onclick=()=>w.pickMask();
   importFrame.after(this.importH3Mask);
+  this.replaceArea=d.createElement('label');
+  this.replaceArea.innerHTML='Replace area<select data-plate-replace-area><option value="full">Whole frame</option><option value="project">Current project mask</option><option value="file"></option><option value="import">Import mask…</option></select><small>White replaces. Black keeps the source. Use a full-size still or matching video.</small>';
+  this.$('processing').after(this.replaceArea);
+  this.$('replace-area').onchange=()=>void plate.chooseReplaceMatte(this.$('replace-area').value);
   this.surfaceLock=d.createElement('label');
   this.surfaceLock.title='Track the ground below a stationary object as the camera moves.';
   this.surfaceLockInput=d.createElement('input');
@@ -385,6 +389,16 @@ export class PlateSurface{
   this.$('model').value=editing?o.$('model').value:p.videoModel();this.$('model').hidden=false;this.$('model').disabled=busy||(editing&&!o.models.length)||!editing&&p.legacyH3Remove();this.$('image-resolution').hidden=!editing;
   this.$('model').closest('label').hidden=!editing&&!!p.partnerActive?.();
   this.syncVideoProcessing(busy);
+  this.replaceArea.hidden=editing||!source||!w.state.clipTrimConfirmed||!p.canUseReplaceMatte();
+  if(!this.replaceArea.hidden){
+    const select=this.$('replace-area'),matte=p.replaceMatte(),file=select.querySelector('[value=file]'),project=select.querySelector('[value=project]');
+    file.hidden=file.disabled=!matte?.file;
+    file.textContent=matte?.file?.split(/[\\/]/).pop()||'Imported mask';
+    project.disabled=!(w.state.maskProject&&Number.isInteger(w.state.maskRevision));
+    project.hidden=project.disabled&&matte?.mode!=='project';
+    select.value=matte?.mode||'full';
+    select.disabled=busy;
+  }
   this.surfaceLock.hidden=!h3Masked||p.action!=='paint';
   this.surfaceLockInput.checked=w.state.plateH3LockSurface===true;
   this.surfaceLockInput.disabled=busy;

@@ -36,6 +36,12 @@ assert.equal(h3.lora.inputs.strength_model,1);
 assert.deepEqual(h3.apply.inputs.ripple,['ripple_guide',0]);
 assert.deepEqual(h3.apply.inputs.edited_images,['ripple_guide',1]);
 assert.equal(h3.sigmas.inputs.steps,8);assert.equal(h3.sigmas.inputs.scheduler,'simple');
+assert.deepEqual(buildRippleStudioGraph({...c,relightSteps:10},info),h3,'A relight preference cannot change H3 edits');
+const relight={...c,intent:'relight'};
+const regular=buildRippleStudioGraph(relight,info);
+assert.deepEqual(buildRippleStudioGraph({...relight,relightSteps:99},info),regular,'Unexpected saved values use standard sampling');
+const fine=buildRippleStudioGraph({...relight,relightSteps:10},info);
+assert.deepEqual(fine.sigmas.inputs,{...regular.sigmas.inputs,steps:10});
 assert.equal(h3.sampler.inputs.sampler_name,'euler');
 assert.deepEqual(h3.sample.inputs.latent_image,['apply',1]);
 assert.deepEqual(h3.save.inputs.decoded_crop,['decode',0]);
@@ -89,6 +95,39 @@ assert.match(rippleStudioValidation({...selectedReference,anchors:[{frame:10,fil
 assert.match(rippleStudioValidation({...c,anchors:Array.from({length:17},(_,i)=>({frame:10+i,file:`${i}.png`}))}),/up to 16/);
 
 const masked={...c,plateH3Fill:true,anchors:[],maskProject:'project-mask',maskRevision:3,prompt:'Remove the cable'};
+{
+  const matte={...c,plateAction:'replace',plateReplaceMatte:true,mask:'tracked.mov'};
+  const graph=buildRippleStudioGraph(matte,info);
+  assert.equal(graph.source.class_type,'ZuraPaintoutCrop');
+  assert.deepEqual(graph.source.inputs,{...h3.source.inputs,mask_path:'tracked.mov',feather_pixels:5});
+  assert.equal(graph.source.inputs.framing_mode,'Full frame (stretch to working size)');
+  assert.deepEqual(graph.save.inputs,{...h3.save.inputs,preserve_source_sdr:true});
+  for(const key of Object.keys(h3).filter(key=>!['source','save','sample'].includes(key)))assert.deepEqual(graph[key],h3[key]);
+  assert.deepEqual(graph.sample.inputs,h3.sample.inputs);
+  assert.equal(graph.inpaint,undefined);
+  const available={...info,ZuraPaintoutUncrop:{input:{optional:{preserve_source_sdr:['BOOLEAN']}}},ZuraPaintoutCrop:{}};
+  delete available.MiniMaxH3FunControlNetApply;
+  delete available.ZuraPaintoutFullFrame;
+  assert.deepEqual(rippleStudioAvailability(available,'h3',matte).missing,[]);
+  assert.deepEqual(rippleStudioAvailability({...available,ZuraPaintoutCrop:null},'h3',matte).missing,['ZuraPaintoutCrop']);
+  const project={...matte,mask:undefined,maskProject:'track',maskRevision:8,maskCoverage:Array.from({length:74},(_,i)=>i+10)};
+  const tracked=buildRippleStudioGraph(project,info);
+  assert.equal(tracked.source.class_type,'ZuraPaintoutEditorCrop');
+  assert.deepEqual(tracked.mask.inputs,{project:'track',revision:8});
+  assert.deepEqual(tracked.source.inputs.mask_path,['mask',0]);
+  assert.equal(tracked.source.inputs.feather_pixels,5);
+  assert.throws(()=>buildRippleStudioGraph({...project,maskCoverage:project.maskCoverage.slice(1)},info),/Track the mask/);
+  assert.throws(()=>buildRippleStudioGraph({...matte,mask:''},info),/Select or import/);
+  assert.throws(()=>buildRippleStudioGraph({...matte,maskFrames:74},info),/source frame 0/);
+  assert.throws(()=>buildRippleStudioGraph({...matte,maskFps:30},info),/source frame rate/);
+  assert.equal(rippleStudioValidation({...matte,maskFrames:84,maskFps:c.sequenceFps}),'');
+  assert.throws(()=>buildRippleStudioGraph({...matte,anchors:[]},info),/edited frame/);
+  for(const option of [{plateAction:'paint'},{plateAction:'remove'},{intent:'relight'},{platePartner:'ltx_shot'},{plateReplaceMatte:false}]){
+    const unmasked=buildRippleStudioGraph({...matte,...option},info);
+    assert.equal(unmasked.source.class_type,'ZuraPaintoutFullFrame');
+    assert.equal(unmasked.save.inputs.preserve_source_sdr,undefined);
+  }
+}
 for(const action of ['paint','remove','replace']){
   const edit={...masked,plateAction:action,plateH3Reference:'reference.png',plateH3ReferenceFrame:10};
   const graph=buildRippleStudioGraph(edit,info);

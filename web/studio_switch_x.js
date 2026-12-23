@@ -30,6 +30,7 @@ export class SwitchXWorkspace {
     this.config.mainRatio=draft.mainRatio??(saved.config?'reference':'source');
     if(draft.scale==null && draft.side!=null)this.config.scale='legacy';
     this.config.pinnedFrames=draft.pinnedFrames||{};
+    this.autoMaskSteps=!!saved.autoMaskSteps;
     this.job=saved.job;
     this.pendingSubmission=saved.pendingSubmission;
     this.results=saved.results||{};
@@ -57,6 +58,10 @@ export class SwitchXWorkspace {
           <label class="zs-switch-upload" data-mask-only><strong>Selection matte</strong><small data-matte-name></small><input type="file" data-matte accept="${videoAccept},image/png,image/tiff"></label>
           <label class="zs-switch-upload"><strong>Reference images</strong><small data-refs-name></small><input type="file" data-refs multiple accept="image/*"></label>
           <label class="zs-switch-upload" data-audio-upload><strong>Dialogue track</strong><small data-audio-name></small><input type="file" data-audiofile accept="audio/*,.wav,.aif,.aiff,.flac"></label>
+        </div>
+        <div class="zs-switch-matte-row">
+          <span class="zs-switch-size" data-performance-hint></span>
+          <button type="button" class="gs-quiet" data-keep-performance>Keep performance with a matte</button>
         </div>
         <div class="zs-switch-matte-row" data-mask-only><label>White pixels<select data-whitemeans><option value="keep">Keep and relight</option><option value="replace">Replace</option></select></label>
           <label>Matte channel<select data-maskchannel><option value="luma">Black and white</option><option value="alpha">Embedded alpha</option></select></label>
@@ -106,6 +111,7 @@ export class SwitchXWorkspace {
       if(el.type==='checkbox')el.checked=this.config[key];else el.value=this.config[key];
       el.oninput=()=>{
         if(key==='method'){this.selectMethod(el.value);return;}
+        if(key==='steps')this.autoMaskSteps=false;
         this.config[key]=el.type==='checkbox'?el.checked:el.value;
         this.save();if(['audioMode','whiteMeans','maskChannel','segmented','fasterSegments','subjectDetail'].includes(key))this.render();
       };
@@ -134,6 +140,7 @@ export class SwitchXWorkspace {
     for(const key of ['source','matte','refs','audioFile','faceGuide','poseGuide'])this.$(key).onchange=e=>void this.upload(key,[...e.target.files]);
     this.$('empty').onclick=()=>this.$('source').click();
     this.$('use-review').onclick=()=>void this.importReview();
+    this.$('keep-performance').onclick=()=>this.keepPerformance();
     this.$('selection-frame').oninput=e=>{this.$('frame-label').textContent='Frame '+(Number(e.target.value)+1);};
     this.$('selection-frame').onchange=e=>{this.compareTime=Number(e.target.value)/(this.sourceMeta?.fps||24);this.render();};
     this.$('clear').onclick=()=>{this.config.refs=[];this.config.pinnedFrames={};this.save();this.render();};
@@ -179,17 +186,35 @@ export class SwitchXWorkspace {
   fetch(path,body){return this.owner.fetch(path,body);}
   message(s){this.$('message').textContent=s;}
   get environment(){return this.config.method==='environment';}
+  keepPerformance(){
+    if(this.busy())return;
+    // The steps selector stores manual choices as strings, including an explicit "8".
+    if(this.config.steps===initial.steps){
+      this.autoMaskSteps=true;
+      this.config.steps=10;this.$('steps').value=10;
+    }
+    this.config.structureStrength=1;this.$('structureStrength').value=1;
+    if(!this.config.matte)this.config.whiteMeans='keep';
+    this.selectMethod('masked');
+    this.view=this.config.matte&&this.config.source?'matte':'source';
+    this.message('');this.render();
+    this.$(!this.config.source?'source':this.config.matte?'selection-frame':'matte').focus();
+  }
   selectMethod(method){
     if(this.busy()){this.$('method').value=this.config.method;return false;}
     if(!['native','masked','environment'].includes(method))return false;
+    if(method!=='masked'&&this.autoMaskSteps){
+      this.config.steps=initial.steps;this.$('steps').value=initial.steps;this.autoMaskSteps=false;
+    }
     this.config.method=method;this.$('method').value=method;
     this.result=this.results[method]||null;this.view=this.result?'result':'source';
     this.save();this.render();this.owner.videoComposer?.syncWorkflow();return true;
   }
-  save(){try{if(this.result)this.results[this.config.method]=this.result;this.storage.setItem(storageKey,JSON.stringify({config:this.config,job:this.job,pendingSubmission:this.pendingSubmission,results:this.results}));return true;}catch{return false;}}
+  save(){try{if(this.result)this.results[this.config.method]=this.result;this.storage.setItem(storageKey,JSON.stringify({config:this.config,autoMaskSteps:this.autoMaskSteps,job:this.job,pendingSubmission:this.pendingSubmission,results:this.results}));return true;}catch{return false;}}
   reset(){
     if(this.busy())return false;
     this.config={...initial,method:this.config.method,refs:[],pinnedFrames:{}};
+    this.autoMaskSteps=false;
     this.config.mainRatio='source';
     this.results={};this.result=null;this.view='source';this.sourceMeta=null;this.metaSource='';this.sizeError='';this.compareTime=0;
     for(const [key,value] of Object.entries(this.config)){
@@ -211,6 +236,13 @@ export class SwitchXWorkspace {
     this.$('cancel').hidden=!this.job;
     this.$('bar').hidden=!busy;
     const masked=this.config.method==='masked';
+    this.$('keep-performance').hidden=masked;
+    this.$('whiteMeans').value=this.config.whiteMeans;
+    this.$('maskChannel').value=this.config.maskChannel;
+    this.$('performance-hint').textContent=!masked?'A new scene can change the actor’s movement or gaze.':
+      !this.config.matte?'For a moving subject, add a tracked matte matching the footage size, frame count and frame rate.':
+      this.config.whiteMeans==='keep'?'Check Selection across the shot. Green marks the area to keep and relight.':
+        'Check Selection across the shot. Orange marks the area to replace.';
     this.$('opening-look-control').hidden=environment||masked||!this.config.segmented||!this.config.refs.length;
     this.$('refine-source-face-control').hidden=environment||masked||!this.config.segmented;
     this.$('faster-segments-control').hidden=environment||!this.config.segmented;
@@ -403,6 +435,14 @@ export class SwitchXWorkspace {
       if(this.metaSource===key){this.sourceMeta=meta;this.syncScale();this.render();}
     }catch(e){if(this.metaSource===key){this.sizeError=e.message;this.render();}}
   }
+  setSourceFile(file){
+    if(this.config.source&&this.config.source!==file){
+      Object.assign(this.config,{matte:'',faceGuide:'',poseGuide:'',pinnedFrames:{}});
+      this.results={};this.result=null;
+      this.$('ref-strip').removeAttribute('data-reference-signature');
+    }
+    this.config.source=file;
+  }
   async importReview(){
     if(this.busy())return;
     const project=this.owner.studio?.project;
@@ -410,7 +450,8 @@ export class SwitchXWorkspace {
     this.uploading=true;this.render();
     try{
       const shot=await this.fetch('/zura/studio/switch-x/review',{project:project.id});
-      Object.assign(this.config,{source:shot.source,matte:shot.matte,whiteMeans:shot.whiteMeans,maskChannel:'luma'});
+      this.setSourceFile(shot.source);
+      Object.assign(this.config,{matte:shot.matte,whiteMeans:shot.whiteMeans,maskChannel:'luma'});
       this.compareTime=0;this.view='matte';this.save();this.message('Using the approved Character Replacement clip and matte.');
     }catch(e){this.message(e.message);}finally{this.uploading=false;this.render();}
   }
@@ -431,8 +472,9 @@ export class SwitchXWorkspace {
       if(key==='refs'){
         this.config.pinnedFrames=Object.fromEntries(Object.entries(this.config.pinnedFrames||{}).filter(([path])=>paths.includes(path)));
       }
-      if(key==='source'&&this.config.source!==paths[0]){this.config.faceGuide='';this.config.poseGuide='';}
-      this.config[key]=key==='refs'?paths:paths[0];if(key==='source'||key==='matte'){this.compareTime=0;this.view=key;}this.message('');this.save();
+      if(key==='source')this.setSourceFile(paths[0]);
+      else this.config[key]=key==='refs'?paths:paths[0];
+      if(key==='source'||key==='matte'){this.compareTime=0;this.view=key;}this.message('');this.save();
     }catch(e){this.message(e.message);}finally{this.$(key).value='';this.uploading=false;this.render();}
   }
   async buildGraph(){
@@ -462,7 +504,9 @@ export class SwitchXWorkspace {
       const restriction=this.colabRestriction(this.owner.outputSettings?.delivery);
       if(restriction){this.message(restriction);return;}
     }
-    if(!this.config.source||this.config.method==='masked'&&!this.config.matte||(!this.config.prompt.trim()&&!this.config.refs.length)){this.message('Add the footage and scene direction. Mask-guided Ref2VA also needs a keep matte.');return;}
+    if(!this.config.source){this.message('Add source footage.');return;}
+    if(this.config.method==='masked'&&!this.config.matte){this.message('Add a selection matte for this shot.');this.$('matte').focus();return;}
+    if(!this.config.prompt.trim()&&!this.config.refs.length){this.message('Describe the new scene or add a reference image.');return;}
     if((this.config.segmented||this.environment)&&!this.$('segmentSeconds').reportValidity())return;
     this.submitting=true;this.render();this.message('Checking the shot and audio…');
     try{

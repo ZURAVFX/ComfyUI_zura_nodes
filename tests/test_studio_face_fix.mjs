@@ -18,6 +18,10 @@ assert.deepEqual(g.condition.inputs.length,['crop',3]);
 assert.equal(g.condition.inputs['ref_images.ref_image_0'][0],'portrait');
 assert.equal(g.sigmas.inputs.denoise,.5);
 assert.deepEqual(g.stitch.inputs.masks,['masks',0]);
+assert.equal(g.stitch.inputs.preserve_expression,true);
+const original=buildFaceFixGraph({...c,preserveExpression:false});
+assert.equal(Object.hasOwn(original.stitch.inputs,'preserve_expression'),false);
+assert.deepEqual({...original,stitch:g.stitch},g,'The switch changes only the final composite.');
 assert.deepEqual(g.save.inputs.selection,['source',1]);
 assert.ok(faceFixAvailability().missing.includes('SAM3_VideoTrack'));
 const info=Object.fromEntries(Object.values(g).map(n=>[n.class_type,{input:{required:{}}}]));
@@ -26,6 +30,9 @@ for(const [key,input] of [['base','unet_name'],['text','clip_name'],['vae','vae_
   info[node.class_type].input.required[input]=['COMBO',{options:[...all,'models/'+node.inputs[input]]}];
 }
 assert.deepEqual(faceFixAvailability(info),{ready:true,missing:[]});
+assert.throws(()=>buildFaceFixGraph(c,info),/Restart ComfyUI/);
+assert.doesNotThrow(()=>buildFaceFixGraph({...c,preserveExpression:false},info));
+info.ZuraFaceFixStitch.input.optional={preserve_expression:['BOOLEAN',{default:false}]};
 assert.match(buildFaceFixGraph(c,info).base.inputs.unet_name,/^models\//);
 assert.equal(g.turbo,undefined);assert.equal(g.sparse.inputs.selection,'vsa');
 assert.ok(faceFixAvailability(info).ready);

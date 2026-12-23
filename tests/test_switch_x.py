@@ -44,6 +44,24 @@ class OneGeneration(unittest.TestCase):
         ):
             return routes.build(cfg)
 
+    def test_native_context_names_the_source_once_without_touching_masked_prompts(self):
+        direction = "Replace the room with an olive grove."
+        prefix = "Match the performance, screen direction, movement timing and camera framing of <Video 1>. "
+        for method in ("environment", "native"):
+            options = dict(method=method, segmented=True, refs=[])
+            graph = self.graph(48, prompt=direction, **options)
+            self.assertEqual(graph["scene"]["inputs"]["prompt"], prefix + direction)
+            for tagged in (prefix + direction, "Keep <Video 1> still.", "Use <video  1> for motion."):
+                graph = self.graph(48, prompt=tagged, **options)
+                self.assertEqual(graph["scene"]["inputs"]["prompt"], tagged)
+        with patch.object(routes, "active_picture", return_value=None):
+            for text in (direction, "Keep <Video 1> still.", ""):
+                graph = self.graph(48, method="environment", prompt=text)
+                self.assertEqual(graph["scene"]["inputs"]["prompt"].count("<Video 1>"), 1)
+                self.assertIn("Animate <Picture 1>", graph["scene"]["inputs"]["prompt"])
+        masked = self.graph(48, method="masked", prompt=direction)
+        self.assertEqual(masked["scene"]["inputs"]["prompt"], direction)
+
     def test_environment_main_resolves_its_own_raster_and_uses_only_the_decode(self):
         def media(path):
             if path.suffix == ".png":

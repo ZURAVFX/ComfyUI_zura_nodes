@@ -5,6 +5,50 @@ import math
 import numpy as np
 
 
+def finish_panorama_wrap(rgb):
+    """Balance a small SDR wrap discontinuity without filtering the underlying image.
+
+    Estimate the expected gradient at the join from its two neighbours. Extend
+    the remaining colour mismatch equally into the two edges using the discrete
+    harmonic solution for each vertical frequency. Fine texture only needs a
+    correction for a few pixels, while slower exposure errors fade out over a
+    wider strip. Reflect in latitude so the two poles never contaminate each other.
+    """
+    image = np.asarray(rgb)
+    if (image.dtype != np.uint8 or image.ndim != 3 or image.shape[-1] not in (3, 4)
+            or image.shape[1] != 2 * image.shape[0] or not 32 <= image.shape[0] <= 4096):
+        raise ValueError('Choose an SDR 2:1 panorama up to 8192 × 4096 pixels.')
+    if image.shape[-1] == 4:
+        if not image[..., 3].any():
+            raise ValueError('The panorama is entirely transparent.')
+        # Qwen Image 2.1 emits straight RGB plus a native, sometimes partial,
+        # alpha channel. Balance colours only and retain every alpha sample.
+        out = image.copy()
+        out[..., :3] = finish_panorama_wrap(image[..., :3])
+        return out
+    height, width = image.shape[:2]
+    extent = max(4, width // 48)
+    a, b, c, d = (image[:, i].astype(np.float64) for i in (-2, -1, 0, 1))
+    jump = c - b
+    # Retain texture comparable to adjacent gradients at the join. A hard
+    # constraint of identical edge pixels would leave a doubled column.
+    slope = ((b - a) + (d - c)) * .5
+    tolerance = (np.abs(b - a) + np.abs(d - c)) * .25
+    slope = np.sign(jump) * np.minimum(np.abs(jump), np.maximum(np.sign(jump) * slope, tolerance))
+    mismatch = (jump - slope) * .5
+    spectrum = np.fft.rfft(np.concatenate([mismatch, mismatch[::-1]]), axis=0)
+    rate = np.arccosh(2 - np.cos(np.pi * np.arange(height + 1) / height))
+    out = image.copy()
+    for start in range(0, extent, 16):
+        x = np.arange(start, min(extent, start + 16))
+        weights = np.exp(-rate[:, None] * x)
+        weights *= .5 + .5 * np.cos(np.pi * x / extent)
+        diff = np.fft.irfft(spectrum[:, None, :] * weights[:, :, None], axis=0)[:height]
+        for indices, sign in ((x, -1), (width - 1 - x, 1)):
+            out[:, indices] = np.clip(np.rint(image[:, indices] + sign * diff), 0, 255)
+    return out
+
+
 def rotate_environment(image, degrees):
     width = image.shape[1]
     shift = float(degrees) * width / 360
@@ -48,13 +92,26 @@ def read_environment(path, color_space='auto'):
     import OpenImageIO as oiio
     from ..paintout.paintout import read_image, to_linear, _exr_auto_space
     from pathlib import Path
-    header = oiio.ImageInput.open(str(path))
+    png = Path(path).suffix.lower() == '.png'
+    if png:
+        # Environment lighting uses straight RGB. OIIO's default associated
+        # alpha would darken both Qwen's native master and its balanced copy.
+        options = oiio.ImageSpec()
+        options.attribute('oiio:UnassociatedAlpha', 1)
+        header = oiio.ImageInput.open(str(path), options)
+    else:
+        header = oiio.ImageInput.open(str(path))
     if not header: raise ValueError('Could not read the environment image.')
     try:
         spec = header.spec()
         if spec.width*spec.height > 8192*4096: raise ValueError('Use an environment up to 8K × 4K.')
+        pixels = None
+        if png and spec.nchannels == 4 and spec.alpha_channel == 3:
+            data = header.read_image(format=oiio.FLOAT)
+            if data is None: raise ValueError('Could not decode the panorama.')
+            pixels = np.ascontiguousarray(data[..., :3])
     finally: header.close()
-    pixels = read_image(str(path))
+    if pixels is None: pixels = read_image(str(path))
     if color_space == 'auto':
         color_space = _exr_auto_space(path) if Path(path).suffix.lower()=='.exr' else 'linear_rec709' if Path(path).suffix.lower()=='.hdr' else 'srgb_display'
     if color_space not in ('acescg','linear_rec709','srgb_display'):

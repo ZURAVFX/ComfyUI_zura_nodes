@@ -4,6 +4,7 @@ import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {matchesFrameEdit} from '../web/studio_image_handoff_contract.js';
 import {isSharedImageJob,SharedImage} from '../web/studio_shared_images.js';
 import {buildImageGraph,imageResolutionPlan} from '../web/image_recipes.js';
+import {HDRIBuilder} from '../web/studio_hdri.js';
 
 globalThis.location=new URL('http://127.0.0.1:8188/');
 const action='/zura/studio/image/shared';
@@ -30,7 +31,7 @@ function fixture(model='zimage',saved=null){
       const body=opts.body&&JSON.parse(opts.body);
       requests.push({path,body});
       const response=payload=>({ok:true,status:200,json:async()=>payload});
-      if(path.endsWith('/models'))return response({configured:controls.auth!==false,models:controls.models||[model],reason:'Run comfy cloud login.'});
+      if(path.endsWith('/models'))return response({configured:controls.auth!==false,models:controls.models||[model],qwenPanoramaAdapter:controls.pano,reason:'Run comfy cloud login.'});
       if(path.endsWith('/preflight')){
         const n=Object.keys(body.graph).length;
         const size=imageResolutionPlan(config).output;
@@ -55,6 +56,114 @@ function fixture(model='zimage',saved=null){
   const cloud=ui.sharedImage=new SharedImage(ui);
   ui.render();
   return {ui,cloud,$,config,requests,controls,root};
+}
+
+{
+  const {ui,cloud,config,requests,controls,root}=fixture('klein9bbf16');
+  Object.assign(config,{image_intent:'hdri',width:1024,height:512});
+  controls.models=['klein9bbf16','qwen21edit'];controls.pano=true;
+  const option={checked:false};
+  ui.hdri=Object.assign(Object.create(HDRIBuilder.prototype),{
+    owner:ui,source:()=>null,editor:{snapshot:()=>'{}'},$:()=>option,
+    composeForGeneration:async c=>({...c,operation:'edit',references:[{file:'layout.png',width:1024,height:512}]})
+  });
+  cloud.select(true);await settle();
+  assert.match(cloud.reason(),/Qwen Image 2.1 and enable Pano360/);
+  config.model='qwen21edit';
+  assert.equal(cloud.reason(),'');
+  assert.equal((await cloud.graph()).custom_image_lora_1,undefined);
+  option.checked=true;
+  const graph=await cloud.graph();
+  assert.match(graph.custom_image_lora_1.inputs.lora_name,/pano360_qwen21_edit_v1/);
+  assert.equal(graph.custom_image_lora_1.inputs.strength_model,1);
+  const prepared=await ui.hdri.prepareConfig(ui.config());
+  const dialog=cloud.review(prepared,imageResolutionPlan(prepared),{sharedMediaCount:1,sharedBytes:123});
+  assert.match(root.querySelector('dialog').textContent,/Pano360 adapter · Strength 1/);
+  root.querySelector('dialog').close('cancel');assert.equal(await dialog,false);
+  controls.pano=false;await cloud.check();
+  await assert.rejects(cloud.graph(),/Pano360 is unavailable/);
+  option.checked=false;
+  assert.equal((await cloud.graph()).custom_image_lora_1,undefined);
+  assert.equal(requests.filter(r=>r.body).length,0);
+  cloud.select(false);
+  option.checked=true;
+  assert.deepEqual((await ui.hdri.prepareConfig(ui.config())).loras,[],'Cloud adapter never leaks into Local');
+  ui.hdri.checkModels=async()=>{};
+  ui.hdri.adapter='flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors';
+  config.model='klein9bbf16';
+  option.checked=false;
+  const ordinary=buildImageGraph(await ui.hdri.prepareConfig(ui.config()));
+  assert.equal(ordinary.wrap_sample,undefined);
+  option.checked=true;
+  const local=await ui.hdri.prepareConfig(ui.config());
+  const repaired=buildImageGraph(local);
+  assert.deepEqual(repaired.sample,ordinary.sample,'First pass stays untouched');
+  assert.equal(repaired.wrap_sample.class_type,'SamplerCustomAdvanced');
+  assert.deepEqual(repaired.wrap_sample.inputs.latent_image,['wrap_reference',2]);
+  assert.deepEqual(repaired.wrap_reference.inputs['images.image0'],['wrap_guide',0]);
+  assert.deepEqual(repaired.save.inputs.images,['wrap_result',0]);
+  assert.throws(()=>buildImageGraph({...local,image_intent:'standard'}),/Local Klein panorama/);
+  // Use labelled columns to exercise the actual graph's rotation, patch and
+  // feather coordinates. A real sampler is unnecessary for a geometry test.
+  const width=local.width,half=width/2,original=Array.from({length:width},(_,i)=>i);
+  const cache=new Map([['delivery_size',original],['wrap_decode',original.map(n=>n+width)]]);
+  function read([key]){
+    if(cache.has(key))return cache.get(key);
+    const {class_type:type,inputs:i}=repaired[key];
+    let row;
+    if(type==='ImageCrop')row=read(i.image).slice(i.x,i.x+i.width);
+    else if(type==='EmptyImage')row=Array(i.width).fill(i.color);
+    else if(type==='SolidMask')row=Array(i.width).fill(i.value);
+    else if(type==='FeatherMask'){
+      row=read(i.mask).slice();
+      for(let x=0;x<i.left;x++)row[x]*=(x+1)/i.left;
+      for(let x=0;x<i.right;x++)row[row.length-x-1]*=(x+1)/i.right;
+    }else if(type==='ImageCompositeMasked'){
+      row=read(i.destination).slice();
+      const mask=i.mask&&read(i.mask);
+      read(i.source).forEach((v,x)=>{
+        const weight=mask?mask[x]:1;
+        row[i.x+x]=row[i.x+x]*(1-weight)+v*weight;
+      });
+    }else assert.fail('Unexpected node '+type);
+    cache.set(key,row);return row;
+  }
+  const guide=read(['wrap_guide']),band=repaired.wrap_green.inputs.width/2;
+  for(let x=0;x<width;x++)assert.equal(guide[x],x>=half-band&&x<half+band?0x00ff00:(x+half)%width);
+  const output=read(repaired.save.inputs.images),patch=repaired.wrap_head.inputs.width;
+  assert.deepEqual(output.slice(patch,-patch),original.slice(patch,-patch));
+  assert.deepEqual(output.slice(0,band),original.slice(half,half+band).map(x=>x+width));
+  assert.deepEqual(output.slice(-band),original.slice(half-band,half).map(x=>x+width));
+  assert.ok(output[patch-1]>patch-1&&output[patch-1]<output[band]);
+  cloud.active=true;cloud.status={configured:true,models:['klein9bbf16'],panoramaAdapter:true};
+  assert.equal((await cloud.graph()).wrap_sample,undefined,'A Local repair selection cannot trigger a second Cloud pass');
+}
+
+{
+  const {ui,root}=fixture('qwen21edit');
+  const id=crypto.randomUUID(),original={filename:'result.png',subfolder:'zura_images/shared/'+id,type:'output'};
+  const corrected={filename:'wrap_001122334455.png',subfolder:'ZURA STUDIO/hdri',type:'output'};
+  const item={sharedCloud:true,sharedJobId:id,image_intent:'hdri',width:2048,height:1024,file:original};
+  let calls=0;
+  Object.assign(ui,{imageIntent:'hdri',selectedImage:0,items:[item],fetch:async(path,body)=>{
+    calls++;assert.equal(path,'/zura/studio/hdri/finish-wrap');assert.deepEqual(body,{id});
+    return {id,file:corrected,width:2048,height:1024};
+  }});
+  const button=root.ownerDocument.createElement('button');
+  const h=Object.assign(Object.create(HDRIBuilder.prototype),{
+    owner:ui,state:{},serial:0,finishButton:button,$:()=>button,save(){},sync(){},syncGenerate(){},
+    editor:{snapshot:()=> '{"stickers":[]}'}
+  });
+  await h.finishWrap();
+  assert.deepEqual(h.source().file,corrected);
+  assert.deepEqual(item.file,original,'Original master retained');
+  assert.equal(h.state.scene.sourceKey,JSON.stringify(h.source()),'Keep current scene with the corrected background');
+  await h.finishWrap();assert.deepEqual(h.source().file,original);
+  await h.finishWrap();assert.deepEqual(h.source().file,corrected);
+  assert.equal(calls,1,'Reusing a correction is free and local');
+  const changed={...item,hdri_use_wrap:false,hdri_wrap_file:null};
+  ui.items=[changed];ui.fetch=async()=>{ui.items=[item];return {id,file:corrected,width:2048,height:1024};};
+  await h.finishWrap();assert.equal(changed.hdri_wrap_file,null,'Ignore stale corrections after switching images');
 }
 
 for(const model of ['zimage','flux2bf16']){

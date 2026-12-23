@@ -3,6 +3,78 @@ import {test} from 'node:test';
 import {buildReferenceVideoGraph} from '../web/reference_video_recipes.js';
 import {nativeSwitchGraph} from '../web/switch_x_recipe.js';
 import {SwitchXWorkspace} from '../web/studio_switch_x.js';
+import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
+import {memoryStorage} from '../web/studio_storage.js';
+function switchWorkspace(storage=memoryStorage()){
+  const {document,window}=parseHTML('<html><head></head><body><main></main></body></html>');
+  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{
+    configurable:true,
+    get(){return (this.querySelector('option[selected]')||this.options[0])?.value;},
+    set(value){for(const option of this.options)option.toggleAttribute('selected',option.value===String(value));}
+  });
+  const workspace=new SwitchXWorkspace({root:document.querySelector('main'),api:{apiURL:path=>path},storage,
+    async fetch(path){
+      assert.equal(path,'/zura/studio/switch-x/source');
+      return {sourceWidth:640,sourceHeight:416,width:640,height:416,fps:24,frames:48};
+    }});
+  return workspace;
+}
+test('tracked performance opts in to a matte without changing native or custom sampling',async()=>{
+  const storage=memoryStorage();
+  let w=switchWorkspace(storage);
+  assert.equal(w.config.method,'native');
+  assert.equal(w.config.steps,8);
+  assert.equal(w.$('keep-performance').hidden,false);
+  w.selectMethod('environment');
+  w.$('keep-performance').click();
+  assert.equal(w.config.method,'masked');
+  assert.equal(w.config.structureStrength,1);
+  assert.equal(w.config.whiteMeans,'keep');
+  assert.equal(w.config.steps,10);
+  assert.equal(w.$('steps').value,'10');
+  assert.equal(w.$('keep-performance').hidden,true);
+  assert.match(w.$('performance-hint').textContent,/tracked matte/);
+  w=switchWorkspace(storage);
+  w.selectMethod('native');
+  assert.equal(w.config.steps,8);
+  for(const custom of ['40','8']){
+    w.$('steps').value=custom;w.$('steps').oninput();
+    w.keepPerformance();
+    assert.equal(w.$('steps').value,custom);
+    assert.equal(w.config.steps,custom);
+    w.selectMethod('environment');
+    assert.equal(w.config.steps,custom);
+  }
+  w.setSourceFile('performer.mp4');
+  w.keepPerformance();
+  await w.run();
+  assert.match(w.$('message').textContent,/selection matte/);
+});
+test('review import honours inverted selections and detaches guides from the previous shot',async()=>{
+  const w=switchWorkspace();
+  Object.assign(w.config,{source:'a.mov',matte:'m.mov',maskChannel:'alpha',faceGuide:'face.mov',poseGuide:'pose.mov',
+    refs:['look.png'],pinnedFrames:{'look.png':17}});
+  w.keepPerformance();
+  assert.equal(w.view,'matte');
+  w.setSourceFile('a.mov');
+  assert.equal(w.config.matte,'m.mov');
+  w.owner.studio={project:{id:'test'}};
+  const fetch=w.owner.fetch;
+  w.owner.fetch=async path=>path.endsWith('/review')?{source:'b.mov',matte:'b-mask.mov',whiteMeans:'replace'}:fetch(path);
+  await w.importReview();
+  assert.equal(w.config.matte,'b-mask.mov');
+  assert.equal(w.$('whiteMeans').value,'replace');
+  assert.equal(w.$('maskChannel').value,'luma');
+  assert.match(w.$('performance-hint').textContent,/Orange/);
+  assert.deepEqual([w.config.faceGuide,w.config.poseGuide],['','']);
+  assert.deepEqual(w.config.refs,['look.png']);
+  assert.deepEqual(w.config.pinnedFrames,{});
+  w.setSourceFile('c.mov');
+  assert.equal(w.config.matte,'');
+  w.reset();
+  assert.equal(w.config.steps,8);
+  assert.equal(w.config.structureStrength,.96);
+});
 const cfg={source:'performance.mov',refs:['carriage.jpg'],steps:8,prompt:'Edit <Video 1> using <Picture 1>.',audioMode:'source'};
 const src={duration:124/24,width:1024,height:576,hasAudio:false};
 test('ordinary SwitchX restores the selected output size and keeps the selected soundtrack',()=>{

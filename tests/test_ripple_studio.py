@@ -90,6 +90,52 @@ class RippleStudioTimingTests(unittest.TestCase):
         self.assertEqual(fps, 30000/1001)
         torch.testing.assert_close(image[3:], image[2:3].expand(6, -1, -1, -1))
 
+    def test_replace_matte_keeps_full_guide_geometry_and_source_exterior(self):
+        # A tiny off-centre moving matte must not become H3's spatial crop.
+        source = dict(kind='sequence', width=260, height=140, count=6,
+                      fps=30000/1001, fps_rational='30000/1001')
+        originals = np.random.default_rng(20).random((6, 140, 260, 3), dtype=np.float32) * .4
+        masks = np.zeros_like(originals)
+        for i in range(6):
+            masks[i, 50:90, 160+i*8:200+i*8] = 1
+        received = []
+        media = types.ModuleType(package.__name__ + '.media')
+        media.Delivery = lambda *args: types.SimpleNamespace(append=lambda a: received.append(a.clone()), finish=lambda: {})
+        exports = importlib.import_module(package.__name__ + '.mask_exports')
+        def frames(d, start, count):
+            pixels = masks if d['path'] == 'track.mov' else originals
+            return iter(pixels[start:start+count].copy())
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.dict(sys.modules, {'folder_paths': types.SimpleNamespace(get_output_directory=lambda: folder),
+                                      media.__name__: media}), \
+             patch.object(exports, 'MaskExports', return_value=types.SimpleNamespace(append=lambda a: None, finish=lambda: [], abort=lambda: None)), \
+             patch.object(native, 'describe', side_effect=lambda path: dict(source, path=path)), \
+             patch.object(native, 'frames', side_effect=frames), \
+             patch.object(native, 'read_image', return_value=originals[3]), \
+             patch.object(native, 'to_linear', side_effect=lambda a, *args: a), \
+             patch.object(native, 'from_linear', side_effect=lambda a, *args: a), \
+             patch.object(native, 'working', side_effect=lambda a, *args: a), \
+             patch.object(native, 'unworking', side_effect=lambda a, *args: a):
+            images, _, plate, *_ = native.ZuraPaintoutCrop().prepare(
+                'source.mov', 'track.mov', 'srgb_display', 2, 3, 25, 128, 768, 0, 5,
+                'SDR (sRGB)', 'Full frame (stretch to working size)', 160, 96)
+            self.assertEqual(plate['rect'], [0, 0, 260, 140])
+            self.assertEqual(plate['fps_rational'], '30000/1001')
+            anchors, _ = native.ZuraPaintoutAnchors().load(plate, '[{"frame":3,"file":"frame.png","strength":1}]')
+            context, guides, _ = ripple.ZuraRippleH3Guide().prepare(plate, anchors)
+            self.assertEqual(context['geometry']['content_rect'], [0, 0, 160, 96])
+            self.assertEqual(context['markers'][0]['frame'], 1)
+            torch.testing.assert_close(guides, images[1:2])
+            native.ZuraPaintoutUncrop().save(torch.ones_like(images), plate, 'replace/test',
+                                              'float32', False, 'SDR video', False, preserve_source_sdr=True)
+        self.assertEqual(len(received), 3)
+        for i, frame in enumerate(received, 2):
+            x = 160+i*8
+            outside = np.ones((140, 260), dtype=bool)
+            outside[45:95, x-5:x+45] = False
+            np.testing.assert_array_equal(frame.numpy()[outside], originals[i][outside])
+            self.assertGreater(frame[70, x+20].min().item(), .99)
+
     def test_h3_delivery_discards_held_tail_and_restores_source_raster_and_clock(self):
         originals = [np.full((70, 130, 3), i/20, dtype=np.float32) for i in range(7)]
         data = dict(kind='sequence', width=130, height=70, count=7, fps=30000/1001,

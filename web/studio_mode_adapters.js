@@ -8,6 +8,7 @@ const definitions=[['swap','Character replacement','Video'],['ripple','Ripple ed
 const mainModes=new Set(['swap','viewport']);
 export async function navigateStudioMode(creative,id){
   if(id==='audio')return creative.studio.host?.kind==='comfy'&&!creative.studio.aeSession?creative.show('audio'):undefined;
+  if(id==='switchlight')return creative.partner?creative.show(id):undefined;
   if(id==='plate')return creative.plate.select();
   if(id==='paintout'&&creative.plate)return creative.plate.select(creative.plate.action||'remove');
   if(id==='inpaint'||id==='objects')id='ripple';
@@ -273,7 +274,8 @@ async function accept(c,id,w,source,isActive){
     w.setSourceAsset(asset,requireValue(info,'Could not inspect the AE video.'));w.render();return;
   }
   if(id==='switch_x'){
-    w.config.source=requireValue(asset?.file,'SwitchX needs an AE video source.');
+    const file=requireValue(asset?.file,'SwitchX needs an AE video source.');
+    if(w.setSourceFile)w.setSourceFile(file);else w.config.source=file;
     w.results={};w.result=null;w.sourceMeta=null;w.metaSource='';w.compareTime=0;w.view='source';w.save();w.render();return;
   }
   if(id==='paint_vfx'){

@@ -3,6 +3,14 @@ import {attachmentFileURL,removableAttachment,setAttachmentThumbnail} from './st
 import {buildFaceFixGraph,faceFixAvailability,faceFixOutput,faceFixValidation,FACE_FIX_MAX_FRAMES} from './studio_face_fix_recipe.js';
 
 export class FaceFixWorkspace extends AlphaWorkspace {
+  // The local saver still writes an MP4 when there was no eligible face.
+  // Keep that copy out of the result picker and downstream delivery, including
+  // when restoring a saved workspace created before this check.
+  set result(take){
+    this.unchanged=!take?.config?.comfyCredits&&/^(?:No distant faces on this track\.|Repaired 0 of \d+ frames\.)/.test(take?.report||'');
+    this.faceResult=this.unchanged?null:take;
+  }
+  get result(){return this.faceResult;}
   constructor(owner){
     super(owner,{key:'zura-face-fix-v1',title:'Face Fix',kind:'face_fix'});
     this.page.classList.add('zface-fix-page');
@@ -14,6 +22,11 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     this.page.querySelector('.zalpha-description').textContent='One face track per run. Close-ups stay untouched and the source soundtrack is kept. Use a single shot.';
     this.page.querySelector('.zalpha-scale').hidden=true;
     this.page.querySelector('.zalpha-model').textContent='MiniMax H3 · Face Fix';
+    this.page.querySelector('.zalpha-scale').insertAdjacentHTML('afterend','<label class="zc-tool" title="Keep more of the original face where the repair changes a smile, blink or other movement."><input type="checkbox" data-preserve-expression> Preserve expression</label>');
+    this.$('preserve-expression').onchange=event=>{
+      if(this.busy())return;
+      this.state.preserveExpression=event.target.checked;this.save();this.message('');this.render();
+    };
     this.$('source-meta').insertAdjacentHTML('beforebegin','<button type="button" class="zc-attachment" data-add-portrait><span>Add portrait</span></button><input type="file" data-portrait-file accept="image/png,image/jpeg,image/webp" hidden/>');
     this.$('generate').insertAdjacentHTML('beforebegin','<label class="zc-tool">Face track <input type="number" min="0" max="7" step="1" data-face-track aria-label="Tracked face index" title="SAM face track index: try 0 first, then another index for a different face" style="width:3.3rem"/></label>');
     const portrait=this.$('add-portrait');
@@ -26,6 +39,7 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     remove.dataset.removePortrait='';
     this.$('face-track').onchange=event=>{if(!this.busy()){this.state.faceIndex=event.target.value===''?0:Number(event.target.value);this.save();this.message('');this.render();}};
     this.$('exports').innerHTML='<a data-save-face download hidden>Save repaired video</a><span>Source dimensions and frame rate</span>';
+    if(this.unchanged){this.state.view='source';this.message(this.resultMessage());}
     this.render();
   }
   async uploadPortrait(file){
@@ -45,16 +59,19 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     if(this.source?.frames>FACE_FIX_MAX_FRAMES){this.message('Trim the clip to 120 frames or fewer.');return;}
     super.fullClip();
   }
-  sourceOptions(){return {...super.sourceOptions(),portrait:this.state.portrait??null,faceIndex:this.state.faceIndex??0};}
+  sourceOptions(){return {...super.sourceOptions(),portrait:this.state.portrait??null,faceIndex:this.state.faceIndex??0,preserveExpression:this.state.preserveExpression!==false};}
   initialFrameCount(frames){return Math.min(FACE_FIX_MAX_FRAMES,frames);}
-  config(){return {...super.config(),reference:this.state.portrait??null,faceIndex:this.state.faceIndex??0};}
+  config(){return {...super.config(),reference:this.state.portrait??null,faceIndex:this.state.faceIndex??0,preserveExpression:this.state.preserveExpression!==false};}
   runLabel(){return 'Restoring face';}
   actionLabel(){return 'Fix face';}
   validation(c){return faceFixValidation(c);}
   buildGraph(c){return buildFaceFixGraph(c,this.modelInfo);}
   parseOutput(entry,c){return faceFixOutput(entry,c);}
-  resultView(){return 'repaired';}
-  resultMessage(){return (this.result?.report||'Done.')+' Switch between Source and Repaired to check the result.';}
+  resultView(){return this.unchanged?'source':'repaired';}
+  resultMessage(){
+    if(this.unchanged)return 'Video unchanged. No small face was found on this track. Try another face track or use a wider shot.';
+    return (this.result?.report||'Done.')+' Switch between Source and Repaired to check the result.';
+  }
   async checkModels(){
     const revision=++this.modelRevision;
     try{
@@ -83,6 +100,8 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     this.$('remove-portrait').disabled=busy;
     setAttachmentThumbnail(portrait,config.reference?attachmentFileURL(this.api,{file:config.reference.file,type:'input'}):null);
     this.$('face-track').value=String(config.faceIndex);this.$('face-track').disabled=busy;
+    const preserve=this.$('preserve-expression');
+    preserve.checked=config.preserveExpression;preserve.disabled=busy;
     this.$('count').min='5';this.$('count').max=String(Math.min(FACE_FIX_MAX_FRAMES,this.source?.frames||FACE_FIX_MAX_FRAMES));
     this.$('full-clip').hidden=!this.source||this.source.frames>FACE_FIX_MAX_FRAMES;
     if(this.source)this.$('selection-range').textContent=`${config.frameCount} frames · ${(config.frameCount/this.fps()).toFixed(2)}s · 120 frames max`;

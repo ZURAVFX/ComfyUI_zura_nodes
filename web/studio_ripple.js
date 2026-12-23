@@ -118,7 +118,18 @@ export class RippleWorkspace {
     this.timeline=new RippleTimeline(this.$('visual-timeline'),this);
     this.anchorPreview=new RippleAnchorPreview(this);
     this.$('full-clip').onclick=()=>this.fullClip();
-    if(this.intent==='relight')this.simpleRelight=new RelightSimpleSurface(this);
+    if(this.intent==='relight'){
+      this.simpleRelight=new RelightSimpleSurface(this);
+      const quality=doc.createElement('label');
+      quality.className='zc-tool zru-size';
+      quality.innerHTML='<select data-relight-quality aria-label="Relight quality"><option value="8">Standard · 8 steps</option><option value="10">High · 10 steps</option></select>';
+      this.page.querySelector('.zru-model').after(quality);
+      this.$('relight-quality').onchange=event=>{
+        if(this.busy()||!this.localH3Relight())return;
+        this.state.relightSteps=event.target.value==='10'?10:8;
+        this.save();this.render();
+      };
+    }
     this.render();
   }
   $(name){return this.page.querySelector(`[data-${name}]`);}
@@ -129,6 +140,7 @@ export class RippleWorkspace {
   thumbnail(file,frame=0,space=this.colourSpace(),size=240){return this.url('/zura/paintout/frame-preview?'+new URLSearchParams({file,frame,space,size}));}
   busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.importing||this.exporting||this.picking||this.relightPreparing);}
   hostedRelight(){return this.intent==='relight'&&!!this.partnerMode;}
+  localH3Relight(){return this.intent==='relight'&&!this.sharedMode&&!this.partnerMode&&this.state.engine==='h3';}
   effectiveEngine(){return this.intent==='relight'&&this.sharedMode?'ltx':this.state.engine;}
   firstFrameOnly(){return !this.hostedRelight()&&this.effectiveEngine()==='ltx';}
   selectRelightMethod(method){
@@ -184,7 +196,7 @@ export class RippleWorkspace {
   setSource(info){
     if(!info?.path||info.kind!=='video'||!Number.isInteger(info.frames)||info.frames<1||!(info.width>0&&info.height>0))throw Error('Choose a supported video clip.');
     this.owner.rippleImage?.invalidate(this);
-    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),engine:this.state.engine,scale:this.state.scale,megapixels:this.state.megapixels,prompt:this.state.prompt,returnSourceResolution:this.state.returnSourceResolution,sourcePath:info.path,sourceName:info.name||'',studioAsset:info.studioAsset||null,frameCount:info.frames};
+    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),engine:this.state.engine,scale:this.state.scale,megapixels:this.state.megapixels,prompt:this.state.prompt,returnSourceResolution:this.state.returnSourceResolution,relightSteps:this.state.relightSteps,sourcePath:info.path,sourceName:info.name||'',studioAsset:info.studioAsset||null,frameCount:info.frames};
     this.state.sourceColour=info.resolved_colour||'rec709_oetf';this.selectedId=null;this.result=null;this.job=null;this.pendingSubmission=null;this.picking=false;this.projectPromise=null;this.viewingEdit=false;this.uploadController=null;this.clearProgress();
     this.video.dataset.kind='source';this.video.src=this.url(info.media_url||info.thumbnail_url);this.video.hidden=false;this.framePreview.hidden=true;this.video.load();this.$('empty').hidden=true;this.seek(0);this.message(['hlg_rec2020','pq_rec2020','pq_display_p3','acescg','acescct','linear_rec709'].includes(info.resolved_colour)?'Ripple currently supports SDR footage.':'');this.save();this.render();
   }
@@ -288,7 +300,9 @@ export class RippleWorkspace {
     const references=timed?this.anchors().filter(a=>a.enabled!==false&&a.file&&a.frame>=start&&a.frame<end):
       this.firstFrameOnly()||this.intent==='relight'&&!this.state.relightAdvanced?[this.ltxReference()].filter(Boolean):this.anchors().filter(a=>a.enabled!==false&&a.frame>=start&&a.frame<end);
     const anchors=references.map(a=>({...a}));
-    return {...(this.intent==='relight'?{intent:'relight',savePrefix:'ZURA STUDIO/relight',returnSourceResolution:timed||this.state.returnSourceResolution!==false}:{}),...(timed?{platePartner:this.partnerMode}:{}),engine:this.effectiveEngine(),source:source?.path||'',startFrame:start,frameCount:this.state.frameCount,sequenceFps:this.fps(),width:size.width,height:size.height,resolutionMode:timed?'source':'plate',anchors,prompt:this.$('prompt').value,seed:42,outputMode:'SDR video',sourceColour:this.colourSpace(),detectedSourceColour:source?.resolved_colour||''};
+    return {...(this.intent==='relight'?{intent:'relight',savePrefix:'ZURA STUDIO/relight',returnSourceResolution:timed||this.state.returnSourceResolution!==false}:{}),
+      ...(this.localH3Relight()&&this.state.relightSteps===10?{relightSteps:10}:{}),
+      ...(timed?{platePartner:this.partnerMode}:{}),engine:this.effectiveEngine(),source:source?.path||'',startFrame:start,frameCount:this.state.frameCount,sequenceFps:this.fps(),width:size.width,height:size.height,resolutionMode:timed?'source':'plate',anchors,prompt:this.$('prompt').value,seed:42,outputMode:'SDR video',sourceColour:this.colourSpace(),detectedSourceColour:source?.resolved_colour||''};
   }
   async generate(){
     if(this.busy())return;let config=this.config();if(this.hostedRelight())return submitRelightPartner(this,config);const delivery=this.owner.outputSettings?.delivery,error=rippleStudioValidation(delivery?.modelInputValidationConfig?.(this,config)||config);if(error){this.message(this.intent==='relight'&&!config.anchors.some(a=>a.file)?'Create or upload a lighting frame before relighting the video.':error);return;}
@@ -356,6 +370,12 @@ export class RippleWorkspace {
     if(has){this.trimmer.update({url:this.url(this.source.media_url||''),duration:frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:start/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});this.trimmer.setPlayhead(this.state.playhead/this.fps());}else this.trimmer.update(null,{});
     this.simpleRelight?.sync();
     const timed=this.hostedRelight(),cloud=timed||this.sharedMode;
+    if(this.intent==='relight'){
+      const quality=this.$('relight-quality');
+      quality.parentElement.hidden=!this.localH3Relight();
+      quality.disabled=busy||quality.parentElement.hidden;
+      quality.value=this.state.relightSteps===10?'10':'8';
+    }
     const method=this.$('render-method');
     method.hidden=this.intent!=='relight'||!cloud;
     method.disabled=busy;

@@ -23,6 +23,8 @@ SwitchX and Viewport can work internally at 24 fps. Their source-matched SDR del
 
 Choose **Video > Add, remove & replace**. Choose the operation and confirm the clip range. You can edit a frame locally or with Cloud and save it before rendering the video. For Cloud frame edits Studio sends the whole frame, including any painted guide and chosen references. The local compositor applies your selection and feather. Use Local for Smart Crop.
 
+For Local **Replace**, H3 Keyframes can preserve the surrounding plate. After confirming your trim, choose **Replace area** and import a matching mask or use the current project mask. Whole frame remains available. Inspect the edge and contact shadow throughout the shot.
+
 For **Add** or **Replace**, choose Cloud and then a method.
 
 | Method | When to use it | What goes to Cloud |
@@ -41,24 +43,24 @@ For **Remove**, select a targeted repair or a full clean plate. Tracking, mask c
 | Studio task | Cloud option | Difference to check |
 | --- | --- | --- |
 | Create or edit an image | Shared Z-Image, FLUX, Qwen and P-H3 recipes | The catalogue checks the exact files. Unavailable models stay labelled. Local handles layers, custom LoRAs and HDR delivery. |
-| Panorama and HDRI | Shared SDR panorama guide using compatible image models | The Klein panorama adapter may require an import. Lighting and EXR export run locally. |
-| Character replacement | MiniMax H3 Max Recast, MAGI-2 or Viggle Remix V4 | Recast takes up to four people, 5–30 seconds and no shot over 15 seconds. MAGI-2 recreates a 4–30 second performance from the clip and photos. Viggle replaces one main character without a prompt. Use Local for precise masks. |
-| Environment Swap and SwitchX | Beeble SwitchX | Automatic subject selection, optional look image and up to 240 frames. Use Local for pinned guides, manual mattes and detail passes. |
+| Panorama and HDRI | Shared SDR panorama guide using compatible image models | Qwen Image 2.1 Edit offers Pano360 when available. After a Cloud render, **Balance wrap** smooths the join locally without spending credits. **Use original wrap** restores the original. Local Klein **Repair wrap** adds a second render pass and may require importing the panorama adapter. Lighting and EXR export run locally. |
+| Character replacement | MiniMax H3 Max Recast, MAGI-2 or Viggle Remix V4 | Recast takes up to four people, 5–30 seconds and no shot over 15 seconds. MAGI-2 recreates a 4–30 second performance from the clip and photos. Check that the wardrobe follows your reference. Reserve Viggle for single-person drafts. In our tests the character jittered against a stable background. Use Local for precise masks. |
+| Environment Swap and SwitchX | Beeble SwitchX | Automatic subject selection, optional look image and up to 240 frames. For tracked shots, use Local with a keep matte. An unmasked render can change the performance. |
 | Change camera angle | MiniMax H3 Max Camera | Animate an orbit from one selected frame. The result has a new performance. Use Local for tracked camera reprojection. |
-| Relight | Runway Aleph 2, LTX Shot Edit and shared LTX Ripple | Choose H3 or LTX in Relight for timed Cloud lighting frames. From Wan the hosted route uses one relit opening frame. |
-| Face Fix | HitPaw Portrait Restore | Whole-shot restoration at source size. Specific face tracks and reference portraits require Local. |
+| Relight | Runway Aleph 2, LTX Shot Edit and shared LTX Ripple | Choose H3 or LTX in Relight for timed Cloud lighting frames. From Wan the hosted route uses one relit opening frame. Local H3 offers eight or ten steps. |
+| Face Fix | HitPaw Portrait Restore | The full selected shot goes to HitPaw. **Protect surrounding plate** checks for a single track before submission and blends the face into the original locally. Clips under one second are billed with a final-frame hold, removed on delivery. Use Local for reference portraits and **Preserve expression**. |
 | Watermark removal | Bria Video Eraser | Full-length matching mask video, 20–30 fps, clips up to 5.1 seconds. Bria may shorten the result. |
 | Extract alpha | LTX Alpha Gen | Up to 145 frames and 10 seconds, subject to the pixel budget. Studio applies the matte to the source locally. |
-| Extract passes | Single roto, normals or relative depth pass | Use Local for combined passes, metric depth or image sequences. |
+| Extract passes | Single roto, normals or Depth Anything 3 Base relative depth pass | Use Local for combined passes, metric depth or image sequences. |
 | SwitchLight passes | Shared NormalCrafter | Normals only. Local opens the editable graph. Select **Clip has no audio** before opening a silent clip. |
 | Frame interpolation | Shared FILM or RIFE | The selected multiplier and frame rate determine duration. Sound stays local. |
 | Upscale video | LTX Upscale | Fit within 1080p, 4K or 8K. Choose MP4 or ProRes. The clip is sent silently and Studio restores the source timing and sound. |
 | Extend length | MiniMax H3 Max Extend | The selected video and sound go to the provider. The result includes the original portion rendered again plus 1–15 new seconds. |
 | Frame extension | MiniMax H3 Max Reframe | Automatic placement in the chosen aspect ratio. Use Local for manual placement and protection. |
 | Convert to HDR | LTX SDR to HDR | 10-bit BT.2020 HLG with locally restored sound. Native HDR inputs and float EXR exports require Local. |
-| Paint VFX | Shared LTX 2.5 | Import the exact AInVFX fluid adapter. Sparse painted controls retain their frame positions. |
+| Paint VFX | Shared LTX 2.5 | Import the exact AInVFX fluid adapter. Sparse painted controls retain their frame positions. For a static background still, choose **Lock background** on a new take to save a separate local composite. Check fine spray and motion at the matte boundary. |
 | Reference to video | Shared H3 Ref2VA | Standard uses 20 steps. Turbo needs the eight-step adapter. Cloud uses the ordered pictures and trimmed motion and audio references you review. Local OmniRef remains a separate choice. |
-| Separate stems | ByteDance Seed Audio 1.5 | Uploads MP3 audio of 2 seconds to 6 minutes and returns vocals, effects and music as WAVs. Local Gabox FV4 separates vocals and instrumental. |
+| Separate stems | ByteDance Seed Audio 1.5 | Uploads MP3 audio of 2 seconds to 6 minutes and returns vocals, effects and music as WAVs. For new Cloud jobs, **Create dialogue + backing** uses the original mix locally and keeps all three stems. Check both music and effects for ambience. Local Gabox FV4 separates vocals and instrumental. |
 | Director | [Shared timeline](DIRECTOR_COMFY_CLOUD.md), hosted endpoint shots or private worker | Review the full cues, model and optional precision settings. |
 | First & last frame | Shared H3, Wan or LTX plus hosted H3 and LTX | Use Local for extra LoRAs, HDR and unsupported guide or multi-stage settings. Wan is silent. |
 | Viewport to Render | H3 direct or LTX Layout to Render | Use Local for depth and precision controls. |

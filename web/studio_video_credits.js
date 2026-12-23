@@ -67,7 +67,7 @@ export function videoCreditPlan(mode,c,info){
     const source={file,width:c.sourceWidth,height:c.sourceHeight,fps,duration:c.sourceFrames/fps,name:c.sourceName||'Source'};
     const plan=sharedSwitchLightPlan({source,start,frames:count,seed:depth?42:c.seed??42});
     if(depth)plan.graph.switchlight.pass='depth';
-    const model=depth?'Depth Anything 3 Large · Relative depth':'NormalCrafter · Normals';
+    const model=depth?'Depth Anything 3 Base · Relative depth':'NormalCrafter · Normals';
     return {graph:plan.graph,config:{...config,sharedPass:pass},title:model,
       summary:model+' · Frames '+start+' to '+(start+count-1)+' (starting at 0) · '+plan.summary+
         (depth?' · Near is bright. Use Local for float EXR or metric depth.':' · Use Local for 16-bit PNGs.'),

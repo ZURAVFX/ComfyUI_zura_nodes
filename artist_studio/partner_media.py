@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import subprocess
 from collections import OrderedDict
 from fractions import Fraction
@@ -288,6 +289,16 @@ def _recast_canvas(width, height):
     return w, h, 2 * ((w - width) // 4), 2 * ((h - height) // 4)
 
 
+def _face_fix_hold(hold, count, rate):
+    # HitPaw can reject sub-second tasks. Bind the reviewed hold to the
+    # original file clock and never extend the actual source selection.
+    if (
+        type(hold) is not int or not 1 <= hold <= 60
+        or count * 2 < rate or count + hold != math.ceil(rate)
+    ):
+        raise ValueError("Review the short Face Fix clip and its end hold again.")
+
+
 class ZuraPartnerClip:
     CATEGORY = _CATEGORY
     RETURN_TYPES = ("VIDEO", "ZURA_PARTNER_SELECTION")
@@ -303,14 +314,20 @@ class ZuraPartnerClip:
                 "frame_count": ("INT", {"min": 2, "max": 7200}),
                 "include_audio": ("BOOLEAN", {"default": False}),
             },
-            "optional": {"recast": ("BOOLEAN", {"default": False}), "magi": ("BOOLEAN", {"default": False})},
+            "optional": {
+                "recast": ("BOOLEAN", {"default": False}),
+                "magi": ("BOOLEAN", {"default": False}),
+                "face_fix_hold": ("INT", {"default": 0, "min": 0, "max": 60}),
+                "protect_face_plate": ("BOOLEAN", {"default": False}),
+            },
         }
 
     @classmethod
     def IS_CHANGED(cls, **kwargs):
         return float("nan")
 
-    def prepare(self, file, sha256, start_frame, frame_count, include_audio, recast=False, magi=False):
+    def prepare(self, file, sha256, start_frame, frame_count, include_audio, recast=False, magi=False,
+                face_fix_hold=0, protect_face_plate=False):
         from comfy_api.latest import InputImpl
 
         path = _check(file, "video", sha256)
@@ -321,15 +338,35 @@ class ZuraPartnerClip:
             or frame_count > 60 * Fraction(info["fps_rational"])
         ):
             raise ValueError("Select at most 60 seconds of footage.")
+        if type(face_fix_hold) is not int or (face_fix_hold and (include_audio or recast or magi)):
+            raise ValueError("Use the end hold only for silent Face Fix inputs.")
+        if face_fix_hold:
+            _face_fix_hold(face_fix_hold, frame_count, Fraction(info["fps_rational"]))
+        if type(protect_face_plate) is not bool or (protect_face_plate and (include_audio or recast or magi)):
+            raise ValueError("Plate protection requires a silent Face Fix selection.")
+        if protect_face_plate:
+            # This node is upstream of HitPaw. Do not pass a VIDEO to a paid
+            # operation until the complete original selection has been tracked.
+            try:
+                from .face_plate import track_source
+                track = track_source(path, info, start_frame, frame_count)
+            except Exception as exc:
+                raise ValueError("Face Fix could not verify one small frontal face. Check the detector and "
+                                 "shot or turn off Protect surrounding plate. Nothing was sent to HitPaw.") from exc
         with TemporaryDirectory(prefix="zura-partner-") as folder:
             output = Path(folder) / "selected.mp4"
             canvas = _recast_canvas(info["width"], info["height"]) if recast else None
-            encode_selection(path, output, info, start_frame, frame_count, audio=include_audio, canvas=canvas)
+            encode_selection(path, output, info, start_frame, frame_count, audio=include_audio,
+                             canvas=canvas, hold_frames=face_fix_hold)
             _check(file, "video", sha256)
             if output.stat().st_size > 512 * 1024**2:
                 raise ValueError("Select a shorter clip under 512 MB.")
             _check_cancelled()
             selection = dict(file=file, sha256=sha256, start_frame=start_frame, frame_count=frame_count)
+            if face_fix_hold:
+                selection["face_fix_hold"] = face_fix_hold
+            if protect_face_plate:
+                selection["face_plate_track"] = track
             if recast:
                 selection["recast"] = True
                 if magi:
@@ -453,6 +490,21 @@ def _encode(src, original, movie, preview, mode, selection=None, keep_provider_s
         rate = Fraction(source["fps_rational"])
         available = info["source_frames"]
         filters = []
+        if "face_fix_hold" in selection:
+            hold = selection["face_fix_hold"]
+            _face_fix_hold(hold, count, rate)
+            if (
+                mode != "restore" or keep_provider_size or selection.get("recast") or selection.get("magi")
+                or available not in (count, count + hold)
+                or abs(provider_rate / rate - 1) > Fraction(1, 1000)
+                or (width, height) != (source["width"], source["height"])
+            ):
+                raise ValueError("Face Fix changed the reviewed timing or framing. Check the original job.")
+            if available == count + hold:
+                # Exclude the entire hold before mapping. Nearest-neighbour
+                # conform would otherwise substitute a held final frame.
+                available = count
+                filters.append(f"trim=end_frame={count}")
         # H3 Camera rounds the shot to 17k+5. Extend can append a tail on a
         # separate 17-frame grid. Never accelerate the original performance.
         requested = round(Fraction(selection["frame_count"], 1) * provider_rate /
@@ -614,6 +666,24 @@ def _encode(src, original, movie, preview, mode, selection=None, keep_provider_s
     }
 
 
+def _protected_face_delivery(src, work, selection, mode, keep_provider_size, target_seconds):
+    from .face_plate import protect_video
+
+    if mode != "restore" or keep_provider_size or selection.get("recast") or selection.get("magi"):
+        raise ValueError("Use plate protection only for Face Fix.")
+    original, source, _, count = _selection(selection, mode, target_seconds)
+    if "face_fix_hold" in selection:
+        _face_fix_hold(selection["face_fix_hold"], count, Fraction(source["fps_rational"]))
+    offered = _video(src)
+    protected = work / "protected.mkv"
+    protect_video(original, src, protected, source, offered, selection)
+    timing = _encode(protected, None, work / "result.mov", work / "preview.mp4", mode, selection)
+    timing.update(provider_fps=offered["fps_rational"], provider_frames=offered["source_frames"],
+                  sampling="trimmed_tail" if count < offered["source_frames"] else "one_to_one",
+                  protected_face_plate=True)
+    return timing
+
+
 class ZuraPartnerDelivery:
     CATEGORY = _CATEGORY
     FUNCTION = "save"
@@ -647,23 +717,41 @@ class ZuraPartnerDelivery:
         if folder.resolve() != folder:
             raise ValueError("Choose a local output folder without links.")
         folder.mkdir(parents=True)
+        subfolder = folder.relative_to(root).as_posix()
+        raw = None
         with TemporaryDirectory(dir=folder) as tmp:
             work = Path(tmp)
             src = _stream(video, work / "provider.mp4")
-            audio = (
-                _stream(original, work / "original.mp4")
-                if original is not None and mode in ("restore", "hdr")
-                else None
-            )
-            timing = _encode(
-                src, audio, work / "result.mov", work / "preview.mp4", mode,
-                selection, keep_provider_size, target_seconds,
-            )
-            if selection is not None:
-                _check(selection["file"], "video", selection["sha256"])
-            for name in ("result.mov", "preview.mp4"):
-                (work / name).replace(folder / name)
-        subfolder = folder.relative_to(root).as_posix()
+            if isinstance(selection, dict) and "face_plate_track" in selection:
+                # Preserve the paid original even if tracking data, timing, source
+                # integrity or final encoding fails. Never label it as a master.
+                if src != work / "provider.mp4":
+                    shutil.copyfile(src, work / "provider.mp4")
+                src = folder / "provider.mp4"
+                (work / "provider.mp4").replace(src)
+                raw = {"filename": src.name, "subfolder": subfolder, "type": "output"}
+            try:
+                if raw:
+                    timing = _protected_face_delivery(src, work, selection, mode, keep_provider_size, target_seconds)
+                else:
+                    audio = (
+                        _stream(original, work / "original.mp4")
+                        if original is not None and mode in ("restore", "hdr")
+                        else None
+                    )
+                    timing = _encode(
+                        src, audio, work / "result.mov", work / "preview.mp4", mode,
+                        selection, keep_provider_size, target_seconds,
+                    )
+                if selection is not None:
+                    _check(selection["file"], "video", selection["sha256"])
+                for name in ("result.mov", "preview.mp4"):
+                    (work / name).replace(folder / name)
+            except Exception:
+                if not raw:
+                    raise
+                from comfy_execution.graph_utils import ExecutionBlocker
+                return {"ui": {"zura_provider": [raw]}, "result": (ExecutionBlocker(None),)}
         ref = {
             "filename": "result.mov",
             "subfolder": subfolder,
@@ -673,7 +761,7 @@ class ZuraPartnerDelivery:
             "preview": {"filename": "preview.mp4", "subfolder": subfolder, "type": "output"},
         }
         return {
-            "ui": {"images": [ref], "animated": [True]},
+            "ui": {"images": [ref], "animated": [True], **({"zura_provider": [raw]} if raw else {})},
             "result": (InputImpl.VideoFromFile(str(folder / "result.mov")),),
         }
 

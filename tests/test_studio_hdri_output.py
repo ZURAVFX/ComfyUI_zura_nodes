@@ -89,6 +89,76 @@ class NativeHDRIOutput(unittest.IsolatedAsyncioTestCase):
         service = outputs_module.OutputSettings(self.output, self.root / 'settings')
         self.assertEqual(service.source_file(result['file']), path)
 
+    async def test_cloud_wrap_finish_is_local_full_resolution_and_reversible(self):
+        from PIL import Image
+        from uuid import uuid4
+        identity = str(uuid4())
+        path = self.output / 'zura_images' / 'shared' / identity / 'result.png'
+        path.parent.mkdir(parents=True)
+        yy, xx = np.indices((512, 1024))
+        # Deliberate exposure discontinuity with fine texture superimposed.
+        pixels = (64 + ((xx + yy) % 7) * 2 + xx // 8).astype(np.uint8)
+        pixels = np.repeat(pixels[..., None], 3, axis=2)
+        alpha = (228 + xx % 28).astype(np.uint8)
+        Image.fromarray(np.dstack([pixels, alpha])).save(path)
+        original = path.read_bytes()
+        route = '/zura/studio/hdri/finish-wrap'
+        reply = await self.client.post(route, json={'id': identity})
+        self.assertEqual(reply.status, 200, await reply.text())
+        payload = await reply.json()
+        self.assertEqual(payload['id'], identity)
+        self.assertEqual((payload['width'], payload['height']), (1024, 512))
+        with Image.open(self.output / payload['file']['subfolder'] / payload['file']['filename']) as im:
+            self.assertEqual(im.mode, 'RGBA')
+            np.testing.assert_array_equal(alpha, np.array(im.getchannel('A')))
+            result = np.array(im.convert('RGB'))
+        self.assertEqual(path.read_bytes(), original)
+        np.testing.assert_array_equal(pixels[:, 21:-21], result[:, 21:-21])
+        self.assertLess(np.abs(result[:, 0].astype(float) - result[:, -1]).mean(), 5)
+        # Vertical texture at the edge survives the colour correction.
+        self.assertGreater(np.abs(np.diff(result[:, :20].astype(float), axis=0)).mean(), 2.5)
+        for invalid in ('../native.exr', str(uuid4())):
+            self.assertEqual((await self.client.post(route, json={'id': invalid})).status, 400)
+        for size, alpha in [((32, 32), 255), ((128, 64), 0)]:
+            Image.new('RGBA', size, (1, 2, 3, alpha)).save(path)
+            self.assertEqual((await self.client.post(route, json={'id': identity})).status, 400)
+
+    async def test_original_and_balanced_erp_export_use_native_straight_rgb(self):
+        from PIL import Image
+        from uuid import uuid4
+        identity = str(uuid4())
+        relative = 'zura_images/shared/' + identity
+        path = self.output / relative / 'result.png'
+        path.parent.mkdir(parents=True)
+        # Single-pixel stripes above the 2048 pixel preview limit. A thumbnail
+        # or premultiplied alpha would visibly change the white stripes.
+        pixels = np.zeros((1056, 2112, 4), dtype=np.uint8)
+        pixels[:, ::2, :3] = 255
+        pixels[..., 3] = 229
+        Image.fromarray(pixels).save(path)
+        repaired = await self.client.post('/zura/studio/hdri/finish-wrap', json={'id': identity})
+        self.assertEqual(repaired.status, 200, await repaired.text())
+        files = [dict(type='output',subfolder=relative,filename='result.png'), (await repaired.json())['file']]
+        node = types.SimpleNamespace(NODE_CLASS_MAPPINGS={'PanoramaStudio': None})
+        # The production primary conversion matrices preserve neutral grey.
+        # Use identity primaries for this monochrome fixture outside ComfyUI.
+        identity_rgb = np.eye(3, dtype=np.float32).tolist()
+        colour = types.SimpleNamespace(_REC709_TO_REC2020=identity_rgb, _REC2020_TO_ACESCG=identity_rgb)
+        with patch.dict(sys.modules, {'nodes': node, 'comfy_extras.nodes_images': colour}):
+            for file in files:
+                r = await self.client.post('/zura/studio/hdri/scene', json={
+                    'file':file,'width':1024,'height':512,'export':True,
+                    'state':{'camera':{},'stickers':[],'painting':{'paint':{'strokes':[]}}}})
+                self.assertEqual(r.status, 200, await r.text())
+                scene = await r.json()
+                self.assertEqual((scene['width'],scene['height']), (2112,1056))
+                f = scene['composition_file']
+                reader = oiio.ImageInput.open(str(self.output / f['subfolder'] / f['filename']))
+                image = reader.read_image(format=oiio.FLOAT)
+                reader.close()
+                self.assertEqual(image.shape, (1056,2112,3))
+                np.testing.assert_allclose(image[527, 200:1800, :], pixels[527, 200:1800, :3]/255., atol=1e-4)
+
     async def test_unknown_or_modified_source_cannot_claim_native_hdr_identity(self):
         body = dict(source_id='b' * 32, source_hdr=True, color_space='acescg', export_space='acescg')
         response = await self.client.post('/zura/studio/hdri/export', json=body)
