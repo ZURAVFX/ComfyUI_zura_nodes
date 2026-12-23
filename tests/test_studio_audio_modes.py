@@ -243,7 +243,9 @@ const {runStudioVMInContext}=await import(pathToFileURL(path.join(path.dirname(p
 let source=fs.readFileSync(process.argv[1],'utf8').split('\napp.registerExtension({')[0];
 source=source.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
 let lengthSource=fs.readFileSync(path.join(path.dirname(process.argv[1]),'studio_length.js'),'utf8').replace(/export /g,'');
-const context={console,ContentDetection:class {},document:{createElement:()=>({setAttribute(){}})}};
+const {parseHTML}=await import(pathToFileURL(path.join(path.dirname(process.argv[1]),'../../ui-check/node_modules/linkedom/esm/index.js')).href);
+const {document}=parseHTML('<!doctype html><html><body></body></html>');
+const context={ClipTrimmer:class {},console,ContentDetection:class {},document};
 vm.createContext(context);vm.runInContext(lengthSource,context);
 runStudioVMInContext(source+'\nthis.Studio=ArtistStudio;',context);
 const proto=context.Studio.prototype;

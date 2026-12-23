@@ -8,7 +8,9 @@ const imageAreaCss=fs.readFileSync(new URL('../web/studio_image_area.css',import
 const studioSource=fs.readFileSync(new URL('../web/studio_core.js',import.meta.url),'utf8');
 const hostStyles=fs.readFileSync(new URL('../web/studio_host_adapters.js',import.meta.url),'utf8');
 const source=studioSource.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'').split('app.registerExtension({')[0];
-const context={ContentDetection:class{},document:{createElement:()=>({setAttribute(){}})}};
+import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
+const {document}=parseHTML('<!doctype html><html><body></body></html>');
+const context={ClipTrimmer:class {},ContentDetection:class{},document};
 vm.createContext(context);runStudioVMInContext(source+'\nthis.Studio=ArtistStudio;',context);
 context.Studio.prototype.bind=()=>{};context.Studio.prototype.syncForm=()=>{};
 const html=new context.Studio().container.innerHTML;
