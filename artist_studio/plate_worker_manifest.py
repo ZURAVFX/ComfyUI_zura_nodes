@@ -5,15 +5,18 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-H3 = (
-    "fasth3_omniref_8step_pruned_int8_convrot.safetensors",
-    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-    "minimax_h3_video_vae_fp16.safetensors",
-    "minimax_H3_Ripple-v1.safetensors",
-    "minimax_h3_video_vae_int8_convrot.safetensors",
-    "minimax_h3_audio_vae_fp32.safetensors",
-    "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
-)
+# prepare.py also loads this file directly without importing the node pack.
+H3 = {
+    "ripple_model": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "reference_model": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+    "turbo": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+    "text": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "ripple_vae": "minimax_h3_video_vae_fp16.safetensors",
+    "ripple": "minimax_H3_Ripple-v1.safetensors",
+    "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+    "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+    "control": "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+}
 _COMMON = """ZuraPlateGuideFile UNETLoader CLIPLoader VAELoader LoraLoaderModelOnly ModelAttentionBackend
 RandomNoise BasicScheduler KSamplerSelect SamplerCustomAdvanced VAEDecode ImageFromBatch CreateVideo SaveVideo"""
 _NODES = {
@@ -21,7 +24,7 @@ _NODES = {
     EmptyLTXVLatentVideo LTXAddVideoICLoRAGuide LTXAddVideoICLoRAGuideAdvanced LTXVEmptyLatentAudio
     LTXVConcatAVLatent LTXVSeparateAVLatent LTXVCropGuides KSampler CFGGuider CLIPTextEncode
     VAEDecodeTiled GrowMask BlockifyMask InvertMask""",
-    "h3": """ZuraRippleWorkerInputs WN_RippleApply BlockSparseAttention MiniMaxH3SigmaShift
+    "h3": """ZuraRippleWorkerInputs WN_RippleApply MiniMaxH3SigmaShift
     MiniMaxH3ReferenceToVideo MiniMaxH3AddGuide ModelPatchLoader MiniMaxH3FunControlNetApply BasicGuider""",
 }
 
@@ -36,7 +39,7 @@ def catalogue(engine):
     if engine not in _NODES:
         raise ValueError("Choose H3 or LTX.")
     rows = {}
-    names = set(H3) if engine == "h3" else {"LTX25_Ripple_v11.safetensors"}
+    names = set(H3.values()) if engine == "h3" else {"LTX25_Ripple_v11.safetensors"}
     if engine == "ltx":
         tree = ast.parse((ROOT / "paintout/model_downloads.py").read_text(encoding="utf-8-sig"))
         packs = next(

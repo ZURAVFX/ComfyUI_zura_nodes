@@ -61,6 +61,13 @@ class SwitchTimingTests(unittest.TestCase):
             ), patch.object(detail, "active_picture", return_value=None):
                 graph, _ = detail.detail_graph(review, .5, seconds=1, performance="actor.mov",
                                                face="face.mov", dialogue="speech.wav")
+                full, _ = detail.detail_graph(review, .5, seconds=1, performance="actor.mov", steps=40)
+            self.assertEqual(graph["schedule"]["inputs"]["steps"], 10)
+            self.assertEqual(graph["schedule"]["inputs"]["denoise"], .54)
+            self.assertEqual(sum(n["class_type"] == "LoraLoaderModelOnly" for n in graph.values()), 1)
+            self.assertEqual(full["schedule"]["inputs"]["steps"], 40)
+            self.assertEqual(full["schedule"]["inputs"]["denoise"], .50)
+            self.assertFalse(any(n["class_type"] == "LoraLoaderModelOnly" for n in full.values()))
             self.assertEqual(graph["detail_1_performance"]["inputs"]["target_fps"], str(rate))
             self.assertEqual(graph["detail_2_expression"]["inputs"]["target_fps"], str(rate))
             self.assertEqual(graph["detail_2_voice_window"]["inputs"]["start"], float(25 / rate))

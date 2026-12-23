@@ -1,3 +1,4 @@
+import {h3Steps,h3QualitySlider,h3QualityPopup} from './studio_h3_quality.js';
 import {bindSharedFrames,sharedFramePlan,submitSharedFrames,pollSharedFrames,cancelSharedFrames,isSharedFrameJob} from './studio_frames_shared.js';
 import {canOpenSharedDirector,openSharedDirector} from './studio_frames_director.js';
 import {DirectorWorkspace} from './studio_director.js';
@@ -80,7 +81,7 @@ export class FrameVideoWorkspace{
     }});
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.refreshSetup());
     this.enginePicker=this.modelDownloads.attachPicker?.(this.$('engine'),{
-      resolveOption:val=>({key:`${val}_first_last`,readyOverride:val===this.$('engine').value?this.availability?.ready:undefined})
+      resolveOption:val=>({key:`${val}_first_last`,steps:this.h3Steps,readyOverride:val===this.$('engine').value?this.availability?.ready:undefined})
     });
     this.loras=new LTXLoras(this.page.querySelector('.zc-prompt-tools'),(path,body)=>this.fetch(path,body),()=>this.busy(),()=>({h3:'h3',ltx:'ltx25'})[this.$('engine').value]||null,true);
     // Wan 2.2 has separate high and low models; never share one phase's
@@ -92,13 +93,22 @@ export class FrameVideoWorkspace{
     const draft=saved.draft||{};this.$('engine').value=endpointRecipe(draft.engine).id;
     this.previousEngine=this.recipe().id;
     this.preferredFrames=draft.preferredFrames??(draft.length&&Number(draft.length)!==this.recipe().defaultFrames?Number(draft.length):null);
-    this.h3Steps=draft.h3Steps;
+    this.h3Steps=h3Steps(draft.h3Steps??(this.previousEngine==='h3'?draft.steps:undefined));
+    this.sharedH3Steps=draft.sharedH3Steps??8;
+    this.h3Quality=h3QualitySlider(this.h3Steps,steps=>{
+      if(this.busy()||this.sharedMode||this.creditMode||this.recipe().id!=='h3')return;
+      this.h3Steps=steps;
+      this.selectAvailability();this.save();this.render();
+    },this.page.ownerDocument);
+    this.qualityPopup=h3QualityPopup(this.h3Quality);
+    this.$('engine').closest('label').after(this.qualityPopup);
     this.audioPreferred=draft.audioPreferred??(draft.audioEnabled===true);
     this.setLengths(draft.length);this.$('steps').value=this.recipe().defaultSteps;
     this.$('output').value=['sdr','hlg_video','hlg_and_exr','acescg_exr'].includes(draft.hdrOutput)?draft.hdrOutput:'sdr';
     this.loras.setValue(draft.custom_loras);
     this.wanHighLoras.setValue(draft.wan_high_loras);this.wanLowLoras.setValue(draft.wan_low_loras);
     for(const id of ['prompt','width','height','steps','seed'])if(draft[id]!==undefined)this.$(id).value=draft[id];
+    if(this.previousEngine==='h3')this.$('steps').value=this.sharedH3Steps;
     this.normaliseDimensions();
     const width=Number(this.$('width').value),height=Number(this.$('height').value);
     this.sourceSize=draft.sourceSize!==false;
@@ -115,11 +125,11 @@ export class FrameVideoWorkspace{
         this.message('For Wan 2.2 choose Local or Shared cloud first. Your hosted shot is unchanged.');
         return;
       }
-      if(previous.id==='h3')this.h3Steps=this.$('steps').value;
+      if(previous.id==='h3')this.sharedH3Steps=this.$('steps').value;
       if(previous.supportsAudioReference)this.audioPreferred=this.$('audio-enabled').checked;
       this.previousEngine=cap.id;
       for(const control of [this.loras,this.wanHighLoras,this.wanLowLoras])control.items.forEach(item=>{item.confirm_unknown=false;});
-      this.$('steps').value=cap.id==='h3'&&this.h3Steps?this.h3Steps:cap.defaultSteps;
+      this.$('steps').value=cap.id==='h3'?this.sharedH3Steps:cap.defaultSteps;
       this.setLengths(this.preferredFrames);
       this.$('audio-enabled').checked=cap.supportsAudioReference&&this.audioPreferred;
       this.applyResolutionChoice();this.selectAvailability();this.save();this.render();
@@ -184,7 +194,7 @@ export class FrameVideoWorkspace{
     const target=Number(preferred)>0?Number(preferred):cap.defaultFrames;
     this.$('length').value=values.reduce((best,n)=>Math.abs(n-target)<Math.abs(best-target)?n:best);
   }
-  selectAvailability(){if(hasHDREndpoint(this.assets)){const info=this.nativeHDR.info;this.availability={ready:!!(info?.enabled&&info.ready),missing:[...(info?.files||[]).filter(f=>!f.ready).map(f=>f.filename),...(info?.missingNodes||[])]};this.modelDownloads?.setContext(info);return;}const config=this.config();if(this.modelInfo)this.availability=this.recipe().availability(this.modelInfo,config);let missing=this.availability?.missing;if(config.engine==='ltx'&&config.hdrOutput!=='sdr'&&this.hdrSetup){missing=[...new Set([...(missing||[]),...(this.hdrSetup.files||[]).filter(file=>!file.ready).map(file=>file.filename),...(this.hdrSetup.missingNodes||[])])];}this.modelDownloads?.setMissingContext(`${this.recipe().id}_first_last`,missing);}
+  selectAvailability(){if(hasHDREndpoint(this.assets)){const info=this.nativeHDR.info;this.availability={ready:!!(info?.enabled&&info.ready),missing:[...(info?.files||[]).filter(f=>!f.ready).map(f=>f.filename),...(info?.missingNodes||[])]};this.modelDownloads?.setContext(info);return;}const config=this.config();if(this.modelInfo)this.availability=this.recipe().availability(this.modelInfo,config);let missing=this.availability?.missing;if(config.engine==='ltx'&&config.hdrOutput!=='sdr'&&this.hdrSetup){missing=[...new Set([...(missing||[]),...(this.hdrSetup.files||[]).filter(file=>!file.ready).map(file=>file.filename),...(this.hdrSetup.missingNodes||[])])];}this.modelDownloads?.setMissingContext(`${this.recipe().id}_first_last`,missing,undefined,{steps:config.steps});}
   // Derived sizes follow the active graph. Exact custom inputs stay editable
   // when a new model or EXR endpoint imposes different constraints.
   applyResolutionChoice(){
@@ -221,9 +231,9 @@ export class FrameVideoWorkspace{
     if(!Object.values(this.assets).includes(asset))return;
     asset.width=width;asset.height=height;if(asset===this.assets.first)this.applySourceSize();this.save();this.render();
   }
-  config(){return {exr_storage:selectedEXRStorage(this.owner.outputSettings,this.$('output').value),twoStage:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('two-stage').checked,fast:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('fast').checked,engine:this.$('engine').value,first:this.assets.first,last:this.assets.last,audio:this.assets.audio,audioEnabled:this.$('audio-enabled').checked,prompt:this.$('prompt').value,width:Number(this.$('width').value),height:Number(this.$('height').value),...(this.sourceResolution()||{}),sourceSize:this.sourceSize,sizePreset:this.$('size-preset').value==='source_size'?'source':this.$('size-preset').value,megapixels:Number(this.$('megapixels').value),frames:Number(this.$('length').value),steps:Number(''+this.$('steps').value),seed:Number(this.$('seed').value),random:this.$('random').checked,hdrOutput:this.$('engine').value==='ltx'?this.$('output').value:'sdr',custom_loras:this.loras.value(),wan_high_loras:this.wanHighLoras.value(),wan_low_loras:this.wanLowLoras.value()};}
+  config(){return {exr_storage:selectedEXRStorage(this.owner.outputSettings,this.$('output').value),twoStage:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('two-stage').checked,fast:this.$('engine').value==='ltx'&&!hasHDREndpoint(this.assets)&&this.$('fast').checked,engine:this.$('engine').value,first:this.assets.first,last:this.assets.last,audio:this.assets.audio,audioEnabled:this.$('audio-enabled').checked,prompt:this.$('prompt').value,width:Number(this.$('width').value),height:Number(this.$('height').value),...(this.sourceResolution()||{}),sourceSize:this.sourceSize,sizePreset:this.$('size-preset').value==='source_size'?'source':this.$('size-preset').value,megapixels:Number(this.$('megapixels').value),frames:Number(this.$('length').value),steps:this.recipe().id==='h3'&&!this.sharedMode?(this.creditMode?8:this.h3Steps):Number(this.$('steps').value),seed:Number(this.$('seed').value),random:this.$('random').checked,hdrOutput:this.$('engine').value==='ltx'?this.$('output').value:'sdr',custom_loras:this.loras.value(),wan_high_loras:this.wanHighLoras.value(),wan_low_loras:this.wanLowLoras.value()};}
   async patchLoras(graph,config){if(config.engine==='wan'){graph=await this.wanHighLoras.patch(graph,config.wan_high_loras||[]);return this.wanLowLoras.patch(graph,config.wan_low_loras||[]);}return this.loras.patch(graph,config.custom_loras||[]);}
-  save(){const c=this.config();try{this.storage.setItem(KEY,JSON.stringify({assets:this.assets,draft:{...c,creditDraft:this.creditDraft,fastLtx:this.$('fast').checked,twoStageLtx:this.$('two-stage').checked,hdrOutput:this.$('output').value,h3Steps:this.h3Steps,audioPreferred:this.recipe().supportsAudioReference?c.audioEnabled:this.audioPreferred,preferredFrames:this.preferredFrames,length:c.frames},job:this.job,pendingSubmission:this.pendingSubmission,items:this.items}));return true;}catch{this.message('Browser storage is full. Outputs still save in ComfyUI/output/zura/first_last.');return false;}}
+  save(){const c=this.config();try{this.storage.setItem(KEY,JSON.stringify({assets:this.assets,draft:{...c,creditDraft:this.creditDraft,fastLtx:this.$('fast').checked,twoStageLtx:this.$('two-stage').checked,hdrOutput:this.$('output').value,h3Steps:this.h3Steps,sharedH3Steps:c.engine==='h3'?this.$('steps').value:this.sharedH3Steps,audioPreferred:this.recipe().supportsAudioReference?c.audioEnabled:this.audioPreferred,preferredFrames:this.preferredFrames,length:c.frames},job:this.job,pendingSubmission:this.pendingSubmission,items:this.items}));return true;}catch{this.message('Browser storage is full. Outputs still save in ComfyUI/output/zura/first_last.');return false;}}
   busy(){return !!(this.importingDirector||this.job||this.pendingSubmission||this.submitting||this.uploading||this.hdrOutput?.busy);}
   message(text){this.$('message').hidden=!text;this.$('message').textContent=text;}
   async fetch(path,body){return this.owner.fetch(path,body);}
@@ -290,6 +300,15 @@ export class FrameVideoWorkspace{
     if(!error&&!setup&&!this.dimensionNotice&&longClip)this.$('note').textContent=`${(c.frames/cap.fps).toFixed(2)}s · ${c.frames} frames at ${cap.fps} fps. Longer clips use more memory; try 0.25 MP first on a 16 GB GPU.`;
     if(!error&&!setup&&c.hdrOutput!=='sdr'){this.$('note').textContent+=hasHDREndpoint(c)?' \u00b7 Native HDR: two passes with an SDR viewing preview.':' · HDR adds a conversion pass; SDR is retained. Longer HDR delivery is a preview.';}this.$('note').hidden=!error&&!setup&&!this.dimensionNotice&&!longClip&&c.hdrOutput==='sdr';
     renderFrameCredits(this,c,busy);
+    this.h3Quality.hidden=cap.id!=='h3'||this.sharedMode||this.creditMode;
+    this.qualityPopup.sync(this.h3Steps,this.h3Quality.hidden);
+    this.h3Quality.disabled=busy||!!this.reviewing;
+    if(cap.id==='h3'){
+      this.$('steps').closest('label').hidden=!this.sharedMode;
+      this.$('steps').min=4;
+      this.h3Quality.value=this.h3Steps;
+      this.$('recipe-hint').textContent=this.sharedMode?'FL2VA · Shared Turbo':this.creditMode?'':cap.hint;
+    }
     const toDirector=this.$('shared-director');
     toDirector.hidden=this.sharedMode||!canOpenSharedDirector(this,c);
     toDirector.disabled=busy||!!this.reviewing;

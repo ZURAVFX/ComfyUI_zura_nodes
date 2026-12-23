@@ -1,10 +1,9 @@
-import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
+import {H3_FL2VA,H3_TURBO,h3Steps,h3QualityModel,h3QualityMissing} from './studio_h3_quality.js';
 import {applyAvailableAttention} from './studio_attention.js';
 import {resolutionSize,VIDEO_CANVAS_LIMITS,megapixelMaximum} from './studio_resolution.js';
 import {frameOutputSize} from './frame_source_resolution.js';
-// Keep native frame locks even when the denoiser is OmniRef.
 export const FRAME_VIDEO_MODELS={
-  model:OMNIREF,
+  model:H3_FL2VA,lora:H3_TURBO,
   text:'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
   videoVae:'minimax_h3_video_vae_int8_convrot.safetensors',
   audioVae:'minimax_h3_audio_vae_fp32.safetensors',
@@ -34,7 +33,7 @@ export function frameVideoDimensions(c){
 export function buildFrameVideoGraph(c,info,{shared=false}={}){
   if(!c.first?.file)throw new Error('Add a first frame to begin. The last frame is optional.');
   if(!String(c.prompt||'').trim())throw new Error('Describe the video you want to generate.');
-  const {width,height}=frameVideoDimensions(c),output=frameOutputSize(c),frames=Number(c.frames),steps=Number(c.steps??8),seed=Number(c.seed??42);
+  const {width,height}=frameVideoDimensions(c),output=frameOutputSize(c),frames=Number(c.frames),steps=shared?Number(c.steps??8):h3Steps(c.steps),seed=Number(c.seed??42);
   if(!FRAME_LENGTHS.includes(frames))throw new Error('Choose a supported H3 clip length.');
   if(!Number.isInteger(steps)||steps<4||steps>40)throw new Error('Sampling steps must be between 4 and 40.');
   if(!Number.isSafeInteger(seed)||seed<0)throw new Error('Seed must be a positive whole number or zero.');
@@ -57,7 +56,7 @@ export function buildFrameVideoGraph(c,info,{shared=false}={}){
     node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',strength_model:1});
     node('attention','ModelAttentionBackend',{model:ref('turbo'),attention:'comfy kitchen attention'});
     model=ref('attention');
-  }else model=omniModel(g,ref('model'),info);
+  }else model=h3QualityModel(g,ref('model'),info,steps);
   node('text','CLIPLoader',{clip_name:FRAME_VIDEO_MODELS.text,type:'minimax',device:'default'});
   node('video_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.videoVae});node('audio_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.audioVae});
   node('endpoints','MiniMaxH3ImageToVideo',{clip:ref('text'),vae:ref('video_vae'),prompt:c.prompt,width,height,length:frames,first_frame:ref('fit_first'),...(c.last?.file?{last_frame:ref('fit_last')}:{})});
@@ -83,10 +82,10 @@ export function buildFrameVideoGraph(c,info,{shared=false}={}){
 export function frameVideoAvailability(info,config={}){
   const options=(node,key)=>{const field=info[node]?.input?.required?.[key];return field?.[0]==='COMBO'?field[1]?.options||[]:Array.isArray(field?.[0])?field[0]:[];};
   const names={UNETLoader:['unet_name',FRAME_VIDEO_MODELS.model],CLIPLoader:['clip_name',FRAME_VIDEO_MODELS.text]};
-  const missing=[];
+  const missing=h3QualityMissing(info,config.steps);
   for(const [node,[key,file]] of Object.entries(names))if(!options(node,key).includes(file))missing.push(file);
   for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae])if(!options('VAELoader','vae_name').includes(file))missing.push(file);
-  const nodes=[...OMNI_NODES,'MiniMaxH3ImageToVideo','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444'];
+  const nodes=['MiniMaxH3SigmaShift','MiniMaxH3ImageToVideo','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444'];
   if(config.audioEnabled)nodes.push('MiniMaxH3AddGuide','LoadAudio');
   for(const node of nodes)if(!info[node])missing.push(node);
   return {ready:!missing.length,missing};

@@ -1,3 +1,4 @@
+import {H3_TURBO,H3_REF2VA} from '../web/studio_h3_quality.js';
 import assert from 'node:assert/strict';
 import {
   REFERENCE_VIDEO_CAPABILITIES as caps,
@@ -90,13 +91,13 @@ assert.throws(()=>buildReferenceVideoGraph({...config,images:[],firstFrame:'refs
 assert.equal(buildReferenceVideoGraph({...config,firstFrame:''}).first_guide,undefined);
 assert.equal(graph.model.inputs.unet_name,models.ref2va);
 assert.equal(graph.model.inputs.weight_dtype,'default');
-assert.equal(graph.turbo,undefined);
-assert.equal(graph.sparse.inputs.selection,'vsa');
+assert.equal(graph.turbo.inputs.lora_name,H3_TURBO);
+assert.equal(graph.sparse,undefined);
 assert.equal(graph.attention.inputs.attention,'comfy kitchen attention');
 assert.deepEqual(graph.shift.inputs,{
-  model:['model',0],shift_video:12,shift_audio:3,
+  model:['turbo',0],shift_video:12,shift_audio:3,
 });
-assert.equal(graph.scheduler.inputs.steps,8);
+assert.equal(graph.scheduler.inputs.steps,10);
 assert.equal(graph.scheduler.inputs.scheduler,'simple');
 assert.equal(graph.sampler.inputs.sampler_name,'euler');
 assert.equal(graph.text.inputs.type,'minimax');
@@ -217,10 +218,12 @@ assert.throws(
   ()=>buildReferenceVideoGraph({...config,prompt:'Use <Picture 3>.'}),
   /has 2 picture/,
 );
-assert.throws(
-  ()=>buildReferenceVideoGraph({...config,steps:12}),
-  /eight sampling steps/,
-);
+for(const steps of [10,12,15,40]){
+  const local=buildReferenceVideoGraph({...config,steps});
+  assert.equal(local.scheduler.inputs.steps,steps);
+  assert.equal(!!local.turbo,steps!==40);
+  assert.deepEqual(local.shift.inputs.model,[steps===40?'model':'turbo',0]);
+}
 assert.throws(
   ()=>buildReferenceVideoGraph({...config,images:[],videos:[],audios:[]}),
   /at least one/,
@@ -252,6 +255,7 @@ assert.equal(caps.maxFrames,362);
 
 const info={};
 for(const type of caps.nodeTypes)info[type]={input:{required:{}}};
+info.LoraLoaderModelOnly.input.required.lora_name=[[H3_TURBO]];
 info.UNETLoader.input.required={
   unet_name:['COMBO',{options:[models.ref2va,models.viggle]}],
   weight_dtype:['COMBO',{options:['default']}],
@@ -263,14 +267,17 @@ info.CLIPLoader.input.required={
 info.VAELoader.input.required={
   vae_name:['COMBO',{options:[models.videoVae,models.audioVae]}],
 };
-info.BlockSparseAttention={input:{required:{selection:['COMFY_DYNAMICCOMBO_V3',{options:[{key:'vsa'}]}]}}};
 info.ModelAttentionBackend.input.required={
   attention:['COMBO',{options:['comfy kitchen attention','pytorch attention']}],
 };
 info.SpectrumApplyMiniMaxH3={input:{required:{}}};
 assert.equal(referenceVideoAvailability(info,config).ready,true);
+assert.equal(referenceVideoAvailability(info,{...config,speedup:'progressive'}).ready,false);
 assert.equal(referenceVideoAvailability(info,followConfig).ready,true);
 assert.equal(referenceVideoAvailability(info,firstConfig).ready,true);
+const noAdapter={...info};delete noAdapter.LoraLoaderModelOnly;
+assert.ok(referenceVideoAvailability(noAdapter,config).missing.includes(H3_TURBO));
+assert.equal(referenceVideoAvailability(noAdapter,{...config,steps:40}).ready,true);
 const withoutGuide={...info};delete withoutGuide.MiniMaxH3AddGuide;
 assert.equal(referenceVideoAvailability(withoutGuide,config).ready,true);
 assert.ok(referenceVideoAvailability(withoutGuide,followConfig).missing.includes('MiniMaxH3AddGuide'));
@@ -312,44 +319,17 @@ assert.equal(
 );
 
 console.log(
-  'H3 Ref2Video maps image/video/audio roles, trims supported media timing, uses OmniRef without a second speed adapter, and reports exact availability.',
+  'H3 Ref2Video maps image/video/audio roles, trims supported media timing, uses matched Ref2VA with selectable Turbo, and reports exact availability.',
 );
 
-const draftConfig={...config,speedup:'progressive',videos:[],audios:[],frames:56,firstFrame:'',audioDriver:''};
-const draftGraph=buildReferenceVideoGraph(draftConfig);
-assert.equal(draftGraph.model.inputs.unet_name,models.fasth3);
-assert.equal(draftGraph.turbo,undefined,'The distilled checkpoint must never inherit the old Turbo LoRA');
-assert.equal(draftGraph.shift.inputs.shift_audio,3);
-assert.equal(draftGraph.scheduler.inputs.scheduler,'beta');
-assert.equal(draftGraph.sampler.inputs.sampler_name,'euler');
-assert.equal(draftGraph.sample.class_type,'SelfLiftH3Sampler');
-assert.equal(draftGraph.sample.inputs.transition_step,4);
-assert.equal(draftGraph.sample.inputs.lowres_scale,0.4);
-assert.equal(draftGraph.sample.inputs.upscaler_unload,true,'Release the upscaler before high-resolution sampling');
-assert.deepEqual(draftGraph.sample.inputs.positive,['references',0]);
-assert.deepEqual(draftGraph.sample.inputs.latent_image,['references',1]);
-assert.equal(draftGraph.references.inputs.length,56);
-assert.equal(draftGraph.sparse.inputs['selection.keep_percent'],10);
-assert.equal(draftGraph.spectrum,undefined);
-assert.equal(draftGraph.guider,undefined);
-assert.equal(draftGraph.noise,undefined);
-assert.deepEqual(draftGraph.video.inputs.audio,['decode_audio',0]);
-assert.match(draftGraph.save.inputs.filename_prefix,/fasth3_draft/);
-for(const patch of [{videos:config.videos},{audios:config.audios},{firstFrame:'refs/person.png'},{frames:39},{frames:141},{refImageSize:'max'},{steps:12},{spectrum:true},{model:'viggle'}])assert.throws(()=>buildReferenceVideoGraph({...draftConfig,...patch}));
-assert.equal(buildReferenceVideoGraph({...draftConfig,frames:124}).references.inputs.length,124);
-const draftInfo=structuredClone(info);
-delete draftInfo.LoraLoaderModelOnly;delete draftInfo.SamplerCustomAdvanced;
-draftInfo.UNETLoader.input.required.unet_name=['COMBO',{options:[models.fasth3]}];
-draftInfo.SelfLiftH3Sampler={input:{required:{upscaler_model:[[models.latentUpscaler]]}}};
-draftInfo.ConditioningZeroOut={input:{required:{}}};
-draftInfo.BlockSparseAttention={input:{required:{selection:['COMFY_DYNAMICCOMBO_V3',{options:[{key:'vsa',inputs:{}}]}]}}};
-draftInfo.KSamplerSelect.input.required.sampler_name=[['euler']];
-draftInfo.BasicScheduler.input.required.scheduler=['COMBO',{options:['beta']}];
-assert.equal(referenceVideoAvailability(draftInfo,draftConfig).ready,true,'Draft requires its own checkpoint and upscaler, not normal H3 or its LoRA');
-draftInfo.SelfLiftH3Sampler.input.required.upscaler_model=[['none']];
-assert.deepEqual(referenceVideoAvailability(draftInfo,draftConfig).missing,[models.latentUpscaler]);
-draftInfo.SelfLiftH3Sampler.input.required.upscaler_model=[[models.latentUpscaler]];
-draftInfo.BlockSparseAttention.input.required.selection=['COMFY_DYNAMICCOMBO_V3',{options:[{key:'sol-attn'}]}];
-assert.ok(referenceVideoAvailability(draftInfo,draftConfig).missing.includes('ComfyUI with native FastH3 VSA attention support'));
-assert.equal(buildReferenceVideoGraph(config).model.inputs.unet_name,models.fasth3,'OmniRef is the default');
-console.log('FastH3 draft: supported inputs/length, native progressive graph, independent dependencies and unchanged normal preset pass.');
+assert.equal(buildReferenceVideoGraph(config).model.inputs.unet_name,H3_REF2VA);
+assert.throws(()=>buildReferenceVideoGraph({...config,speedup:'progressive'}),/Turbo or Full/);
+for(const steps of [8,10,15,40]){
+  const current=buildReferenceVideoGraph({...config,steps});
+  assert.equal(current.sample.class_type,'SamplerCustomAdvanced');
+  assert.equal(current.scheduler.inputs.steps,Math.max(10,steps));
+  assert.equal(current.turbo?.inputs.lora_name,steps===40?undefined:H3_TURBO);
+  assert.equal(current.save.inputs.filename_prefix,'zura/reference/h3');
+  assert.equal(current.sparse,undefined);
+  assert.equal(current.negative,undefined);
+}

@@ -1,4 +1,5 @@
 import {viewportRequirements} from '../web/studio_setup_h3.js';
+import {h3Steps,h3QualitySlider,h3QualityPopup} from '../web/studio_h3_quality.js';
 import {viewportBlocker,isLtxLayout,LTX_LAYOUT_MODEL,pendingViewport,submitViewport,recoverViewport} from '../web/studio_viewport_credits.js';
 import {CharacterSwapFlow} from '../web/studio_character_flow.js';
 import vm from 'node:vm';
@@ -12,6 +13,7 @@ import {isStudioOpenAI} from '../web/studio_openai.js';
 // an isolated VM. Restore its real dependencies and resolve module-relative URLs
 // using the real source location; no application methods are replaced.
 export function runStudioVMInContext(source,context,...options){
+  Object.assign(context,{h3QualitySlider,h3Steps,h3QualityPopup});
   Object.assign(context,{viewportRequirements,viewportBlocker,isLtxLayout,LTX_LAYOUT_MODEL,pendingViewport,submitViewport,recoverViewport,normalStudioStorage,aeFrameConfig,assertAEFrameConfig,navigateStudioMode,scopedStudioAPI,CharacterSwapFlow,isStudioOpenAI});
   // The real module imports Comfy's API. Import-stripped constructor fixtures
   // must supply one, but must never make an accidental real request.

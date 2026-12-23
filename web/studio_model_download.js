@@ -6,7 +6,9 @@ import {ModelAccess,importModelFile} from './studio_model_access.js';
 const setupComplete='Setup complete. This model is ready.';
 const setupIncomplete='Setup is incomplete. Check the selected workflow’s additional requirements.';
 // Model packages are allowlisted by the backend. Fetching the list never starts a download.
-const PACKAGE_IDS=['switchx_face_refine','ltx_paint_vfx','panorama_hdri','ltx25_camera','panorama_geometry','openjutsu_h3','sam31','fasth3_draft','h3_reference_core','h3_extend_turbo','h3_extend_quality','wan_animate_2','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_int8_vae','h3_control','h3_crossview','h3_first_last','h3_ripple','h3_plate_fill','ltx_ripple','ltx_alpha','relayvsr_x2','relayvsr_x2_bf16','seedvr2_7b_x2','ltx25_latent_x2','ltx25_tiled_x2','ltx25_hdr_refine_x2','ltx25_core','ltx25_full_vae','ltx25_refine','ltx25_sdr_hdr','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_ingredients','ltx25_day_to_night','ltx25_water_simulation','ltx25_colorization','ltx25_restore','ltx25_deblur','ltx25_decompression','ltx25_pixel_x2','ltx25_slow_motion','ltx25_cinemagraph','ltx25_distillation','ltx25_temporal_x2','ltx25_outpaint','ltx25_in_outpaint','ltx_control','flux2_klein_start','flux2_klein_9b','flux2_klein_9b_bf16','flux3_klein','flux3_klein_bf16','zimage_turbo','qwen2511','qwen21','flux2_dev','ph3_image_edit'];
+const h3Variants=['openjutsu_h3','h3_head','h3_reference_core','h3_first_last','h3_plate_fill','h3_ripple','h3_ripple_fill'];
+const h3Package=(id,steps)=>Number(steps)===40&&h3Variants.includes(id)?id+'_full':id;
+const PACKAGE_IDS=['h3_head','h3_ripple_fill',...h3Variants.map(id=>id+'_full'),'switchx_face_refine','ltx_paint_vfx','panorama_hdri','ltx25_camera','panorama_geometry','openjutsu_h3','sam31','h3_reference_core','h3_extend_turbo','h3_extend_quality','wan_animate_2','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_int8_vae','h3_control','h3_crossview','h3_first_last','h3_ripple','h3_plate_fill','ltx_ripple','ltx_alpha','relayvsr_x2','relayvsr_x2_bf16','seedvr2_7b_x2','ltx25_latent_x2','ltx25_tiled_x2','ltx25_hdr_refine_x2','ltx25_core','ltx25_full_vae','ltx25_refine','ltx25_sdr_hdr','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_ingredients','ltx25_day_to_night','ltx25_water_simulation','ltx25_colorization','ltx25_restore','ltx25_deblur','ltx25_decompression','ltx25_pixel_x2','ltx25_slow_motion','ltx25_cinemagraph','ltx25_distillation','ltx25_temporal_x2','ltx25_outpaint','ltx25_in_outpaint','ltx_control','flux2_klein_start','flux2_klein_9b','flux2_klein_9b_bf16','flux3_klein','flux3_klein_bf16','zimage_turbo','qwen2511','qwen21','flux2_dev','ph3_image_edit'];
 const ROUTE_NAMES={panorama:'Change camera angle',openjutsu:'OpenJutsu character replacement',wan2:'Wan Animate 2',wan:'Wan 2.2 character replacement',wan21_relight:'Wan 2.1 relight',h3_camera:'H3 camera angle',h3_head_swap:'H3 head swap',h3_viewport:'H3 viewport to final',h3:'MiniMax H3',local:'LTX 2.5',local_scene:'LTX 2.5 whole scene',h3_first_last:'H3 first & last frame',ltx_first_last:'LTX first & last frame',wan_first_last:'Wan first & last frame',h3_reference:'H3 reference video',ltx_outpaint_hdr_long:'LTX long HDR frame extension',ltx_outpaint_hdr:'LTX HDR frame extension',ltx_outpaint_expand:'LTX frame extension',ltx_outpaint_black:'LTX black-area fill',ltx_outpaint_long:'LTX long frame extension',paintout_targeted:'Targeted paintout',paintout_full:'Full-scene clean plate',hdr_sdr:'SDR to HDR',hdr_native:'HDR to HDR',ltx_hdr_endpoints:'LTX native HDR first and last frame'};
 
 const MANUAL_SOURCES={
@@ -34,15 +36,14 @@ export const MODEL_OPTION_PACKAGES={
   h3:['h3_reference_core'],
   openjutsu:['openjutsu_h3'],
   h3_viewport:['h3_reference_core','h3_control'],
-  h3_camera:['h3_reference_core','h3_crossview','flux3_klein'],
-  h3_head_swap:['h3_reference_core','h3_birefnet','h3_head_adapters'],
+  h3_camera:['h3_reference_core','h3_crossview'],
+  h3_head_swap:['h3_head','h3_birefnet','h3_head_adapters'],
   h3_first_last:['h3_first_last'],
   h3_director_local:['h3_first_last'],
   h3_director:['h3_reference_core'],
   h3_reference:['h3_reference_core'],
   ref2va:['h3_reference_core'],
-  viggle:['h3_reference_core'],
-  fasth3_draft:['fasth3_draft'],
+  viggle:[],
   h3_ripple:['h3_ripple'],
   h3_plate_fill:['h3_plate_fill'],
   'relight-h3':['h3_ripple'],
@@ -87,7 +88,7 @@ ROUTE_NAMES.ltx_paint_vfx='Paint VFX';
 ROUTE_NAMES.paint_vfx='Paint VFX';
 
 const directorVaeName='minimax_h3_video_vae_int8_convrot.safetensors';
-const directorPack=pack=>pack.id==='h3_first_last';
+const directorPack=pack=>['h3_first_last','h3_first_last_full'].includes(pack.id);
 const directorVae=pack=>pack?.files?.find(f=>f.folder==='vae'&&f.filename===directorVaeName);
 const conflictHint='Existing file differs or has duplicate copies. Check Model folders. Nothing was overwritten.';
 
@@ -151,13 +152,13 @@ export class StudioModelDownloads {
     if(this.packages.length && this.select.value==='__workflow__')this.render();
     this.renderQuick();
   }
-  setMissingContext(route,missing,label){
-    this.missingContext=Array.isArray(missing)?{route,missing,label}:null;
+  setMissingContext(route,missing,label,{steps}={}){
+    this.missingContext=Array.isArray(missing)?{route,missing,label,steps}:null;
     this.applyMissingContext();
   }
   applyMissingContext(){
     if(!this.missingContext){this.setContext(null);return;}
-    const {route,missing,label}=this.missingContext,files=[],missingNodes=[];
+    const {route,missing,label,steps}=this.missingContext,files=[],missingNodes=[];
     for(const name of missing){
       if(typeof name!=='string')continue;
       if(/\.(safetensors|onnx|pt|pth|ckpt|bin)$/i.test(name)){
@@ -165,14 +166,16 @@ export class StudioModelDownloads {
         files.push({folder:match?.folder||'',filename:match?.filename||name,ready:false});
       }else missingNodes.push(name);
     }
-    this.setContext({route,files,missingNodes,label},true);
+    this.setContext({route,files,missingNodes,label,steps},true);
   }
   link(label,url){const link=this.el('a',label);link.href=url;link.target='_blank';link.rel='noopener noreferrer';return link;}
   workflowPlan(){
+    const {route,steps,h3_steps}=this.context||{};
+    const preferred=(MODEL_OPTION_PACKAGES[route]||[route]).map(id=>h3Package(id,h3_steps??steps));
     const missing=(this.context?.files||[]).filter(file=>file.ready===false),remaining=new Set(missing.map(fileKey)),packs=[];
     while(remaining.size){
       const ranked=this.packages.filter(p=>(this.context?.route!=='h3_director_local'||directorPack(p))&&!p.error&&!packs.includes(p)).map(pack=>({pack,count:(pack.files||[]).filter(f=>remaining.has(fileKey(f))).length})).filter(p=>p.count);
-      ranked.sort((a,b)=>b.count-a.count||Number(a.pack.remaining_bytes||0)-Number(b.pack.remaining_bytes||0));
+      ranked.sort((a,b)=>b.count-a.count||Number(preferred.includes(b.pack.id))-Number(preferred.includes(a.pack.id))||Number(a.pack.remaining_bytes||0)-Number(b.pack.remaining_bytes||0));
       if(!ranked.length)break;const pack=ranked[0].pack;packs.push(pack);for(const file of pack.files)remaining.delete(fileKey(file));
     }
     const needed=new Set(missing.map(fileKey)),files=[...new Map(packs.flatMap(p=>p.files.filter(f=>needed.has(fileKey(f))&&!f.installed)).map(f=>[fileKey(f),f])).values()];
@@ -326,9 +329,10 @@ export class StudioModelDownloads {
     if(this.missingContext)this.applyMissingContext();
     this.syncPickers();
   }
-  planForOption(optionKey,{statusFiles,readyOverride,provider}={}){
+  planForOption(optionKey,{statusFiles,readyOverride,provider,steps,h3_steps}={}){
     if(provider||['seedance','chatgpt','gemini'].includes(optionKey))return {provider:true,loaded:true,ready:true,packs:[],files:[],keys:[],bytes:0,blocked:false,gated:false};
-    const ids=Array.isArray(optionKey)?optionKey:(MODEL_OPTION_PACKAGES[optionKey]||[optionKey]);
+    const ids=(Array.isArray(optionKey)?optionKey:(MODEL_OPTION_PACKAGES[optionKey]||[optionKey]))
+      .map(id=>h3Package(id,h3_steps??steps??this.context?.h3_steps));
     const packs=ids.map(id=>this.packages.find(p=>p.id===id&&!p.error)).filter(Boolean);
     const statusMap=new Map();
     if(Array.isArray(statusFiles)){
@@ -343,6 +347,8 @@ export class StudioModelDownloads {
       let used=false;
       for(const file of pack.files||[]){
         const key=fileKey(file),leaf=leafKey(file);
+        // A fallback package may share a VAE or checkpoint with unrelated recipes.
+        if(!ids.includes(pack.id)&&statusMap.get(leaf)!==false)continue;
         const alreadyReady=optionKey==='h3_director_local'&&leaf===directorVaeName
           ? file.installed===true&&!file.incomplete&&!!file.director_vae?.sha256
           : file.installed===true||statusMap.get(leaf)===true;
@@ -389,7 +395,8 @@ export class StudioModelDownloads {
   }
   renderWorkflow(){
     if(!this.context){this.files.append(this.el('p','Choose a workflow to see its setup.'));return;}
-    const {route,files,missingNodes}=this.context;
+    const {route,files,missingNodes,steps,h3_steps}=this.context;
+    const preferred=(MODEL_OPTION_PACKAGES[route]||[route]).map(id=>h3Package(id,h3_steps??steps));
     // The surrounding Setup dialog owns the verified plan when this legacy
     // chooser has no workflow-specific facts of its own.
     if(!files.length&&!missingNodes.length&&this.panel.classList.contains('zs-contained-packages'))return;
@@ -399,7 +406,7 @@ export class StudioModelDownloads {
     const remaining=new Set(keys),packs=[];
     while(remaining.size){
       const ranked=candidates.filter(pack=>!packs.includes(pack)).map(pack=>({pack,count:pack.files.filter(file=>remaining.has(fileKey(file))).length})).filter(x=>x.count);
-      ranked.sort((a,b)=>b.count-a.count||Number(a.pack.remaining_bytes||0)-Number(b.pack.remaining_bytes||0));
+      ranked.sort((a,b)=>b.count-a.count||Number(preferred.includes(b.pack.id))-Number(preferred.includes(a.pack.id))||Number(a.pack.remaining_bytes||0)-Number(b.pack.remaining_bytes||0));
       if(!ranked.length)break;
       const pack=ranked[0].pack;packs.push(pack);for(const file of pack.files)remaining.delete(fileKey(file));
     }

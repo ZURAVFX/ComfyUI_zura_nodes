@@ -1,6 +1,7 @@
 import {matchesFrameEdit} from './studio_image_handoff_contract.js';
 import {SharedPlate} from './studio_shared_plate.js';
 import {ltxFirstFrameNotice} from './studio_ripple_recipes.js';
+import {h3QualitySlider} from './studio_h3_quality.js';
 import {AttachmentPreview,attachmentMediaURL,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {PlateInlineEditor} from './studio_plate_inline.js';
 import {PaintoutEditor} from './paintout_studio/paintout_editor.js';
@@ -54,6 +55,12 @@ export class PlateSurface{
   this.surfaceLockInput.type='checkbox';
   this.surfaceLock.append(this.surfaceLockInput,'Lock to surface');
   this.$('processing').after(this.surfaceLock);
+  this.h3Quality=h3QualitySlider(w.state.plateH3Steps,steps=>{
+    if(w.busy()||!plate.localH3Quality())return;
+    w.state.plateH3Steps=steps;
+    w.save();plate.syncControls();plate.checkVideoModels();
+  },d);
+  this.$('processing').after(this.h3Quality);
   this.surfaceLockInput.onchange=()=>{
     w.state.plateH3LockSurface=this.surfaceLockInput.checked;
     w.save();w.render();
@@ -65,7 +72,7 @@ export class PlateSurface{
   for(const button of this.methodButtons)button.onclick=()=>plate.chooseRemovalScope(button.dataset.cleanScope);
   this.$('removal-flow').before(this.methodLabel);
   this.legacyNotice=d.createElement('p');this.legacyNotice.className='zpx-legacy-scope';this.legacyNotice.hidden=true;
-  this.legacyNotice.textContent='This saved H3 draft keeps its original engine. Start a new clip to use refined LTX Clean.';
+  this.legacyNotice.textContent='This saved H3 draft uses the updated local model. Your mask and timeline are unchanged. Start a new clip to use LTX Clean.';
   this.methodLabel.after(this.legacyNotice);
   for(const child of [...w.page.children])if(!['LINK','STYLE'].includes(child.tagName))child.classList.add('zplate-legacy');
   w.page.append(this.root);w.page.classList.add('zplate-rebuilt');
@@ -131,7 +138,7 @@ export class PlateSurface{
      const missing=rec?.files?.filter(f=>!f.installed)||[];
      return {key:'ltx25_clean_plate',readyOverride:!!rec&&!missing.length,customInstall:async()=>{await pm.load();pm.$('package').value=pm.recommended();pm.closed=false;pm.inlineActive=true;return pm.start();}};
     }
-    return {key:val==='h3_fill'?'h3_plate_fill':val==='h3'?'h3_ripple':'ltx_ripple'};
+    return {key:this.plate.videoPackage(val)};
    }
   });
   this.presentationReady=this.presentation.show();
@@ -298,6 +305,9 @@ export class PlateSurface{
  }
  syncVideoProcessing(busy){
   const p=this.plate,w=this.w,control=this.$('processing'),slider=this.$('megapixels');
+  this.h3Quality.hidden=!p.localH3Quality();
+  this.h3Quality.disabled=busy||this.h3Quality.hidden;
+  this.h3Quality.value=w.state.plateH3Steps;
   control.hidden=!!p.inline||!p.usesVideoRunner()||!!p.partnerActive?.();
   if(control.hidden)return;
   const {min,max}=p.processingRange(),{width,height,resolutionError}=p.processingSize(),hasSource=!!w.sourceInfo;
@@ -365,7 +375,7 @@ export class PlateSurface{
   }
   if(h3Masked&&source&&!busy){
    if(!w.state.clipTrimConfirmed)this.keyframeAction='trim';
-   else if(!p.privateActive?.()&&!p.partnerActive?.()&&p.runner?.availability?.route==='h3_plate_fill'&&p.runner.availability.ready===false)this.keyframeAction='setup';
+   else if(!p.privateActive?.()&&!p.partnerActive?.()&&p.runner?.availability?.route===p.videoPackage()&&p.runner.availability.ready===false)this.keyframeAction='setup';
   }
   if(this.keyframeAction){
    this.$('run').disabled=false;

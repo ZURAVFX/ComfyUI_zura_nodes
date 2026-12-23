@@ -28,7 +28,7 @@ record('image:openai_flare image:openai_flareedit image:openai_sunburst image:op
   'OpenAI bills the configured API account separately. Comfy Credits do not apply.',
   {route:'direct',deployment:'blocked'});
 
-record('video:swap','Choose MiniMax Recast, MAGI-2 or Viggle for whole people. Use Local for precise masks or replacement speech.',native('MinimaxHailuo03MaxRecastNode','Magi2ReferenceToVideoApi','ViggleVideoRemixNode'));
+record('video:swap','Choose MiniMax H3 Recast or MAGI-2 for whole people. Use Local for precise masks or replacement speech.',native('MinimaxHailuo03MaxRecastNode','Magi2ReferenceToVideoApi'));
 record('video:plate','Choose Add, Remove or Replace to check the selected edit.',family);
 record('video:environment_swap video:switch_x','Beeble SwitchX uses automatic subject isolation and one optional look image.',native('BeebleSwitchXVideoEdit'));
 record('video:viewport','Choose a viewport engine to check its camera and reference controls.',family);
@@ -73,7 +73,7 @@ export function observedPartnerNodes(id,info) {
   return row ? row.nodes.filter(name=>{
     const node=info?.[name];
     const module=name.startsWith('ComfyCloud')?'comfy_cloud':name.startsWith('LtxApi')?'ltxv':
-      name.startsWith('Magi2')?'magi':name.startsWith('Viggle')?'viggle':
+      name.startsWith('Magi2')?'magi':
       name.startsWith('Runway')?'runway':name.startsWith('Bria')?'bria':name.startsWith('Beeble')?'beeble':
       name.startsWith('ByteDance')?'bytedance':name.startsWith('HitPaw')?'hitpaw':'minimax';
     return node?.api_node===true && node.python_module==='comfy_api_nodes.nodes_'+module &&
@@ -157,7 +157,7 @@ export function studioRenderRoute(creative) {
       return describe(source.route==='browser'?'Starting frame · Browser sign-in':'Starting frame · OpenAI API',source.detail);
   }
   if(id==='video:plate'&&creative.plate?.primary?.state?.plateRemoveEngine==='h3_fill')
-    return describe('Local','This saved H3 removal keeps its original engine and timeline.');
+    return describe('Local','This saved H3 removal uses the updated local model and keeps its mask and timeline.');
   if(route==='selection')return describe('Workflow',detail);
   const localHost=studio?.host?.kind==='comfy'&&!studio.aeSession;
   if((id==='video:frames'&&creative.frames?.sharedMode)||(id.startsWith('image:')&&creative.sharedImage?.active)){

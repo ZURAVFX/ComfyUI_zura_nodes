@@ -28,6 +28,10 @@ def _file(folder, name, repo, revision, path, size, sha):
     return dict(folder=folder, filename=name, repo=repo, revision=revision,
                 remote_path=path, size_bytes=size, sha256=sha)
 
+H3_VIDEO_REF = _file("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors", "Comfy-Org/MiniMax-H3", "1c41cfca8ebba91d0af792a05c5761fb2c3a7975", "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors", 20970379616, "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779")
+H3_IMAGE_BASE = _file("diffusion_models", "minimax_h3_fl2va_pruned_int8_convrot.safetensors", "Comfy-Org/MiniMax-H3", "912b6e38b2092ec4d2e86d24183e0d59ea059d48", "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors", 20970379616, "e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a")
+H3_VIDEO_TURBO = _file("loras", "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors", "lightx2v/Minimax-h3-Turbo", "3ec17a324ced54151364f24f8b5fb6bf7e26414f", "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors", 1956193000, "08cfe946033af7d27719b964b6e0a0e50c32138daabbd6ce4137e23df6bf9980")
+
 CATALOG = {
     "interpolation_film": dict(name="FILM frame interpolation", gated=False,
         license_url="https://huggingface.co/Comfy-Org/Frame-Interpolation",
@@ -49,7 +53,7 @@ CATALOG = {
         license_url="https://huggingface.co/Comfy-Org/MiniMax-H3",
         note="Requires the separate h3_character_swap node pack. Review the licences for all component repositories before downloading.",
         files=[
-            _file("diffusion_models", "fasth3_omniref_8step_pruned_int8_convrot.safetensors", "FastVideo/FastH3-Omni-Comfy", "82eff2a6eee6c962846879f4bab52610a4df24d3", "diffusion_models/fasth3_omniref_8step_pruned_int8_convrot.safetensors", 22213723064, "851b2dc9670ed864b7f1e951ac9da047d83b1c04ded9bfcc1a9e5bba0ee33f80"),
+            H3_VIDEO_REF,
             _file("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "Comfy-Org/MiniMax-H3", "1c41cfca8ebba91d0af792a05c5761fb2c3a7975", "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", 15687142551, "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6"),
             _file("vae", "minimax_h3_video_vae_fp16.safetensors", "Comfy-Org/MiniMax-H3", "1c41cfca8ebba91d0af792a05c5761fb2c3a7975", "vae/minimax_h3_video_vae_fp16.safetensors", 5207808496, "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522"),
             _file("vae", "minimax_h3_audio_vae_fp32.safetensors", "Comfy-Org/MiniMax-H3", "1c41cfca8ebba91d0af792a05c5761fb2c3a7975", "vae/minimax_h3_audio_vae_fp32.safetensors", 605254808, "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48"),
@@ -130,16 +134,6 @@ CATALOG.update({
             _file("text_encoders", "qwen_3_4b.safetensors", "Comfy-Org/Z-Image-Turbo", "6fc90a3b1b653e935a0d175e260736de25b84df5", "split_files/text_encoders/qwen_3_4b.safetensors", 8044982048, "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"),
             _file("vae", "ae.safetensors", "Comfy-Org/Z-Image-Turbo", "6fc90a3b1b653e935a0d175e260736de25b84df5", "split_files/vae/ae.safetensors", 335304388, "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"),
         ]),
-    "fasth3_draft": dict(name="FastH3 · reference video draft", gated=False,
-        license_url="https://huggingface.co/FastVideo/FastH3-Omni-Comfy",
-        note="Experimental faster draft. Includes the shared MiniMax H3 encoder and VAEs; install the SelfLift node pack separately. Review all source repositories and upstream licences.",
-        files=[
-            CATALOG["openjutsu_h3"]["files"][0],
-            _file("latent_upscale_models", "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors", "LBH-123-AI/Minimax_h3_latent_Upscaler", "3f941d5d182014dd5c0a5e16330420ee2d4aa0c6", "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors", 690592992, "4f57821f5837f32f7142b67d815606dbd7550f194e5c769f7d6c3f83b146a5e6"),
-            CATALOG["openjutsu_h3"]["files"][1],
-            _file("vae", "minimax_h3_video_vae_int8_convrot.safetensors", "FastVideo/FastH3-Omni-Comfy", "82eff2a6eee6c962846879f4bab52610a4df24d3", "vae/minimax_h3_video_vae_int8_convrot.safetensors", 2811065184, "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e"),
-            CATALOG["openjutsu_h3"]["files"][3],
-        ]),
     "flux2_dev": dict(name="FLUX.2 dev · NVFP4 image editing", gated=False,
         license_url="https://huggingface.co/black-forest-labs/FLUX.2-dev-NVFP4",
         note="Preview 20-step full FLUX.2 dev editing recipe. Includes the Mistral encoder and VAE. Requires substantial system RAM and offloading on 16 GB GPUs; review the upstream licence.",
@@ -167,13 +161,13 @@ CATALOG.update({
         ]),
     "h3_head_adapters": dict(name="H3 head swap · camera motion", gated=False,
         license_url="https://huggingface.co/Jojocodex/minimax-h3-Camera-Motion-lora",
-        note="Camera-motion adapter for the OmniRef head swap workflow. Install SAM, the VAEs and the background removal model separately.",
+        note="Camera-motion adapter for the H3 head swap workflow. Install SAM, the VAEs and the background removal model separately.",
         files=[
             _file("loras", "camera_motion_h3_lora_v1_1000_pruned.safetensors", "Jojocodex/minimax-h3-Camera-Motion-lora", "fac88d6196ca84f3cee014ec79c71dc73572ab0a", "camera_motion_h3_lora_v1_1000_pruned.safetensors", 155109488, "c126738c887804ace3a4be4a3156fcca70517613c7a7ece4e5938d372419186b"),
         ]),
     "h3_taomate": dict(name="H3 head swap · TaoMate adapter", gated=False,
         license_url="https://huggingface.co/Kijai/MiniMax-H3_comfy",
-        note="Exact reduced-rank TaoMate adapter used by the approved head-swap recipe. The conversion repository does not state a licence; review its terms and the upstream model licences before use.",
+        note="Optional reduced-rank TaoMate adapter for older workflows. The conversion repository does not state a licence; review its terms and the upstream model licences before use.",
         files=[_file("loras", "minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors", "Kijai/MiniMax-H3_comfy", "4c24460ce97e4c4b01acfe7ebcb7e01e1a86a234", "loras/minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors", 181697688, "de9663d974a884b477556748239c6f28239f7ca1825be270f98f023ff5dab6a7")]),
     "wan21_relight": dict(name="Wan 2.1 · relight", gated=False,
         license_url="https://huggingface.co/Kijai/Wan_ID_V2V_comfy",
@@ -200,7 +194,7 @@ CATALOG.update({
         files=[_file("background_removal", "birefnet.safetensors", "Comfy-Org/BiRefNet", "884af709e9b795d89dafbf97f29c8d6a2386f5c6", "background_removal/birefnet.safetensors", 444473596, "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154")]),
     "h3_head_acceleration": dict(name="H3 head swap · acceleration", gated=False,
         license_url="https://huggingface.co/alibaba-pai/MiniMax-H3-Acc-LoRAs",
-        note="Eight-step FL2VA acceleration adapter used by H3 head swap. Review the MiniMax H3 Community License and install the other required models separately.",
+        note="Optional FL2VA acceleration adapter for older workflows. Review the MiniMax H3 Community License and install the other required models separately.",
         files=[_file("loras", "MiniMax-H3-FL2VA-Acc-8Step.safetensors", "alibaba-pai/MiniMax-H3-Acc-LoRAs", "335001fb9e5455d68a0caa18ec2e319072150328", "MiniMax-H3-FL2VA-Acc-8Step.safetensors", 1372450680, "0b29be7042d883970eb0c20774a9ba03d95669ed80a721bb4d21be8ea0d0a196")]),
     "wan22_animate_core": dict(name="Wan 2.2 Animate · core files", gated=False,
         license_url="https://huggingface.co/Kijai/WanVideo_comfy_fp8_scaled",
@@ -267,18 +261,6 @@ CATALOG.update({
 })
 
 CATALOG.update({
-    "h3_reference_core": dict(name="FastH3 OmniRef · local video", gated=False,
-        license_url="https://huggingface.co/FastVideo/FastH3-Omni-Comfy",
-        note="Eight-step OmniRef INT8 with shared text encoder and video/audio VAEs. Review the MiniMax H3 community licence including its territory limits.",
-        files=[CATALOG["openjutsu_h3"]["files"][0], CATALOG["openjutsu_h3"]["files"][1],
-               CATALOG["h3_int8_vae"]["files"][0], CATALOG["openjutsu_h3"]["files"][3]]),
-    "h3_first_last": dict(name="MiniMax H3 · first and last frame", gated=False,
-        license_url="https://huggingface.co/Comfy-Org/MiniMax-H3",
-        note="OmniRef INT8 with first and last frame guides, text encoder and video/audio VAEs. Review the MiniMax H3 terms; custom nodes may be separate.",
-        files=[
-            CATALOG["fasth3_draft"]["files"][0],
-            CATALOG["openjutsu_h3"]["files"][1], CATALOG["h3_int8_vae"]["files"][0], CATALOG["openjutsu_h3"]["files"][3],
-        ]),
     "ltx25_text_int8": dict(name="LTX 2.5 · INT8 Gemma encoder", gated=True,
         license_url="https://huggingface.co/Lightricks/LTX-2.5",
         note="Official INT8 Gemma encoder used by LTX first/last-frame and paintout. Accept the model terms; the LTX model and workflow adapters are separate.",
@@ -357,11 +339,10 @@ CATALOG["director_hosted_h3"] = dict(
     license_url="https://huggingface.co/MiniMaxAI/MiniMax-H3",
     note="Deployment pins for existing hosted workers. Not needed for local Studio video.",
     files=[
-        _file("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors", "Comfy-Org/MiniMax-H3", "1c41cfca8ebba91d0af792a05c5761fb2c3a7975", "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors", 20970379616, "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779"),
+        H3_VIDEO_REF,
         _file("loras", "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "Comfy-Org/MiniMax-H3", "912b6e38b2092ec4d2e86d24183e0d59ea059d48", "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", 1956193000, "2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e"),
     ])
 
-H3_IMAGE_BASE = _file("diffusion_models", "minimax_h3_fl2va_pruned_int8_convrot.safetensors", "Comfy-Org/MiniMax-H3", "912b6e38b2092ec4d2e86d24183e0d59ea059d48", "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors", 20970379616, "e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a")
 CATALOG["ph3_image_edit"] = dict(
     name="P-H3 Image · edit", gated=False,
     license_url="https://huggingface.co/PrunaAI/P-H3-Image-Comfy",
@@ -382,18 +363,11 @@ CATALOG["h3_ripple"] = dict(
     license_url="https://huggingface.co/WepeNerd/H3_Ripple",
     note="H3 video model, text encoder, video VAE and Ripple adapters. The separate ComfyUI-WepeNerd extension is also required. Review the MiniMax H3 and Ripple licences.",
     files=[
-        CATALOG["h3_reference_core"]["files"][0],
+        H3_IMAGE_BASE,
         CATALOG["openjutsu_h3"]["files"][1],
         CATALOG["openjutsu_h3"]["files"][2],
         _file("loras", "minimax_H3_Ripple-v1.safetensors", "WepeNerd/H3_Ripple", "101969829e55a3510dcd496dfa638bc2de04138a", "minimax_H3_Ripple-v1.safetensors", 298280360, "557eee935073acf8e507f228c1763bfe7379b1aae03bb3da0770a20a62fc6232"),
     ])
-
-CATALOG["h3_plate_fill"] = dict(
-    name="MiniMax H3 · masked video edits", gated=False,
-    license_url="https://huggingface.co/Comfy-Org/MiniMax-H3",
-    note="FastH3 OmniRef and inpainting ControlNet for Add, Remove and Replace.",
-    files=[*CATALOG["h3_reference_core"]["files"], *CATALOG["h3_control"]["files"]],
-)
 
 CATALOG["ltx_ripple"] = dict(
     name="LTX 2.5 Ripple · video edits", gated=True,
@@ -407,16 +381,27 @@ CATALOG["ltx_ripple"] = dict(
         {**_file("loras", "LTX25_Ripple_v11.safetensors", "WepeNerd/LTX-Ripple", "76abac5ede8a3415b9d1cd803843a38ecb351600", "LTX25_Ripple_v11.safetensors", 654443392, "bde543610144e5bba78782fb0ac18daa663fc087c2212244b8116deb1925ee2a"), "gated": False},
     ])
 
-CATALOG["h3_extend_quality"] = {
-    **CATALOG["h3_reference_core"],
-    "name": "MiniMax H3 · Extend length (Quality)",
-    "note": "Local reference model, text encoder and video/audio VAEs for clip continuation.",
-}
-CATALOG["h3_extend_turbo"] = {
-    **CATALOG["h3_extend_quality"],
-    "name": "MiniMax H3 · Extend length (OmniRef)",
-    "note": "Local eight-step continuation with OmniRef.",
-}
+def _local_h3_packages(key, name, files, note=""):
+    common = dict(gated=False, license_url="https://huggingface.co/Comfy-Org/MiniMax-H3")
+    CATALOG[key + "_full"] = dict(**common, name=name + " · Full", files=files,
+        note=("40 steps without Turbo. " + note).strip())
+    CATALOG[key] = dict(**common, name=name + " · LightX2V", files=[*files, H3_VIDEO_TURBO],
+        note=("10–15 steps with LightX2V Turbo. Review the MiniMax H3 and adapter licences before downloading. " + note).strip())
+
+
+_character = CATALOG["openjutsu_h3"]
+_shared = [_character["files"][1], CATALOG["h3_int8_vae"]["files"][0], _character["files"][3]]
+_control = CATALOG["h3_control"]["files"]
+_ripple = CATALOG["h3_ripple"]
+_local_h3_packages("openjutsu_h3", "OpenJutsu · character replacement", _character["files"], _character["note"])
+_local_h3_packages("h3_head", "MiniMax H3 · head and face", _character["files"][:5])
+_local_h3_packages("h3_reference_core", "MiniMax H3 · reference video", [H3_VIDEO_REF, *_shared])
+_local_h3_packages("h3_first_last", "MiniMax H3 · first and last frame", [H3_IMAGE_BASE, *_shared])
+_local_h3_packages("h3_ripple", "MiniMax H3 · Ripple", _ripple["files"], _ripple["note"])
+_local_h3_packages("h3_plate_fill", "MiniMax H3 · masked video", [H3_VIDEO_REF, *_shared, *_control])
+_local_h3_packages("h3_ripple_fill", "MiniMax H3 · masked keyframes", [*_ripple["files"], *_control], _ripple["note"])
+CATALOG["h3_extend_quality"] = dict(CATALOG["h3_reference_core_full"], name="MiniMax H3 · Extend length · Full")
+CATALOG["h3_extend_turbo"] = dict(CATALOG["h3_reference_core"], name="MiniMax H3 · Extend length · LightX2V")
 
 CATALOG["relayvsr_x2"] = dict(
     name="RelayVSR · 2× INT8", gated=False,
@@ -642,7 +627,7 @@ def inspect(model_id, locations, filenames=None):
             # Even a second good copy cannot overrule an ambiguous first search root.
             incomplete = not all(_flux_vae_verified(candidate) for candidate in candidates)
         details = {}
-        if model_id == "h3_first_last" and item["folder"] == "vae" and item["filename"] == _H3_VAE_NAME:
+        if model_id in ("h3_first_last", "h3_first_last_full") and item["folder"] == "vae" and item["filename"] == _H3_VAE_NAME:
             receipt = _director_receipt(roots, filenames) if existing else None
             details["director_vae"] = receipt
             incomplete = bool(existing and not receipt)

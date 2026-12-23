@@ -323,8 +323,13 @@ def clean_config(value):
     h3_sizes = (512, 768, 1280, 1920) if c["h3_viewport_guide"] in ("clay", "depth") else (1280, 1920)
     if c["engine"] == "h3" and not viewport_size and not head_swap_setup(c) and c["resolution"] not in h3_sizes:
         c["resolution"] = 1280
+    if c["engine"] == "h3":
+        from .h3_quality import h3_steps
+        c["h3_steps"] = h3_steps(c["h3_steps"])
+        full = c["h3_steps"] == 40
+        c.update(quality="detailed" if full else "fast", h3_preset="take_quality" if full else "take_fast")
     if c["h3_character_method"] == "openjutsu":
-        c.update(quality="fast", h3_steps=8, h3_attention="kitchen", delivery_mode="native")
+        c.update(h3_attention="kitchen", delivery_mode="native")
     return c
 
 
@@ -2344,6 +2349,8 @@ class Studio:
                     "render_size": action.get("render_size", 0), "h3_preset": action.get("h3_preset"),
                     "resolution": action.get("resolution"), "duration": action.get("duration"), "quality": action.get("quality")}
             if stage == "h3":
+                if "h3_steps" in action:
+                    item["h3_steps"] = action["h3_steps"]
                 from .enhancement import checked_output_path, inspect_video
                 native_viewport_export = action.get("h3_viewport_native_export")
                 path = checked_output_path(video, expected_subfolder="genj/final" if native_viewport_export else None)
@@ -2355,7 +2362,7 @@ class Studio:
                     from .viewport_clock import local_result
                     video, path, actual = local_result(p, path, video, actual, h3=True)
                     item.update(asset=video, url=media_url(video))
-                item.update(label=("H3 · Viewport render" if native_viewport_export else "H3 · Camera angle" if action.get("h3_preset") == "camera_ref2va_8step" else "H3 · Head & face" if action.get("h3_preset") == "head_face_8step" else "Native H3 · 1080p" if action.get("resolution") == 1920
+                item.update(label=("H3 · Viewport render" if native_viewport_export else "H3 · Camera angle" if (action.get("h3_preset") or "").startswith("camera_ref2va_") else "H3 · Head & face" if (action.get("h3_preset") or "").startswith("head_face_") else "Native H3 · 1080p" if action.get("resolution") == 1920
                                    else "H3 · 720p"),
                             delivery_mode=action.get("delivery_mode", "native"),
                             generation_resolution=action.get("generation_resolution"),
@@ -2726,22 +2733,26 @@ class Studio:
             action["h3_preset"] = p["config"]["h3_preset"]
             action["delivery_mode"] = p["config"].get("delivery_mode", "native")
             action["generation_resolution"] = h3_generation_resolution(p["config"])
-            if stage == "h3" and p["config"].get("h3_character_method") == "openjutsu":
+            openjutsu = p["config"].get("h3_character_method") == "openjutsu"
+            from .h3_quality import h3_steps
+            action["h3_steps"] = h3_steps(p["config"].get("h3_steps"))
+            if stage == "h3" and openjutsu:
                 from . import verify_review
-                action.update(h3_character_method="openjutsu", h3_preset="openjutsu_8step",
+                steps = action["h3_steps"]
+                action.update(h3_character_method="openjutsu", h3_preset=f"openjutsu_{steps}step",
                               generation_resolution=int(p["config"]["openjutsu_resolution"]),
                               resolution=int(p["config"]["openjutsu_resolution"]),
-                              expected_frames=h3_delivery_frames(verify_review(p["review"])[1]["clip"]["frames"]), label="OpenJutsu · experimental")
+                              expected_frames=h3_delivery_frames(verify_review(p["review"])[1]["clip"]["frames"]), label=f"OpenJutsu · {steps} steps")
             elif stage == "h3" and camera_setup(p["config"]):
                 from .h3_camera import selected_frame_count
                 raster = {"width": p["config"]["camera_width"], "height": p["config"]["camera_height"]}
                 action.update(resolution=max(raster.values()), generation_resolution=max(raster.values()),
-                              h3_preset="camera_ref2va_8step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)),
+                              h3_preset=f"camera_ref2va_{action['h3_steps']}step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)),
                               generation_raster=raster, base_output_raster=raster, label="H3 · Camera angle")
             elif stage == "h3" and head_swap_setup(p["config"]):
                 from .h3_head_swap import selected_frame_count
                 action.update(resolution=1024, generation_resolution=1024,
-                              h3_preset="head_face_8step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)))
+                              h3_preset=f"head_face_{action['h3_steps']}step", expected_frames=h3_delivery_frames(selected_frame_count(p, check_asset)))
             elif stage == "h3" and h3_viewport_still(p):
                 raster = {key: graph["h3_references"]["inputs"][key] for key in ("width", "height")}
                 restored = graph.get("h3_layout_restore", {}).get("inputs", raster)
@@ -3057,8 +3068,29 @@ def register():
         opening_models = opening_models_readiness(nodes.NODE_CLASS_MAPPINGS, folder_paths.get_full_path)
         from .openjutsu import installed_readiness
         openjutsu = installed_readiness(nodes.NODE_CLASS_MAPPINGS)
+        # Return both profiles in the same status snapshot. A quality change
+        # must never make an unselected accelerator block a full sampling run.
+        full_character = installed_readiness(nodes.NODE_CLASS_MAPPINGS, steps=40)
+        h3_full = {"openjutsu": full_character, "engine_ready": {"openjutsu": full_character["ready"]},
+                   "model_files": {"openjutsu": full_character["model_files"]}}
+        for route, check_profile in (("h3_camera", camera_readiness), ("h3_head_swap", head_swap_readiness)):
+            full = check_profile(nodes.NODE_CLASS_MAPPINGS, folder_paths.get_full_path, steps=40)
+            h3_full[route] = full
+            h3_full["engine_ready"][route] = full["ready"]
+        for route, required_models, missing_nodes in (
+                ("h3", H3_MODELS, missing_h3_nodes),
+                ("h3_viewport", H3_VIEWPORT_MODELS, missing_h3_viewport_nodes),
+                ("h3_viewport_union", H3_MODELS, missing_union_nodes)):
+            files = [{"folder": folder, "filename": name, "ready": h3_models[key]}
+                     for key, (folder, name) in required_models.items() if key != "h3_turbo"]
+            missing = [name for name in missing_nodes if name != "LoraLoaderModelOnly"]
+            h3_full["missing_" + route + "_nodes"] = missing
+            h3_full["model_files"][route] = files
+            h3_full["engine_ready"][route] = all(f["ready"] for f in files) and not missing
+        h3_full["engine_ready"]["h3_enhanced1080"] = h3_full["engine_ready"]["h3"] and h3_enhancement["ready"]
         from .ltx25_hdr_input import enabled as hdr_performance_enabled
         return web.json_response({**hardware_snapshot(), "models": models, "h3_models": h3_models, "wan_models": wan_models, "speech": readiness(),
+            "h3_full": h3_full,
             "h3_router": h3_router_readiness(request),
             "ltx_layout_router": h3_router_readiness(request),
             "h3_text_cleanup": text_cleanup_readiness(),

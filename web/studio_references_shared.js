@@ -10,7 +10,7 @@ export function sharedReferencePlan(config){
   if(config.custom_loras?.length)throw Error('Use Local for custom LoRAs or remove them before reviewing.');
   if(config.engine!=='h3'||config.fps!=null&&config.fps!==24||config.ae_frame_contract)
     throw Error('Shared references use MiniMax H3 at 24 fps. Use Local for After Effects frame ranges.');
-  const c=validateReferenceVideoConfig(config);
+  const c=validateReferenceVideoConfig(config,{shared:true});
   const graph=buildReferenceVideoGraph(config,undefined,{shared:true});
   const sounds=referenceAudioSources(c),driver=sounds.find(source=>source.key===c.audioDriver);
   const details=[],name=asset=>asset.name||asset.file.split('/').at(-1);
@@ -51,7 +51,7 @@ export function renderSharedReferences(ui,c,busy){
   }
   ui.$('recover').hidden=!isSharedFrameJob(ui.job)||!ui.job.canRecover;
   ui.$('receipt').hidden=!ui.receiptMissing;
-  for(const id of ['speedup','model','steps'])ui.$(id).closest('label').hidden=shared;
+  for(const id of ['model','steps'])ui.$(id).closest('label').hidden=shared;
   ui.$('cloud-profile').closest('label').hidden=!shared;
   ui.$('refresh').hidden=shared;
   ui.$('model-downloads').hidden=shared||ui.availability?.ready!==false;

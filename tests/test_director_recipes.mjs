@@ -1,3 +1,4 @@
+import {H3_TURBO,H3_FL2VA,H3_REF2VA} from '../web/studio_h3_quality.js';
 import assert from 'node:assert/strict';
 import {
   DIRECTOR_ENGINES,
@@ -17,7 +18,7 @@ assert.equal(directorFrameCount('h3',362),362);
 assert.throws(()=>directorFrameCount('h3',363),/up to 362/);
 assert.throws(()=>buildDirectorGraph({
   engine:'h3',prompt:'x',width:1344,height:768,frames:22,steps:40,clips:[],
-}),/between 8 and 8/);
+}),/Sampling steps must match the selected preset/);
 
 const clips=[
   {id:'anchor',kind:'image',startFrame:0,endFrame:1,asset:{file:'inputs/frame.png'},text:'opening'},
@@ -78,7 +79,10 @@ const h3=buildDirectorGraph({
 },{
   ModelAttentionBackend:{input:{required:{attention:[['comfy kitchen attention']]}}},
 });
-assert.deepEqual(h3.director.inputs.model,['sparse',0]);
+assert.deepEqual(h3.director.inputs.model,['attention',0]);
+assert.equal(h3.model.inputs.unet_name,H3_FL2VA);
+assert.equal(h3.scheduler.inputs.steps,10);
+assert.equal(h3.turbo.inputs.lora_name,H3_TURBO);
 assert.deepEqual(h3.guider.inputs.model,['director',0]);
 assert.deepEqual(h3.scheduler.inputs.model,['director',0]);
 assert.deepEqual(h3.guider.inputs.conditioning,['director',1]);
@@ -109,10 +113,14 @@ for(const node of ['UNETLoader','CLIPLoader','BlockSparseAttention','MiniMaxH3Si
   readyInfo[node]={input:{required:{},optional:{}}};
 }
 readyInfo.UNETLoader.input.required.unet_name=[['other.safetensors',FRAME_VIDEO_MODELS.model]];
+readyInfo.LoraLoaderModelOnly={input:{required:{lora_name:[[H3_TURBO]]}}};
 readyInfo.CLIPLoader.input.required.clip_name=[['other.safetensors',FRAME_VIDEO_MODELS.text]];
-assert.equal(h3.sparse.inputs.selection,'vsa');assert.equal(h3.sampler.inputs.sampler_name,'euler');
+assert.equal(h3.sparse,undefined);assert.equal(h3.sampler.inputs.sampler_name,'euler');
 readyInfo.VAELoader.input.required.vae_name=[['other.safetensors',FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]];
 assert.equal(directorAvailability(readyInfo,{engine:'h3'}).ready,true);
+const noAdapter={...readyInfo};delete noAdapter.LoraLoaderModelOnly;
+assert.ok(directorAvailability(noAdapter,{engine:'h3'}).missingFiles.includes(H3_TURBO));
+assert.equal(directorAvailability(noAdapter,{engine:'h3',steps:40}).ready,true);
 readyInfo.MiniMaxH3DirectorCS={python_module:'custom_nodes.wrong-h3-director',input:{required:{},optional:{}}};
 const wrongOwner=directorAvailability(readyInfo,{engine:'h3'});
 assert.equal(wrongOwner.ready,false);
@@ -226,10 +234,20 @@ assert.equal(referenceGraph.director.inputs.use_custom_motion,true);
 assert.equal(referenceGraph.plate_1_read,undefined,'Original motion-reference mode needs no additional keyframes');
 assert.deepEqual(referenceGraph.video.inputs.images,['decode',0]);
 
-const localQualityConfig={engine:'h3',frames:101,steps:20,turbo:false,seed:42,fps:24,width:512,height:288,prompt:'A slow pan',clips:[]};
-const localQualityGraph=buildDirectorGraph(localQualityConfig);
-assert.equal(localQualityGraph.scheduler.inputs.steps,20);
-assert.equal(localQualityGraph.turbo,undefined);
-assert.deepEqual(localQualityGraph.attention.inputs.model,['model',0]);
-assert.throws(()=>buildDirectorGraph({...localQualityConfig,steps:8}),/20 steps/);
-assert.throws(()=>buildDirectorGraph({...localQualityConfig,turbo:true}),/Sampling steps/);
+const hostedQualityConfig={engine:'h3',frames:101,steps:20,turbo:false,seed:42,fps:24,width:512,height:288,prompt:'A slow pan',clips:[]};
+for(const steps of [10,12,15,40]){
+  const clips=[{kind:'video',startFrame:0,endFrame:48,videoDurationFrames:48,asset:{file:'motion.mp4'}}];
+  const local=buildDirectorGraph({...hostedQualityConfig,steps,turbo:steps!==40,clips},{});
+  assert.equal(local.scheduler.inputs.steps,steps);
+  assert.equal(local.model.inputs.unet_name,H3_REF2VA);
+  assert.deepEqual(local.director.inputs.model_ref2va,['shift',0]);
+  assert.equal(!!local.turbo,steps!==40);
+  assert.deepEqual(local.shift.inputs.model,[steps===40?'model':'turbo',0]);
+}
+// The deployment compiler receives no local object info and keeps its 8/20-step contract.
+const hostedQualityGraph=buildDirectorGraph(hostedQualityConfig);
+assert.equal(hostedQualityGraph.scheduler.inputs.steps,20);
+assert.equal(hostedQualityGraph.turbo,undefined);
+assert.deepEqual(hostedQualityGraph.attention.inputs.model,['model',0]);
+assert.throws(()=>buildDirectorGraph({...hostedQualityConfig,steps:8}),/20 steps/);
+assert.throws(()=>buildDirectorGraph({...hostedQualityConfig,turbo:true}),/Sampling steps/);

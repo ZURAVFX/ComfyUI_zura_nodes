@@ -18,9 +18,10 @@ h3 = importlib.import_module(NAME + ".h3")
 
 
 class H3AttentionTests(unittest.TestCase):
-    def build(self, backend=None, viewport=False):
+    def build(self, backend=None, viewport=False, workflow="swap", steps=0):
         config = studio.clean_config({"engine": "h3", "duration": 2, "resolution": 1280,
-                                      "quality": "fast", "workflow_mode": "viewport" if viewport else "motion"})
+                                      "quality": "fast", "h3_steps": steps, "prompt": "Warm side light",
+                                      "workflow_mode": "viewport" if viewport else workflow})
         if backend is not None:
             # The graph contract is independent of the UI/config whitelist.
             config["h3_attention"] = backend
@@ -41,7 +42,11 @@ class H3AttentionTests(unittest.TestCase):
             def __exit__(self, *_):
                 return False
 
-        with patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
+        # Supply a stable advertised backend even when an uninitialised Comfy
+        # installation is on PYTHONPATH. Bare imports have no extension nodes.
+        kitchen = types.SimpleNamespace(INPUT_TYPES=lambda: {"required": {"attention": (["comfy kitchen attention"],)}})
+        nodes = types.SimpleNamespace(NODE_CLASS_MAPPINGS={"ModelAttentionBackend": kitchen})
+        with patch.dict(sys.modules, {"nodes": nodes}), patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
                 patch.object(package, "verify_review", return_value=(None, manifest), create=True), \
                 patch.object(h3, "cache_key", return_value="c" * 64), \
                 patch.object(h3, "cache_valid", return_value=False), \
@@ -61,7 +66,9 @@ class H3AttentionTests(unittest.TestCase):
             for backend in ("kitchen", "sage_sol"):
                 with self.subTest(viewport=viewport, backend=backend):
                     graph = self.build(backend, viewport)
-                    self.assertEqual(graph[consumer]["inputs"]["model"], ["h3_sparse" if backend=="kitchen" else "h3_attention", 0])
+                    self.assertEqual(graph[consumer]["inputs"]["model"], ["turbo", 0])
+                    self.assertEqual(graph["turbo"]["inputs"]["model"], ["h3_attention", 0])
+                    self.assertNotIn("h3_sparse", graph)
                     patch_node = graph["h3_attention"]
                     if backend == "kitchen":
                         self.assertEqual(patch_node, {"class_type": "ModelAttentionBackend", "inputs": {
@@ -77,17 +84,24 @@ class H3AttentionTests(unittest.TestCase):
                             "verbose": False, "use_tma": False, "dense_blocks": ""})
                     # Undo only the inserted model patch chain, then compare every
                     # guide, reference, latent, scheduler and export input.
-                    if backend == "kitchen":
-                        self.assertEqual(graph["h3_sparse"]["inputs"]["model"], ["h3_attention", 0])
-                    else:
-                        self.assertNotIn("h3_sparse", graph)
-                    graph["h3_sparse"] = native["h3_sparse"]
                     del graph["h3_attention"]
                     graph.pop("h3_sage_attention", None)
-                    graph[consumer]["inputs"]["model"] = ["h3_sparse", 0]
-                    if viewport:
-                        graph["h3_schedule"]["inputs"]["model"] = ["h3_sparse", 0]
+                    graph["turbo"]["inputs"]["model"] = ["h3_shift", 0]
                     self.assertEqual(graph, native)
+
+    def test_motion_and_relight_follow_saved_quality(self):
+        for workflow in ("motion", "relight"):
+            for saved, expected in ((8, 10), (15, 15), (40, 40)):
+                with self.subTest(workflow=workflow, saved=saved):
+                    graph = self.build(workflow=workflow, steps=saved)
+                    self.assertEqual(graph["h3_model"]["inputs"]["unet_name"], h3.H3_REF2VA)
+                    self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], expected)
+                    self.assertNotIn("h3_sparse", graph)
+                    if expected == 40:
+                        self.assertNotIn("turbo", graph)
+                    else:
+                        self.assertEqual(graph["turbo"]["inputs"]["lora_name"], h3.H3_TURBO)
+                        self.assertEqual(graph["h3_inpaint"]["inputs"]["model"], ["turbo", 0])
 
     def test_unknown_choice_does_not_silently_fall_back(self):
         for invalid in ("unknown", "", None, True):

@@ -268,7 +268,7 @@ def timed_guide(file, frames, label, fps=Fraction(24)):
     return path, width, height, count
 
 
-def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, pose=None, dialogue=None):
+def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, pose=None, dialogue=None, *, steps=10):
     plate = review["plate"]
     path = generated_plate(plate)
     width, height, total, fps = source_info(path)
@@ -307,7 +307,7 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
         graph["pose_patch"] = {"class_type": "ModelPatchLoader", "inputs": {"name": CONTROL}}
     if dialogue:
         graph["source_dialogue"] = {"class_type": "LoadAudio", "inputs": {"audio": dialogue}}
-    shared = {"model", "omni_shift", "attention", "shift", "vae", "audio_vae", "text", "noise", "sampler", "schedule"}
+    shared = {"model", "turbo", "attention", "shift", "vae", "audio_vae", "text", "noise", "sampler", "schedule"}
     previous = None
     for index, (start, count, overlap) in enumerate(windows, 1):
         prompt = instructions if not performance else (
@@ -320,7 +320,7 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
                        "hairline, glasses and frame-by-frame eye, mouth and head movement.")
         if dialogue:
             prompt += " Match the original dialogue cadence."
-        window = generation_graph([], prompt, dw, dh, count, masked=False)
+        window = generation_graph([], prompt, dw, dh, count, steps=steps, masked=False)
         window["plates"] = {"class_type": "ZuraSubjectDetailCrop", "inputs": {"plate": plate, "rect": rect,
                             "start": start, "count": count, "width": dw, "height": dh}}
         window["scene"]["inputs"]["ref_videos.ref_video_0"] = ["plates", 2]
@@ -338,7 +338,7 @@ def detail_graph(review, megapixels, seconds=4.1, performance=None, face=None, p
                             "source_latent": ["encode", 0], "mask": ["plates", 1], "protect_unedited_regions": True}}
         window["sample"]["inputs"]["latent_image"] = ["region", 0]
         window["sample"]["_meta"] = {"title": f"Render subject detail {index} of {len(windows)}"}
-        window["schedule"]["inputs"].update(steps=4, denoise=.54 if face else .50)
+        window["schedule"]["inputs"]["denoise"] = .54 if face else .50
         ids = {key: key if key in shared else f"detail_{index}_{key}" for key in window}
         for key, node in window.items():
             if ids[key] not in graph:

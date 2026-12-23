@@ -21,10 +21,13 @@ class OpenJutsuTests(unittest.TestCase):
         graph = module.build_graph(p, checked.append)
         self.assertEqual(checked, [p["source"], p["character"]])
         self.assertEqual(graph["31"]["inputs"]["resolution"], "480")
-        self.assertEqual(graph["4"]["inputs"]["selection"], "vsa")
+        self.assertEqual(graph["4"]["class_type"], "LoraLoaderModelOnly")
+        self.assertEqual(graph["4"]["inputs"], {"model": ["3", 0], "strength_model": 1.0,
+                         "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"})
+        self.assertEqual(graph["850"]["inputs"]["model"], ["4", 0])
         self.assertEqual(graph["801"]["inputs"]["sampler_name"], "euler")
-        self.assertIn("omniref", graph["1"]["inputs"]["unet_name"])
-        self.assertFalse(any("turbo" in n["inputs"].get("lora_name", "") for n in graph.values()))
+        self.assertEqual(graph["1"]["inputs"]["unet_name"], "minimax_h3_ref2va_pruned_int8_convrot.safetensors")
+        self.assertFalse(any(n["class_type"] == "BlockSparseAttention" for n in graph.values()))
         self.assertFalse(graph["803"]["inputs"]["use_anchor"])
         self.assertTrue(graph["803"]["inputs"]["use_mask"])
         self.assertNotIn("anchor", graph["803"]["inputs"])
@@ -63,8 +66,24 @@ class OpenJutsuTests(unittest.TestCase):
         g = module.build_graph(p)
         self.assertTrue(g["803"]["inputs"]["use_anchor"])
         self.assertEqual(g["anchor_image"]["inputs"]["image"], "approved.png")
-        self.assertEqual(g["801"]["inputs"]["steps"], 8)
+        self.assertEqual(g["801"]["inputs"]["steps"], 10)
         self.assertFalse(any("API" in n["class_type"] for n in g.values()))
+
+    def test_quality_survives_review_and_full_sampling_only_removes_turbo(self):
+        for saved, expected in ((0, 10), (8, 10), (12, 12), (15, 15), (40, 40)):
+            with self.subTest(steps=saved):
+                project = self.project()
+                project["config"]["h3_steps"] = saved
+                project.update(review="approved", approval="mask", prepared_key="mask")
+                graph = module.build_graph(project)
+                self.assertEqual(graph["801"]["inputs"]["steps"], expected)
+                self.assertEqual(graph["850"]["inputs"]["model"], ["3" if expected == 40 else "4", 0])
+                self.assertEqual(graph["850"]["inputs"]["lora_name"], "h3_character_swap_v1.5.safetensors")
+                self.assertEqual("4" in graph, expected != 40)
+                self.assertEqual(graph["110"]["inputs"]["masks"], ["reviewed_mask", 0])
+                files = {f["filename"] for f in module.installed_readiness({}, saved)["model_files"]}
+                self.assertIn("h3_character_swap_v1.5.safetensors", files)
+                self.assertEqual(any("turbo" in f for f in files), expected != 40)
 
     def test_unsupported_tasks_are_rejected(self):
         for key, value in (("duration", 6), ("scope", "head"), ("performer", 2),
@@ -135,6 +154,18 @@ class OpenJutsuTests(unittest.TestCase):
         installed = module.installed_readiness({})
         self.assertIn("GenjSelectClip", installed["missing_nodes"])
         self.assertNotIn("Video Slice", installed["missing_nodes"])
+
+    def test_preflight_only_demands_768p_turbo_when_selected(self):
+        turbo = "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+        for saved in (10, 40):
+            project = self.project()
+            project["config"]["h3_steps"] = saved
+            graph = module.build_graph(project)
+            info = {node["class_type"]: {} for node in graph.values()}
+            info["LoraLoaderModelOnly"] = {"input": {"required": {"lora_name": ("COMBO", {
+                "options": ["h3_character_swap_v1.5.safetensors", turbo.replace("_768p", "")]})}}}
+            status = module.readiness(graph, info)
+            self.assertEqual(status["missing"], [] if saved == 40 else [turbo])
 
 
 if __name__ == "__main__":

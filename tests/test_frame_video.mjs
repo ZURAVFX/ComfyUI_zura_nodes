@@ -1,3 +1,4 @@
+import {H3_TURBO,H3_FL2VA} from '../web/studio_h3_quality.js';
 import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {buildFrameVideoGraph,frameVideoDimensions,frameVideoPresetSize,FRAME_MEGAPIXELS,FRAME_VIDEO_MODELS,FRAME_SIZE_PRESETS,frameVideoAvailability} from '../web/frame_video_recipes.js';
@@ -7,7 +8,15 @@ const off=buildFrameVideoGraph({...config,audioEnabled:false});
 assert.equal(off.save.class_type,'ZuraSaveProRes4444');assert.deepEqual(Object.keys(off.save.inputs).sort(),['filename_prefix','video'],'Final H3 output uses the ProRes saver without MP4 options');
 assert.equal(off.endpoints.class_type,'MiniMaxH3ImageToVideo');assert.deepEqual(off.endpoints.inputs.first_frame,['fit_first',0]);assert.deepEqual(off.endpoints.inputs.last_frame,['fit_last',0]);
 for(const slot of ['first','last'])assert.deepEqual(off['fit_'+slot].inputs,{image:[slot,0],upscale_method:'lanczos',width:1344,height:768,crop:'center'},'Both endpoints preserve proportions and use centred cover cropping');
-assert.equal(off.model.inputs.unet_name,FRAME_VIDEO_MODELS.model);assert.equal(off.attention.inputs.attention,'comfy kitchen attention');assert.equal(off.turbo,undefined);assert.equal(off.sparse.inputs.selection,'vsa');assert.equal(off.scheduler.inputs.steps,8);assert.equal(off.scheduler.inputs.scheduler,'simple');assert.equal(off.sampler.inputs.sampler_name,'euler');
+assert.equal(off.model.inputs.unet_name,FRAME_VIDEO_MODELS.model);assert.equal(off.attention.inputs.attention,'comfy kitchen attention');assert.equal(off.model.inputs.unet_name,H3_FL2VA);assert.equal(off.turbo.inputs.lora_name,H3_TURBO);
+assert.equal(off.sparse,undefined);assert.equal(off.scheduler.inputs.steps,10);
+for(const steps of [10,12,15,40]){
+  const local=buildFrameVideoGraph({...config,steps});
+  assert.equal(local.scheduler.inputs.steps,steps);
+  assert.deepEqual(local.shift.inputs.model,[steps===40?'model':'turbo',0]);
+  assert.equal(!!local.turbo,steps!==40);
+}
+assert.equal(off.scheduler.inputs.scheduler,'simple');assert.equal(off.sampler.inputs.sampler_name,'euler');
 assert.ok(!off.audio_ref&&!off.audio_guide,'Audio off excludes the stored reference and guide from the submitted graph');assert.ok(off.decode_audio,'Audio off retains native generated audio');
 assert.ok(!JSON.stringify(off).includes('reference.wav'));
 const on=buildFrameVideoGraph({...config,audioEnabled:true});assert.equal(on.audio_ref.inputs.audio,'reference.wav');assert.deepEqual(on.guider.inputs.conditioning,['audio_guide',0]);assert.deepEqual(off.guider.inputs.conditioning,['endpoints',0]);
@@ -34,7 +43,11 @@ assert.throws(()=>buildFrameVideoGraph({...config,first:null}),/first frame/);as
 for(const preset of FRAME_SIZE_PRESETS)assert.doesNotThrow(()=>buildFrameVideoGraph({...config,...preset}),preset.label+' fits the H3 canvas limit');
 const info={};for(const n of Object.values(on))info[n.class_type]={input:{required:{}}};
 info.ImageScale={input:{required:{}}};
+info.LoraLoaderModelOnly.input.required.lora_name=[[H3_TURBO]];
 info.UNETLoader.input.required.unet_name=[[FRAME_VIDEO_MODELS.model]];info.CLIPLoader.input.required.clip_name=[[FRAME_VIDEO_MODELS.text]];info.VAELoader.input.required.vae_name=[[FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]];info.ModelAttentionBackend.input.required.attention=[['comfy kitchen attention']];assert.equal(frameVideoAvailability(info).ready,true);
+const noAdapter={...info};delete noAdapter.LoraLoaderModelOnly;
+assert.ok(frameVideoAvailability(noAdapter).missing.includes(H3_TURBO));
+assert.equal(frameVideoAvailability(noAdapter,{steps:40}).ready,true);
 const {document,window}=parseHTML('<html><body><section id="root"></section></body></html>');
 info.ModelAttentionBackend.input.required.attention=['COMBO',{options:['pytorch attention','comfy kitchen attention']}];assert.equal(frameVideoAvailability(info).ready,true,'Current ComfyUI COMBO schemas do not falsely hide Kitchen support');
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this.querySelector('option[selected]')?.value||this.querySelector('option')?.value||'';},set(v){for(const o of this.querySelectorAll('option'))o.toggleAttribute('selected',o.value===String(v));}});

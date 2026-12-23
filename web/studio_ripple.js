@@ -3,10 +3,11 @@ import {isSharedRippleJob,rippleCloudHost,rippleCancelLabel,selectSharedRipple} 
 import {setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {playbackFile} from './studio_delivery_formats.js';
 import {RelightSimpleSurface} from './studio_relight_simple.js';
+import {h3QualitySlider,h3Steps} from './studio_h3_quality.js';
 import {workspaceStorage} from './studio_storage.js';
 import {ClipTrimmer} from './studio_trim.js';
 import {StudioModelDownloads} from './studio_model_download.js';
-import {rippleStudioProcessingSize, rippleStudioValidation, ltxFirstFrameNotice} from './studio_ripple_recipes.js';
+import {rippleStudioProcessingSize, rippleStudioValidation, rippleStudioPackage, ltxFirstFrameNotice} from './studio_ripple_recipes.js';
 import {RippleTimeline} from './studio_ripple_timeline.js';
 import {RippleAnchorPreview} from './studio_ripple_preview.js';
 import {resolutionSize,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
@@ -45,6 +46,8 @@ export class RippleWorkspace {
   constructor(owner,{intent="edit"}={}){this.storage=workspaceStorage(owner);
     this.intent=intent==='relight'?'relight':'edit';this.storageKey=this.intent==='relight'?'zura-relight-workspace-v1':STATE_KEY;this.owner=owner;this.api=owner.api;this.root=owner.root;this.app=owner.app;this.closed=true;
     const saved=readState(this.storage,this.storageKey);this.state={...initial(),...saved};
+    this.state.h3Steps=h3Steps(this.state.h3Steps??this.state.relightSteps);
+    delete this.state.relightSteps;
     if(!['h3','ltx'].includes(this.state.engine))this.state.engine='h3';
     if(this.state.scale!=='custom'&&![1,.75,.5,.25].includes(Number(this.state.scale)))this.state.scale=1;
     this.state.anchors=sharedAnchors(saved.anchors,this.state.engine);
@@ -84,7 +87,7 @@ export class RippleWorkspace {
       if(!response.ok)throw Error('ComfyUI Manager could not install WepeNerd. Check the ComfyUI log or open the installation guide.');
     };
     this.enginePicker=this.modelDownloads.attachPicker?.(this.$('engine'),{
-      resolveOption:val=>({key:val==='wan21'?'wan21_relight':`${val}_ripple`,readyOverride:val===this.state.engine?this.availability?.ready:undefined})
+      resolveOption:val=>({key:val==='wan21'?'wan21_relight':rippleStudioPackage({engine:val,steps:this.state.h3Steps}),readyOverride:val===this.state.engine?this.availability?.ready:undefined})
     });
     this.$('source').onclick=()=>{if(this.source)this.viewAnchor(false);else this.$('source-file').click();};this.$('source-file').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)void this.uploadSource(file);};this.$('clear-source').onclick=()=>this.reset();
     this.$('engine').onchange=()=>{if(this.busy())return;if(this.intent==='relight'&&this.$('engine').value==='wan21'){void this.owner.selectRelightEngine('wan21');return;}this.owner.rippleImage?.invalidate(this);if(this.viewingEdit)this.viewAnchor(false);this.state.engine=this.$('engine').value;if(this.intent==='relight')this.owner.rememberRelightEngine?.(this.state.engine);if(this.state.engine==='ltx'){const reference=this.selected()?.file?this.selected():this.ltxReference();this.state.ltxReferenceId=reference?.id||null;this.message(reference?`LTX uses frame ${reference.frame} as one visual reference for the whole clip. H3 supports timed keyframes.`:'LTX uses one edited image as a visual reference for the whole clip.');}else this.message('');this.save();this.checkModels();this.render();};
@@ -118,18 +121,17 @@ export class RippleWorkspace {
     this.timeline=new RippleTimeline(this.$('visual-timeline'),this);
     this.anchorPreview=new RippleAnchorPreview(this);
     this.$('full-clip').onclick=()=>this.fullClip();
-    if(this.intent==='relight'){
-      this.simpleRelight=new RelightSimpleSurface(this);
-      const quality=doc.createElement('label');
-      quality.className='zc-tool zru-size';
-      quality.innerHTML='<select data-relight-quality aria-label="Relight quality"><option value="8">Standard · 8 steps</option><option value="10">High · 10 steps</option></select>';
-      this.page.querySelector('.zru-model').after(quality);
-      this.$('relight-quality').onchange=event=>{
-        if(this.busy()||!this.localH3Relight())return;
-        this.state.relightSteps=event.target.value==='10'?10:8;
-        this.save();this.render();
-      };
-    }
+    if(this.intent==='relight')this.simpleRelight=new RelightSimpleSurface(this);
+    this.qualityMenu=doc.createElement('details');
+    this.qualityMenu.className='zc-tool-popup';
+    this.qualityMenu.innerHTML='<summary class="zc-tool">Quality</summary><div class="zc-tool-panel zc-resolution-panel"></div>';
+    this.quality=h3QualitySlider(this.state.h3Steps,steps=>{
+      if(this.busy()||!this.localH3())return;
+      this.state.h3Steps=steps;
+      this.save();this.render();void this.checkModels();
+    },doc);
+    this.qualityMenu.querySelector('div').append(this.quality);
+    this.page.querySelector('.zru-model').after(this.qualityMenu);
     this.render();
   }
   $(name){return this.page.querySelector(`[data-${name}]`);}
@@ -140,7 +142,7 @@ export class RippleWorkspace {
   thumbnail(file,frame=0,space=this.colourSpace(),size=240){return this.url('/zura/paintout/frame-preview?'+new URLSearchParams({file,frame,space,size}));}
   busy(){return !!(this.job||this.pendingSubmission||this.submitting||this.importing||this.exporting||this.picking||this.relightPreparing);}
   hostedRelight(){return this.intent==='relight'&&!!this.partnerMode;}
-  localH3Relight(){return this.intent==='relight'&&!this.sharedMode&&!this.partnerMode&&this.state.engine==='h3';}
+  localH3(){return !this.sharedMode&&!this.partnerMode&&!this.privateMode&&this.state.engine==='h3';}
   effectiveEngine(){return this.intent==='relight'&&this.sharedMode?'ltx':this.state.engine;}
   firstFrameOnly(){return !this.hostedRelight()&&this.effectiveEngine()==='ltx';}
   selectRelightMethod(method){
@@ -196,7 +198,7 @@ export class RippleWorkspace {
   setSource(info){
     if(!info?.path||info.kind!=='video'||!Number.isInteger(info.frames)||info.frames<1||!(info.width>0&&info.height>0))throw Error('Choose a supported video clip.');
     this.owner.rippleImage?.invalidate(this);
-    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),engine:this.state.engine,scale:this.state.scale,megapixels:this.state.megapixels,prompt:this.state.prompt,returnSourceResolution:this.state.returnSourceResolution,relightSteps:this.state.relightSteps,sourcePath:info.path,sourceName:info.name||'',studioAsset:info.studioAsset||null,frameCount:info.frames};
+    ++this.revision;this.source=this.sourceInfo=info;this.state={...initial(),engine:this.state.engine,scale:this.state.scale,megapixels:this.state.megapixels,prompt:this.state.prompt,returnSourceResolution:this.state.returnSourceResolution,h3Steps:this.state.h3Steps,sourcePath:info.path,sourceName:info.name||'',studioAsset:info.studioAsset||null,frameCount:info.frames};
     this.state.sourceColour=info.resolved_colour||'rec709_oetf';this.selectedId=null;this.result=null;this.job=null;this.pendingSubmission=null;this.picking=false;this.projectPromise=null;this.viewingEdit=false;this.uploadController=null;this.clearProgress();
     this.video.dataset.kind='source';this.video.src=this.url(info.media_url||info.thumbnail_url);this.video.hidden=false;this.framePreview.hidden=true;this.video.load();this.$('empty').hidden=true;this.seek(0);this.message(['hlg_rec2020','pq_rec2020','pq_display_p3','acescg','acescct','linear_rec709'].includes(info.resolved_colour)?'Ripple currently supports SDR footage.':'');this.save();this.render();
   }
@@ -301,7 +303,7 @@ export class RippleWorkspace {
       this.firstFrameOnly()||this.intent==='relight'&&!this.state.relightAdvanced?[this.ltxReference()].filter(Boolean):this.anchors().filter(a=>a.enabled!==false&&a.frame>=start&&a.frame<end);
     const anchors=references.map(a=>({...a}));
     return {...(this.intent==='relight'?{intent:'relight',savePrefix:'ZURA STUDIO/relight',returnSourceResolution:timed||this.state.returnSourceResolution!==false}:{}),
-      ...(this.localH3Relight()&&this.state.relightSteps===10?{relightSteps:10}:{}),
+      ...(this.localH3()?{steps:h3Steps(this.state.h3Steps)}:{}),
       ...(timed?{platePartner:this.partnerMode}:{}),engine:this.effectiveEngine(),source:source?.path||'',startFrame:start,frameCount:this.state.frameCount,sequenceFps:this.fps(),width:size.width,height:size.height,resolutionMode:timed?'source':'plate',anchors,prompt:this.$('prompt').value,seed:42,outputMode:'SDR video',sourceColour:this.colourSpace(),detectedSourceColour:source?.resolved_colour||''};
   }
   async generate(){
@@ -321,7 +323,7 @@ export class RippleWorkspace {
   setAvailability(availability){
     this.availability=availability;
     const missing=availability?.missing||[];
-    const route=availability?.route||(this.state.engine==='h3'?'h3_ripple':'ltx_ripple');
+    const route=availability?.route||rippleStudioPackage({engine:this.state.engine,steps:this.state.h3Steps});
     const previous=this.modelDownloads.missingContext;
     this.$('model-downloads').hidden=availability?.ready!==false;
     this.modelDownloads.setMissingContext(route,missing);
@@ -370,12 +372,11 @@ export class RippleWorkspace {
     if(has){this.trimmer.update({url:this.url(this.source.media_url||''),duration:frames/this.fps(),fps:this.fps()},{workflow_mode:'relight',length_mode:'custom',start:start/this.fps(),duration:this.state.frameCount/this.fps()},{disabled:busy});this.trimmer.setPlayhead(this.state.playhead/this.fps());}else this.trimmer.update(null,{});
     this.simpleRelight?.sync();
     const timed=this.hostedRelight(),cloud=timed||this.sharedMode;
-    if(this.intent==='relight'){
-      const quality=this.$('relight-quality');
-      quality.parentElement.hidden=!this.localH3Relight();
-      quality.disabled=busy||quality.parentElement.hidden;
-      quality.value=this.state.relightSteps===10?'10':'8';
-    }
+    this.qualityMenu.hidden=!this.localH3();
+    if(this.qualityMenu.hidden)this.qualityMenu.open=false;
+    this.quality.disabled=busy||this.qualityMenu.hidden;
+    this.quality.value=this.state.h3Steps;
+    this.qualityMenu.querySelector('summary').textContent=(this.quality.value===40?'Full':'Turbo')+' · '+this.quality.value+' steps';
     const method=this.$('render-method');
     method.hidden=this.intent!=='relight'||!cloud;
     method.disabled=busy;

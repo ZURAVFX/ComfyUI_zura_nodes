@@ -8,7 +8,7 @@ globalThis.document=document;
 const paths=[];
 const pack={id:'wan_animate_2',name:'Wan Animate 2',note:'Separate nodes required.',remaining_bytes:1000000000,
   files:[{repo:'Comfy-Org/Wan-Animate-2',filename:'model.safetensors',size_bytes:1000000000,installed:false}]};
-const availablePackages=['sam31','fasth3_draft','h3_reference_core','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_first_last','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_outpaint','ltx25_in_outpaint','ltx_control','h3_int8_vae','h3_control','h3_crossview','flux3_klein','qwen2511','qwen21'];
+const availablePackages=['sam31','h3_head','h3_reference_core','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_first_last','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_outpaint','ltx25_in_outpaint','ltx_control','h3_int8_vae','h3_control','h3_crossview','flux3_klein','qwen2511','qwen21'];
 availablePackages.push('ltx_alpha', 'ltx25_ingredients', 'ltx25_day_to_night', 'ltx25_water_simulation',
   'ltx25_colorization', 'ltx25_restore', 'ltx25_deblur', 'ltx25_decompression', 'ltx25_pixel_x2',
   'ltx25_slow_motion', 'ltx25_cinemagraph', 'ltx25_distillation', 'ltx25_temporal_x2');
@@ -63,12 +63,16 @@ assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://g
 component.setContext({route:'ltx_outpaint_expand',files:[],missingNodes:['GenjSelectClip','ZuraOutpaintTemporalHold','ZuraHDRLoadNativeSource']});
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/ZURAVFX/ComfyUI_zura_nodes'));
 assert.doesNotMatch(component.files.textContent,/Other nodes:/,'Zura-owned preparation nodes should have actionable update guidance');
-component.packages=[{...pack,id:'fasth3_draft',name:'FastH3 draft',remaining_bytes:690592992,files:[{folder:'latent_upscale_models',filename:'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',repo:'LBH-123-AI/Minimax_h3_latent_Upscaler',size_bytes:690592992,installed:false}]}];
-component.setMissingContext('h3_reference',['minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors','SelfLiftH3Sampler']);
-assert.match(component.files.textContent,/FastH3 draft/);assert.match(component.files.textContent,/0.69 GB/);
-assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/facok/comfyui-SelfLift'));
 const coreFile={folder:'diffusion_models',filename:'minimax_h3_ref2va_pruned_int8_convrot.safetensors',repo:'Comfy-Org/MiniMax-H3',size_bytes:1000000000,installed:false};
 component.packages=[{...pack,id:'openjutsu_h3',name:'OpenJutsu',remaining_bytes:3000000000,files:[coreFile,{folder:'checkpoints',filename:'sam.safetensors',size_bytes:2000000000,installed:false}]},{...pack,id:'h3_reference_core',name:'H3 reference video',remaining_bytes:1000000000,files:[coreFile]}];
+component.packages.push({...pack,id:'h3_reference_core_full',files:[coreFile]});
+const turboFile={folder:'loras',filename:'turbo.safetensors',installed:false};
+component.packages[1].files.push(turboFile);
+const statusFiles=[{...coreFile,ready:false}];
+assert.deepEqual(component.planForOption('ref2va',{steps:40,statusFiles}).files,[coreFile]);
+assert.deepEqual(component.planForOption('h3_viewport',{steps:8,h3_steps:40,statusFiles}).files,[coreFile]);
+assert.deepEqual(component.planForOption('ref2va',{steps:10,statusFiles}).files,[coreFile,turboFile]);
+component.packages.pop();component.packages[1].files.pop();
 component.setMissingContext('h3_reference',[coreFile.filename]);
 assert.match(component.files.textContent,/H3 reference video/);assert.doesNotMatch(component.files.textContent,/OpenJutsu/);
 component.setMissingContext('h3_head_swap',['MVEx_SubjectCrop','MVEx_SubjectUncrop','LayerUtility: Pad Image Batch to 8n+1','DWPreprocessor','NKDMaskOps','NKDAVLatent','NKDSigmasCurve']);
@@ -97,10 +101,10 @@ component.setContext({route:'openjutsu',files:[],missingNodes:['H3CharacterSwapC
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/akatz-labs/h3-character-swap-tool/tree/0670e4fdf95adf2262caa4b81afed2a9c4ae4b7b/worker_nodes/h3_character_swap'));
 assert.ok([...component.files.querySelectorAll('a')].some(a=>a.href==='https://github.com/Comfy-Org/comfy-openjutsu/blob/70ec62df0eda7c58697ea3ac2050588513651583/build/h3_character_swap.patch'));
 assert.match(component.files.textContent,/compatibility patch before installation/);assert.doesNotMatch(component.files.textContent,/Other nodes:/);
-component.packages=[{...pack,id:'h3_reference_core',name:'H3 OmniRef',license_url:'https://huggingface.co/RunningHubAI/rh-minimax-h3-dmd-ref2va-8step-turbo-pruned.safetensors-lora',files:[{folder:'diffusion_models',filename:'fasth3_omniref_8step_pruned_int8_convrot.safetensors',repo:'RunningHubAI/test',size_bytes:2285989092,installed:false}]}];
-component.setContext({route:'h3',files:[{folder:'diffusion_models',filename:'fasth3_omniref_8step_pruned_int8_convrot.safetensors',ready:false}],missingNodes:[]});
-assert.match(component.files.textContent,/H3 OmniRef/);
-assert.match(component.files.textContent,/2.29 GB/);
+component.packages=[{...pack,id:'h3_reference_core',name:'H3 LightX2V',license_url:'https://huggingface.co/Comfy-Org/MiniMax-H3',files:[coreFile]}];
+component.setContext({route:'h3',files:[{...coreFile,ready:false}],missingNodes:[]});
+assert.match(component.files.textContent,/H3 LightX2V/);
+assert.match(component.files.textContent,/1.00 GB/);
 assert.match(component.files.textContent,/Install missing models/);
 component.packages=[{...pack,id:'h3_head_adapters',name:'Camera motion adapter',remaining_bytes:181697688,files:[{folder:'loras',filename:'camera_motion_h3_lora_v1_1000_pruned.safetensors',repo:'Kijai/MiniMax-H3_comfy',size_bytes:181697688,installed:false}]}];
 component.setMissingContext('h3_head_swap',['camera_motion_h3_lora_v1_1000_pruned.safetensors']);

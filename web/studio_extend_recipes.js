@@ -1,22 +1,23 @@
-import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
+import {H3_REF2VA,h3QualityMissing,h3QualityModel,h3Steps} from './studio_h3_quality.js';
+import {attentionBackend} from './studio_attention.js';
 import {installedVideoModel} from './studio_core_video.js';
 import {RESOLUTION_SHAPES,resolutionSize,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 
 export const EXTEND_DEFAULT='h3_extend_turbo';
 export const EXTEND_MODELS={
-  h3_extend_turbo:{label:'OmniRef · 8 steps',steps:8},
-  h3_extend_quality:{label:'OmniRef · 10 steps',steps:10},
+  h3_extend_turbo:{label:'LightX2V · Turbo',steps:10},
+  h3_extend_quality:{label:'MiniMax H3 · Full',steps:40},
 };
-export const EXTEND_SETTINGS={seconds:2,context:2,megapixels:.25,steps:8,seed:44,audio:true};
+export const EXTEND_SETTINGS={seconds:2,context:2,megapixels:.25,steps:10,seed:44,audio:true};
 export const EXTEND_OUTPUT_LIMITS={step:2,min:64,max:VIDEO_CANVAS_LIMITS.maxDimension,maxPixels:VIDEO_CANVAS_LIMITS.maxPixels};
 export const EXTEND_OUTPUT_DEFAULT={shape:'source_size',megapixels:1,width:1920,height:1080};
 const models={
-  model:['UNETLoader','unet_name',OMNIREF],
+  model:['UNETLoader','unet_name',H3_REF2VA],
   clip:['CLIPLoader','clip_name','qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors'],
   vae:['VAELoader','vae_name','minimax_h3_video_vae_int8_convrot.safetensors'],
   audioVae:['VAELoader','vae_name','minimax_h3_audio_vae_fp32.safetensors'],
 };
-const nodes=[...OMNI_NODES,'LoadVideo','Video Slice','ZuraH3ExtendContext','ImageScale','VAEEncode','VAEEncodeAudio',
+const nodes=['LoadVideo','Video Slice','ZuraH3ExtendContext','ImageScale','VAEEncode','VAEEncodeAudio',
   'MiniMaxH3ReferenceToVideo','ZuraH3ExtendLatent','RandomNoise','KSamplerSelect','BasicScheduler','BasicGuider',
   'SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','ZuraH3ExtendDelivery','ZuraSaveProRes4444'];
 const optionList=(info,node,key)=>{
@@ -27,12 +28,17 @@ function installed(info,mode){
   return Object.fromEntries(Object.entries(models)
     .map(([id,[node,key,file]])=>[id,installedVideoModel(optionList(info,node,key),file)]));
 }
-export function extendAvailability(info,mode=EXTEND_DEFAULT,{audio=true}={}){
+export function extendAvailability(info,mode=EXTEND_DEFAULT,{audio=true,steps=EXTEND_MODELS[mode]?.steps}={}){
   let choices;
   try {choices=installed(info,mode);} catch(error){return {ready:false,missing:[],error:error.message};}
   const missing=[...new Set([...nodes,...Object.keys(choices).map(key=>models[key][0])])].filter(node=>(audio||node!=='VAEDecodeAudio')&&!info[node]);
   for(const [id,choice] of Object.entries(choices))if(!choice)missing.push(models[id][2]);
-  if(info.KSamplerSelect&&!optionList(info,'KSamplerSelect','sampler_name').includes('euler'))missing.push('Euler sampler');
+  missing.push(...h3QualityMissing(info,steps));
+  const full=h3Steps(steps)===40;
+  if(!full&&!info.MiniMaxH3SigmaShift)missing.push('MiniMaxH3SigmaShift');
+  if(info.KSamplerSelect&&!optionList(info,'KSamplerSelect','sampler_name').includes(full?'er_sde':'euler'))missing.push(full?'ER-SDE sampler':'Euler sampler');
+  const schedules=optionList(info,'BasicScheduler','scheduler');
+  if(schedules.length&&!schedules.includes(full?'beta':'simple'))missing.push(full?'Beta scheduler':'Simple scheduler');
   return {ready:!missing.length,missing};
 }
 
@@ -92,24 +98,39 @@ export function buildExtendGraph(config,info){
   const audioVae=node('audio_vae','VAELoader',{vae_name:weights.audioVae},'Loading the H3 audio VAE');
   const clip=node('text','CLIPLoader',{clip_name:weights.clip,type:'minimax',device:'default'},'Loading the local text encoder');
   const base=node('model','UNETLoader',{unet_name:weights.model,weight_dtype:'default'},'Loading MiniMax H3');
-  const modelLink=omniModel(graph,base,info);
+  // Full uses the native sigma schedule to preserve the handoff from the last source frame.
+  const full=h3Steps(steps)===40;
+  const attention=full&&attentionBackend(info);
+  const modelLink=!full?h3QualityModel(graph,base,info,steps)
+    :attention?node('attention','ModelAttentionBackend',{model:base,attention},'Attention backend'):base;
   const description=prompt.trim()||'Continue the same subject, framing, lighting, motion and ambience without a cut.';
-  const conditioning=node('reference','MiniMaxH3ReferenceToVideo',{
+  let conditioning=node('reference','MiniMaxH3ReferenceToVideo',{
     clip,vae,audio_vae:audioVae,width,height,length:frames,ref_image_size:'match',
     prompt:'Continue <Video 1> directly from the final frame, keeping its camera motion and direction. '+description,
     'ref_videos.ref_video_0':guide,'ref_video_audios.ref_video_audio_0':['context',1],
   },'Conditioning on the ending picture and audio');
+  // The frozen prefix alone can jump straight to the requested pose at the cut.
+  // Anchor the last known frame, leaving the entire new tail free to move.
+  const guideInputs=info.MiniMaxH3AddGuide?.input;
+  if(info.ImageFromBatch&&guideInputs?.required?.frame_idx&&
+     (guideInputs.optional?.image||guideInputs.required.image)){
+    const at=contextFrames-1;
+    const last=node('last','ImageFromBatch',{image:guide,batch_index:at,length:1},'Selecting the last source frame');
+    conditioning=node('anchor','MiniMaxH3AddGuide',{positive:conditioning,latent:['reference',1],
+      vae,image:last,frame_idx:at},'Matching the final frame at the cut');
+  }
   const encoded=node('encode','VAEEncode',{pixels:guide,vae},'Encoding the ending frames');
   const audioEncoded=node('encode_audio','VAEEncodeAudio',{audio:['context',1],vae:audioVae},'Encoding the ending audio');
   const latent=node('prefix','ZuraH3ExtendLatent',{latent:['reference',1],ending_video:encoded,
     ending_audio:audioEncoded,context_frames:contextFrames},'Protecting the encoded context');
   const noise=node('noise','RandomNoise',{noise_seed:seed},'Setting the seed');
-  const sampler=node('sampler','KSamplerSelect',{sampler_name:'euler'},'Selecting Euler sampling');
-  const sigmas=node('sigmas','BasicScheduler',{model:modelLink,scheduler:'simple',steps,denoise:1},'Preparing the continuation schedule');
+  const sampler=node('sampler','KSamplerSelect',{sampler_name:full?'er_sde':'euler'},full?'Selecting ER-SDE sampling':'Selecting Euler sampling');
+  const sigmas=node('sigmas','BasicScheduler',{model:modelLink,scheduler:full?'beta':'simple',steps:h3Steps(steps),denoise:1},'Preparing the continuation schedule');
   const guider=node('guider','BasicGuider',{model:modelLink,conditioning},'Guiding the continuation');
   const sample=node('sample','SamplerCustomAdvanced',{noise,sampler,sigmas,guider,latent_image:latent},'Generating the continuation');
   const generated=node('decode','VAEDecode',{vae,samples:sample},'Decoding the continuation');
   const delivery={source:['context',2],generated,context_frames:contextFrames,seconds};
+  if(info.ZuraH3ExtendDelivery?.input?.optional?.match_join)delivery.match_join=true;
   if(resize)Object.assign(delivery,{output_width:output.width,output_height:output.height});
   if(audio)delivery.generated_audio=node('decode_audio','VAEDecodeAudio',{samples:sample,vae:audioVae},'Decoding generated audio');
   const video=node('delivery','ZuraH3ExtendDelivery',delivery,'Joining the tail to the original cut');

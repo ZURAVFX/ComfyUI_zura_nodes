@@ -1,12 +1,13 @@
-"""Two-pass camera reshoot, adapted from the supplied distilled artist graph.
+"""Two-pass camera reshoot using a still followed by H3 CrossView.
 
 Builds native Comfy graphs only. It never queues work, segments the source or
 purges model caches. Camera directions are approximate, not geometric solves.
 """
-from .omniref import CHECKPOINT, vsa
 from dataclasses import dataclass
 import math
 import re
+
+from .h3_quality import H3_REF2VA, H3_TURBO, h3_quality_model, h3_steps
 
 PRESETS = {
     "Natural medium": "A natural eye-level medium shot, mid-chest upwards with comfortable headroom.",
@@ -21,7 +22,7 @@ PRESETS = {
     "Custom prompt only": "",
 }
 MODELS = {
-    "h3": ("diffusion_models", CHECKPOINT),
+    "h3": ("diffusion_models", H3_REF2VA),
     "crossview": ("loras", "MiniMax-H3_Ref2VA-LoRA-CrossView-Warp_v1_3500.safetensors"),
     "text": ("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     "video_vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
@@ -61,6 +62,7 @@ class CameraRequest:
     references: tuple = ()
     take_name: str = "zura_camera"
     use_original_length: bool = False
+    steps: int = 10
 
 
 def _validate(r, video=False):
@@ -191,11 +193,11 @@ def build_graph(r):
     still = node("camera_image", "LoadImage", image=r.camera_image)
     still = node("camera_size", "ImageScale", image=still, upscale_method="lanczos", width=r.width, height=r.height, crop="center")
     model = node("model", "UNETLoader", unet_name=MODELS["h3"][1], weight_dtype="default")
-    model = node("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12., shift_audio=3.)
+    steps = h3_steps(r.steps)
+    model = h3_quality_model(graph, model, steps)
     model = node("crossview_lora", "LoraLoaderModelOnly", model=model,
                  lora_name=MODELS["crossview"][1], strength_model=float(r.crossview_lora_strength))
     model = node("attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention")
-    model = vsa(node, model)
     clip = node("text", "CLIPLoader", clip_name=MODELS["text"][1], type="minimax", device="default")
     vae = node("video_vae", "VAELoader", vae_name=MODELS["video_vae"][1])
     audio_vae = node("audio_vae", "VAELoader", vae_name=MODELS["audio_vae"][1])
@@ -214,7 +216,7 @@ def build_graph(r):
     latent = node("audio_lock", "ZuraH3LockReferenceAudio", latent=latent, audio_vae=audio_vae, audio=audio)
     guider = node("guider", "BasicGuider", model=model, conditioning=positive)
     noise = node("noise", "RandomNoise", noise_seed=r.seed)
-    sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=8, denoise=1.)
+    sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=steps, denoise=1.)
     sampler = node("sampler", "KSamplerSelect", sampler_name="euler")
     sample = node("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler, sigmas=sigmas, latent_image=latent)
     decoded = node("decode", "VAEDecode", samples=sample, vae=vae)
@@ -257,7 +259,8 @@ def _request(project, check_asset, video=False):
         camera_image=opening["file"] if opening else "", finished_camera=project.get("look_mode") == "ready",
         source_has_audio=has_audio, start_seconds=start,
         duration_seconds=duration, width=int(config.get("camera_width", 768)), height=int(config.get("camera_height", 448)),
-        seed=config.get("seed", 1052), preset=config.get("camera_preset", "Left three-quarter"),
+        seed=config.get("seed", 1052), steps=h3_steps(config.get("h3_steps")),
+        preset=config.get("camera_preset", "Left three-quarter"),
         prompt=config.get("camera_prompt", ""), references=tuple(refs), use_original_length=config.get("length_mode") == "original", take_name="studio_"+project["id"][:8]+"_camera")
     _validate(request, video=video)
     return request
@@ -278,15 +281,18 @@ def build_studio_graph(project, check_asset):
     return build_graph(_request(project, check_asset, video=True))
 
 
-def readiness(node_mappings, get_full_path):
-    sample = CameraRequest("source.mp4", camera_image="camera.png")
+def readiness(node_mappings, get_full_path, steps=10):
+    steps = h3_steps(steps)
+    sample = CameraRequest("source.mp4", camera_image="camera.png", steps=steps)
     graphs = {"video": build_graph(sample), "still": build_still_graph(CameraRequest("source.mp4"))}
     result = {"presets": list(PRESETS), "max_seconds": 5, "fps": 24, "quality_verified_locally": False,
-              "verified_seconds": 0, "recipe": "crossview_omniref_8step",
+              "verified_seconds": 0, "recipe": f"crossview_ref2va_{steps}step",
               "requires_original_audio": True, "default_width": 768, "default_height": 448}
     for stage, graph in graphs.items():
         files = []
         model_entries = list(MODELS.values()) if stage == "video" else list(STILL_MODELS.values())
+        if stage == "video" and steps != 40:
+            model_entries.append(("loras", H3_TURBO))
         for folder, filename in model_entries:
             try:
                 ready = bool(get_full_path(folder, filename))

@@ -1,8 +1,8 @@
-import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
+import {H3_REF2VA,h3Steps,h3QualityMissing,h3QualityModel} from './studio_h3_quality.js';
 import {applyAvailableAttention} from './studio_attention.js';
 
 const MODELS = [
-  ['UNETLoader', 'unet_name', OMNIREF],
+  ['UNETLoader', 'unet_name', H3_REF2VA],
   ['CLIPLoader', 'clip_name', 'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors'],
   ['VAELoader', 'vae_name', 'minimax_h3_video_vae_int8_convrot.safetensors'],
   ['VAELoader', 'vae_name', 'minimax_h3_audio_vae_fp32.safetensors'],
@@ -15,12 +15,13 @@ function modelChoice(info, node, key, name) {
   return options.find(value => value.split(/[/\\]/).at(-1) === name);
 }
 
-export function plateH3Availability(info, timedGuide, action) {
+export function plateH3Availability(info, timedGuide, action, steps) {
   const nodes = ['ZuraPaintoutCrop', 'ZuraPaintoutEditorCrop', 'ZuraPaintoutMaskSource', 'ZuraPaintoutUncrop',
     'MiniMaxH3FunControlNetApply', 'RandomNoise', 'KSamplerSelect', 'BasicScheduler', 'BasicGuider', 'SamplerCustomAdvanced', 'VAEDecode'];
-  if (!timedGuide) nodes.push('MiniMaxH3ReferenceToVideo', ...OMNI_NODES, 'LoadImage');
+  if (!timedGuide) nodes.push('MiniMaxH3ReferenceToVideo', 'MiniMaxH3SigmaShift', 'LoadImage');
   if (action === 'paint') nodes.push('MiniMaxH3AddGuide', 'ZuraPaintoutAnchors', 'ZuraH3AdditionReference');
   const missing = nodes.filter(node => !info[node]);
+  if (!timedGuide) missing.push(...h3QualityMissing(info, steps));
   for (const [node, key, name] of timedGuide ? MODELS.slice(-1) : MODELS) {
     if (!modelChoice(info, node, key, name)) missing.push(name);
   }
@@ -83,12 +84,13 @@ export function buildPlateH3Graph(c, info = {}) {
     graph[id] = {class_type, inputs, _meta: {title}};
     return [id, 0];
   };
+  const steps = h3Steps(c.steps);
   const [unet, text, vae, audioVae] = MODELS.map(
     ([node, key, name]) => modelChoice(info, node, key, name) || name);
   const source = addPlateH3Source(add, c);
   const videoVae = add('video_vae', 'VAELoader', {vae_name: vae}, 'Loading H3 video VAE');
   let model = add('model', 'UNETLoader', {unet_name: unet, weight_dtype: 'default'}, 'Loading MiniMax H3');
-  model = omniModel(graph, model, info);
+  model = h3QualityModel(graph, model, info, steps);
   model = addPlateH3Inpaint(add, info, model, videoVae, source, 1);
   const prompt = String(c.prompt || '').trim();
   const addition = c.plateAction === 'paint';
@@ -123,7 +125,7 @@ export function buildPlateH3Graph(c, info = {}) {
     noise: add('noise', 'RandomNoise', {noise_seed: c.seed ?? 42}, 'Preparing noise'),
     guider: add('guider', 'BasicGuider', {model, conditioning: positive}, 'Preparing H3 guidance'),
     sampler: add('sampler', 'KSamplerSelect', {sampler_name: 'euler'}, 'Preparing sampler'),
-    sigmas: add('sigmas', 'BasicScheduler', {model, scheduler: 'simple', steps: 8, denoise: 1}, 'Preparing eight sampling steps'),
+    sigmas: add('sigmas', 'BasicScheduler', {model, scheduler: 'simple', steps, denoise: 1}, `Preparing ${steps} sampling steps`),
     latent_image: ['conditioning', 1],
   }, 'Generating the masked video edit');
   add('save', 'ZuraPaintoutUncrop', {

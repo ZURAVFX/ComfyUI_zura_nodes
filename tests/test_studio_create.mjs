@@ -134,6 +134,15 @@ assert.equal(workflowMenu.querySelector('[data-workflow="extend_length"]').close
 ui.show('extend_length');
 assert.equal(ui.extendLength.page.hidden,false);
 assert.equal(ui.extendLength.$('prompt-control').hidden,false);
+assert.equal(ui.extendLength.$('model').closest('label').hidden,true);
+const extensionQuality=ui.extendLength.qualityPopup;
+const extensionRange=extensionQuality.querySelector('input[type=range]');
+for(const [stop,count] of [[10,10],[15,15],[16,40],[11,11]]){
+  extensionRange.value=String(stop);extensionRange.onchange();
+  assert.equal(ui.extendLength.config().steps,count);
+  assert.equal(ui.extendLength.config().model,count===40?'h3_extend_quality':'h3_extend_turbo');
+  assert.equal(extensionQuality.querySelector('summary').textContent,(count===40?'Full':'Turbo')+' · '+count+' steps');
+}
 assert.equal(ui.extendLength.$('negative-control').hidden,true);
 const globalDelivery=ui.outputSettings.delivery;
 assert.equal(globalDelivery.outputChoice.hidden,true);

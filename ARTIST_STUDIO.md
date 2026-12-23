@@ -46,9 +46,11 @@ The resolution picker can also match a visual reference. A selected first-frame
 guide takes priority, followed by the first reference image or video. Audio-only
 shots can use a shape preset or custom dimensions.
 
-**FastH3 · draft** uses image references and offers 2.33 to 5.17 seconds on
-the H3 frame grid. Use the normal profile for video and audio references or an
-explicit first frame.
+Open **Quality** beside the model to change the local H3 step count.
+**Turbo** uses LightX2V at 10–15 steps. Move the slider fully right for
+**Full** at 40 steps without Turbo. The last position takes longer.
+Older draft projects open at 10 steps and keep their existing media.
+Cloud profiles have their own settings.
 
 ### Footage editing
 
@@ -414,7 +416,7 @@ CFG 1. Detailed removes that acceleration adapter and uses 40 steps with CFG 5,
 while retaining relight and realism.
 The native loader explicitly uses `fp8_e4m3fn_fast` for the supplied KJ-scaled
 Wan checkpoint; current core otherwise expands it to FP16 and renders much slower.
-H3 has its own compatible 8-step acceleration / 40-step Euler route. Its native
+Local H3 uses LightX2V Turbo at 10–15 steps or Full at 40 steps. Its native
 depth ControlNet carries source motion; separate image references carry appearance
 and an audio guide carries speech timing. In both audio modes,
 the selected waveform also replaces the audio latent with a zero-noise mask.

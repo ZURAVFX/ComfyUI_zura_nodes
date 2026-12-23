@@ -1,3 +1,4 @@
+import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import assert from 'node:assert/strict';
 import {setImmediate as settle} from 'node:timers/promises';
 import {reviewDeployment,pollDeployment,cancelDeployment,isSharedJob} from '../web/director_deployment.js';
@@ -70,6 +71,7 @@ function element(tag){
 globalThis.document={createElement:element};
 function workspace(){
   const dom={}, $=id=>dom[id]??=element(id);
+  $('local-speed').ownerDocument=parseHTML('<html><head></head><body></body></html>').document;
   $('cloud-size').value='480p';
   const ui={
     $,root:element('root'),studio:{host:{kind:'comfy'}},draft:structuredClone(shot),modelInfo:info,

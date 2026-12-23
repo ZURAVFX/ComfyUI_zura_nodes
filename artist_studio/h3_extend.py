@@ -124,7 +124,8 @@ class ZuraH3ExtendDelivery:
                              'seconds': ('FLOAT', {'default': 2., 'min': .25, 'max': 10.})},
                 'optional': {'generated_audio': ('AUDIO',),
                              'output_width': ('INT', {'default': 0, 'min': 0, 'max': 4096, 'step': 2}),
-                             'output_height': ('INT', {'default': 0, 'min': 0, 'max': 4096, 'step': 2})}}
+                             'output_height': ('INT', {'default': 0, 'min': 0, 'max': 4096, 'step': 2}),
+                             'match_join': ('BOOLEAN', {'default': False})}}
 
     RETURN_TYPES = ('VIDEO', 'VIDEO')
     RETURN_NAMES = ('extended_clip', 'generated_tail')
@@ -132,7 +133,7 @@ class ZuraH3ExtendDelivery:
     FUNCTION = 'assemble'
 
     def assemble(self, source, generated, context_frames, seconds, generated_audio=None,
-                 output_width=0, output_height=0):
+                 output_width=0, output_height=0, match_join=False):
         import comfy.utils
         from comfy_api.latest import InputImpl, Types
         from . import fit_audio
@@ -143,9 +144,14 @@ class ZuraH3ExtendDelivery:
         tail = generated[context_frames:, ..., :3]
         if len(tail) < round(Fraction(str(seconds)) * FPS):
             raise ValueError('MiniMax H3 did not return the requested continuation.')
-        indices = torch.tensor([min(len(tail) - 1, round(Fraction(i * FPS, 1) / fps))
-                                for i in range(tail_count)], device=tail.device)
-        tail = tail.index_select(0, indices)
+        positions = [min(len(tail) - 1, round(Fraction(i * FPS, 1) / fps))
+                     for i in range(tail_count)]
+        decoded = tail
+        tail = decoded.index_select(0, torch.tensor(positions, device=decoded.device))
+        if match_join:
+            from .h3_extend_match import match_join as match_continuation
+            match_continuation(original, decoded, tail, positions)
+        del decoded
         if output_width or output_height:
             if (not all(isinstance(value, int) and 64 <= value <= 4096 and value % 2 == 0
                         for value in (output_width, output_height)) or output_width * output_height > 8_388_608):

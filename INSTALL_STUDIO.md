@@ -123,11 +123,13 @@ Add the files for the LTX route you intend to use:
 
 These adapter repositories can require access approval. Sign in to Hugging Face, review and accept their displayed terms if you agree, then download the exact named file to `models/loras/`.
 
-**Local H3 video in 1.6.0**
+**Local H3 video**
 
-Choose your H3 mode, open Setup and install missing models. Studio shares one [FastH3 OmniRef INT8 checkpoint](https://huggingface.co/FastVideo/FastH3-Omni-Comfy/tree/main/diffusion_models) across local generation modes. For manual installation put `fasth3_omniref_8step_pruned_int8_convrot.safetensors` in `models/diffusion_models`. The file is 22.21 GB. Keep prior weights for saved workflows that explicitly load them. The release ZIP contains no weights.
+Choose an H3 mode, open **Setup** and install its missing models. Studio uses the pruned INT8 [MiniMax H3](https://huggingface.co/Comfy-Org/MiniMax-H3) checkpoint for each workflow. Reference and performance workflows use Ref2VA. First and Last Frames, local Director and Ripple use FL2VA. For manual installation, place the selected checkpoint in `models/diffusion_models`.
 
-Use a ComfyUI build with native H3 and VSA in Block Sparse Attention. The local checks used ComfyUI 0.48.1 with Comfy Kitchen 0.2.43. Start with eight steps. Progressive draft still needs SelfLift and its upscaler. Review the [MiniMax H3 terms](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) and obtain separate rights where applicable.
+**Turbo** starts at 10 steps and goes up to 15. It uses the [LightX2V 768p adapter](https://huggingface.co/lightx2v/Minimax-h3-Turbo) in `models/loras`. Its filename is `minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors`. Move **Quality** all the way right to choose **Full** at 40 steps without this adapter. Keep any guide, control or character adapters listed by Setup.
+
+Older Studio drafts use the new local model when rendered again. Standalone ComfyUI graphs still load the files named in the graph. Keep older weights if you need to replay those graphs. The release ZIP contains no weights. Review the [MiniMax H3 terms](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) before use.
 
 Shared components include [`qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors), [`minimax_h3_video_vae_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_video_vae_int8_convrot.safetensors), [`minimax_h3_audio_vae_fp32.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/vae/minimax_h3_audio_vae_fp32.safetensors), and [`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors).
 
@@ -165,7 +167,3 @@ Begin with a continuous, single-shot clip of up to five seconds and the lowest r
 Choose Character performance, MiniMax H3, then Head & face. Upload a source video with audio and a portrait or character sheet as your first reference. Choose a clip up to two seconds. The portrait is used directly, without starting-image generation. This route keeps the source body and background through crop compositing. Use Full character for replacement dialogue or silent footage.
 
 Studio lists each missing model and native node in About this workflow. Exact model/adapter names and strengths are listed in [the head-swap recipe](docs/H3_HEAD_SWAP_DEV.md). In addition to the H3 encoders/VAEs and SAM checkpoint, it requires NKD Basic Tools and Sigmas Curve nodes, MaskVidExperiments subject crop/uncrop, DW pose preprocessing, the LayerStyle batch-padding node and Comfy core background removal/Kitchen attention. Install missing node packs through Manager and restart; do not substitute similarly named weights.
-
-## Optional FastH3 draft
-
-Normal H3 remains the default. For faster image-reference drafts, select **Video > Reference to video > FastH3 · draft** beside the model selector. This requires separate FastH3 weights, the latent upscaler and SelfLift. Follow the [FastH3 setup and measured quality trade-offs](docs/FASTH3_DRAFT.md) before enabling it.

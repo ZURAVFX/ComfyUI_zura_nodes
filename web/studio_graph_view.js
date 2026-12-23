@@ -66,7 +66,7 @@ export function studioGraphScope(ui,kind){
     }
     if(ui.deploymentMode||isDeploymentJob(ui.job))return scope+':deployment';
     // The LTX size field contains both the hosted tier and resolution.
-    return ui.creditMode?scope+':credits:'+ui.$?.('cloud-size')?.value:scope;
+    return ui.creditMode?scope+':credits:'+ui.$?.('cloud-size')?.value:scope+(ui.draft.engine==='h3'&&ui.localH3Steps?':steps:'+ui.localH3Steps:'');
   }
   if(kind==='first_last'){
     // Discard any previous route's receipt when the shot, model, endpoints or
@@ -83,10 +83,10 @@ export function studioGraphScope(ui,kind){
     const file=ui.$('file').files?.[0];
     return JSON.stringify([kind,!!ui.cloud,file?.name,file?.size,file?.lastModified,String(ui.graphOverlap??ui.$('overlap')?.value??'')]);
   }
-  if(kind==='switch_x')return JSON.stringify([kind,ui.config?.method,ui.config?.source,ui.config?.matte,
+  if(kind==='switch_x')return JSON.stringify([kind,ui.config?.method,...(ui.config?.steps?[ui.config.steps]:[]),ui.config?.source,ui.config?.matte,
     ...(ui.environment?[ui.config.mainMegapixels,...(ui.config.mainRatio==='source'?['source']:[]),ui.config.stabiliseFraming,ui.config.subjectDetail,ui.config.detailMegapixels,ui.config.faceGuide,
       ui.config.poseGuide,ui.result?.wide?.master?.filename,ui.result?.dialogue]:[])]);
-  if(kind==='project')return ui.cloudViewport?.()?'project:viewport:credits':JSON.stringify([kind,mediaKey(ui.source),ui.$('graph-stage')?.value]);
+  if(kind==='project')return ui.cloudViewport?.()?'project:viewport:credits':JSON.stringify([kind,mediaKey(ui.source),ui.$('graph-stage')?.value,...(ui.config?.h3_steps?[ui.config.h3_steps]:[])]);
   if(kind==='image'){
     const config=typeof ui.config==='function'?ui.config():{
       image_intent:ui.imageIntent,operation:ui.imageOperation,references:ui.references,
@@ -102,7 +102,8 @@ export function studioGraphScope(ui,kind){
     return JSON.stringify([kind,ui.w.state.source,ui.w.plate?.action,kind==='frame'?ui.selected()?.frame:ui.activeMaskId?.()]);
   }
   const from=ui.sourceInfo||ui.source||ui.ownAsset||ui.sequenceAsset||ui.getSource?.();
-  return JSON.stringify([kind,mediaKey(from)||mediaKey(ui.state?.source)||mediaKey(ui.outputRef),ui.plate?.action]);
+  const quality=ui.extension?.steps??ui.state?.plateH3Steps??ui.state?.h3Steps??ui.state?.steps??ui.h3Quality?.value;
+  return JSON.stringify([kind,...(quality?[quality]:[]),mediaKey(from)||mediaKey(ui.state?.source)||mediaKey(ui.outputRef),ui.plate?.action]);
 }
 
 export function rememberStudioGraph(ui,kind,graph,id,identity=studioGraphScope(ui,kind)){

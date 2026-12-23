@@ -73,6 +73,7 @@ for(const kind of ['plate','ripple']){
     await plate.generate();
   }else{
     f.delivery.owner.outputSettings={delivery:f.delivery};f.delivery.owner.plate=null;f.workspace.sourceInfo=source;
+    f.workspace.hostedRelight=()=>false;
     await RippleWorkspace.prototype.generate.call(f.workspace);
   }
   assert.ok(accepted,`${kind} must prepare HDR input before its strict SDR-only validation`);

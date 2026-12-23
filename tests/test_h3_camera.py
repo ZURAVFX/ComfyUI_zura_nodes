@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 import types
@@ -17,14 +18,19 @@ class CameraGraphTests(unittest.TestCase):
     def request(self, **kw):
         return camera.CameraRequest('source.mp4', camera_image='approved.png', **kw)
 
-    def test_native_distilled_sampling_and_weights(self):
+    def test_local_ref2va_sampling_and_weights(self):
         graph = camera.build_graph(self.request())
-        self.assertEqual(graph['model']['inputs']['unet_name'], 'fasth3_omniref_8step_pruned_int8_convrot.safetensors')
+        self.assertEqual(graph['model']['inputs']['unet_name'], 'minimax_h3_ref2va_pruned_int8_convrot.safetensors')
+        self.assertEqual(graph['turbo']['inputs'], {'model':['model', 0], 'strength_model':1.,
+                         'lora_name':'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'})
         if 'attention' in graph:
             self.assertIn(graph['attention']['inputs']['attention'], ('comfy kitchen attention', 'pytorch attention'))
-        self.assertEqual(graph['guider']['inputs']['model'], ['sparse', 0])
+        self.assertNotIn('sparse', graph)
+        self.assertEqual(graph['guider']['inputs']['model'], ['attention' if 'attention' in graph else 'crossview_lora', 0])
         self.assertEqual(graph['sampler']['inputs']['sampler_name'], 'euler')
-        self.assertEqual(graph['sigmas']['inputs']['steps'], 8)
+        self.assertEqual(graph['sigmas']['inputs']['steps'], 10)
+        self.assertEqual(graph['sigmas']['inputs']['scheduler'], 'simple')
+        self.assertEqual(graph['sigmas']['inputs']['model'], graph['guider']['inputs']['model'])
         self.assertEqual(graph['shift']['inputs']['shift_audio'], 3.)
         self.assertNotIn('still_model', graph)
 
@@ -34,14 +40,10 @@ class CameraGraphTests(unittest.TestCase):
         self.assertTrue(kinds.isdisjoint({'LoadMoGeModel', 'MoGeInference', 'CrossViewWarp'}))
         self.assertEqual(graph['image_guide']['inputs']['image'], ['camera_size', 0])
         self.assertEqual(graph['crossview_lora']['inputs']['strength_model'], .8)
-        self.assertNotIn('turbo', graph)
-        self.assertEqual(graph['shift']['inputs']['model'], ['model', 0])
-        self.assertEqual(graph['sparse']['inputs']['selection'], 'vsa')
+        self.assertEqual(graph['shift']['inputs']['model'], ['turbo', 0])
         self.assertEqual(graph['crossview_lora']['inputs']['model'], ['shift', 0])
         if 'attention' in graph:
             self.assertEqual(graph['attention']['inputs']['model'], ['crossview_lora', 0])
-        expected = 'attention' if 'attention' in graph else 'crossview_lora'
-        self.assertEqual(graph['sparse']['inputs']['model'], [expected, 0])
         self.assertEqual(graph['references']['inputs']['ref_images.ref_image_0'], ['camera_size', 0])
         self.assertTrue(graph['references']['inputs']['prompt'].startswith('crossview.'))
         self.assertEqual(graph['start_encode']['inputs']['pixels'], ['camera_size', 0])
@@ -132,6 +134,28 @@ class CameraGraphTests(unittest.TestCase):
         report = camera.readiness(dict.fromkeys(kinds), lambda folder, name: None if name == camera.MODELS['crossview'][1] else '/models/'+name)
         self.assertTrue(report['still']['ready'])
         self.assertFalse(report['video']['ready'])
+
+    def test_saved_steps_reach_video_and_only_full_skips_turbo(self):
+        media = MagicMock()
+        media.__enter__.return_value.streams = types.SimpleNamespace(
+            video=[types.SimpleNamespace(duration=2, time_base=1)], audio=[object()])
+        project = {'id':'a' * 32, 'source':{'file':'source.mp4'}, 'opening_input':{'file':'still.png'},
+                   'opening_key':'approved', 'opening_approval':'approved'}
+        for saved, count in ((8, 10), (13, 13), (15, 15), (40, 40)):
+            with self.subTest(steps=saved), patch('av.open', return_value=media):
+                project['config'] = {'h3_steps':saved}
+                graph = camera.build_studio_graph(project, lambda asset: asset['file'])
+                self.assertEqual(graph['sigmas']['inputs']['steps'], count)
+                self.assertEqual('turbo' in graph, count != 40)
+                self.assertEqual(graph['shift']['inputs']['model'], ['model' if count == 40 else 'turbo', 0])
+                self.assertEqual(graph['crossview_lora']['inputs']['model'], ['shift', 0])
+                self.assertEqual(graph['crossview_lora']['inputs']['strength_model'], .8)
+                self.assertEqual(graph['sample']['inputs']['latent_image'], ['audio_lock', 0])
+                kinds = dict.fromkeys(n['class_type'] for n in graph.values())
+                status = camera.readiness(kinds, lambda _, name: None if name == camera.H3_TURBO else name, saved)
+                self.assertEqual(status['video']['ready'], count == 40)
+                self.assertEqual(status['recipe'], f'crossview_ref2va_{count}step')
+                self.assertNotIn(camera.H3_TURBO, [f['filename'] for f in status['still']['model_files']])
 
     def test_graph_has_only_existing_dependencies(self):
         for graph in (camera.build_graph(self.request()), camera.build_still_graph(camera.CameraRequest('source.mp4'))):

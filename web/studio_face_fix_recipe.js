@@ -1,6 +1,6 @@
-import {OMNIREF,omniModel} from './studio_omniref.js';
+import {H3_REF2VA,h3QualityMissing,h3QualityModel,h3Steps} from './studio_h3_quality.js';
 const models=[
-  ['base','UNETLoader','unet_name',[OMNIREF]],
+  ['base','UNETLoader','unet_name',[H3_REF2VA]],
   ['text','CLIPLoader','clip_name',['qwen3vl_32b_minimax_h3_int8_convrot.safetensors','qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors']],
   ['vae','VAELoader','vae_name',['minimax_h3_video_vae_int8_convrot.safetensors','minimax_h3_video_vae_fp16.safetensors']],
   ['audio_vae','VAELoader','vae_name',['minimax_h3_audio_vae_fp32.safetensors']],
@@ -43,20 +43,31 @@ export function buildFaceFixGraph(c,info={},check=true){
   const crops=node('crop','ZuraFaceFixCrop',{images:source,masks},'Cropping and fading by face size');
   const portrait=node('portrait','LoadImage',{image:c.reference?.file||''},'Reading reference portrait');
   const base=load('base',{weight_dtype:'default'});
-  const model=omniModel(graph,base,info);
+  const steps=h3Steps(c.steps);
+  const model=h3QualityModel(graph,base,info,steps);
   const diff=node('diff','DifferentialDiffusion',{model,strength:1},'Protecting unmasked pixels');
   const text=load('text',{type:'minimax',device:'default'});
   const vae=load('vae');
   const avae=load('audio_vae');
-  const positive=node('condition','MiniMaxH3ReferenceToVideo',{clip:text,vae,audio_vae:avae,prompt:'',width:768,height:768,
-    length:ref('crop',3),ref_image_size:'match','ref_images.ref_image_0':portrait},'Conditioning on the reference face');
+  // A neutral portrait alone can overwrite a smile before the stitch can
+  // protect it. Feed the same padded track to H3, with a smaller reference
+  // canvas to limit temporal tokens. The masked latent remains at 768.
+  const performance=preserveExpression?node('performance','ImageScale',{image:crops,upscale_method:'area',
+    width:320,height:320,crop:'disabled'},'Following the original performance'):null;
+  const prompt=preserveExpression?
+    'Restore the small face in <Video 1>. Match the exact head movement, gaze, blinks, mouth shape and changes in expression in every frame of <Video 1>. Use <Picture 1> only for identity and fine facial detail. Keep the original lighting, framing and timing.':'';
+  const positive=node('condition','MiniMaxH3ReferenceToVideo',{clip:text,vae,audio_vae:avae,prompt,width:768,height:768,
+    length:ref('crop',3),ref_image_size:'match','ref_images.ref_image_0':portrait,
+    ...(performance?{'ref_videos.ref_video_0':performance}:{})},'Conditioning on the reference face');
   const encoded=node('encode','VAEEncode',{pixels:crops,vae},'Encoding tracked crops');
   const masked=node('masked','ZuraH3PreserveBackground',{latent:ref('condition',1),source_latent:encoded,mask:ref('crop',1)},'Preparing masked repair');
   const latent=node('freeze','ZuraFaceFixFreezeAudio',{latent:masked},'Disabling audio generation');
   const guide=node('guide','BasicGuider',{model:diff,conditioning:positive},'Guiding the repair');
   const noise=node('noise','RandomNoise',{noise_seed:c.seed??42},'Preparing noise');
   const sampler=node('sampler','KSamplerSelect',{sampler_name:'euler'},'Preparing H3 sampler');
-  const sigmas=node('sigmas','BasicScheduler',{model:diff,scheduler:'simple',steps:8,denoise:.5},'Setting gentle repair strength');
+  // With H3's video shift of 12, half the simple schedule starts near
+  // sigma 0.92. Start around 0.70 when retaining the source performance.
+  const sigmas=node('sigmas','BasicScheduler',{model:diff,scheduler:'simple',steps,denoise:preserveExpression ? .16 : .5},'Setting repair strength');
   node('sample','SamplerCustomAdvanced',{noise,guider:guide,sampler,sigmas,latent_image:latent},'Repairing small faces');
   const repaired=node('decode','VAEDecode',{samples:ref('sample'),vae},'Decoding repaired crops');
   const fixed=node('stitch','ZuraFaceFixStitch',{images:source,masks,transform:ref('crop',2),repaired,
@@ -64,11 +75,13 @@ export function buildFaceFixGraph(c,info={},check=true){
   node('save','ZuraSaveFaceFix',{images:fixed,selection:ref('source',1),filename_prefix:'ZURA STUDIO/face_fix/Face_Fix',report:ref('stitch',1)},'Saving with the original soundtrack');
   return graph;
 }
-export function faceFixAvailability(info={}){
-  const required=[...new Set(Object.values(buildFaceFixGraph({},info,false)).map(node=>node.class_type))];
+export function faceFixAvailability(info={},steps){
+  steps=h3Steps(steps);
+  const required=[...new Set(Object.values(buildFaceFixGraph({steps},info,false)).map(node=>node.class_type))];
   const missing=required.filter(node=>!info[node]);
   for(const [,node,input,options] of models)if(info[node]&&!installed(info,node,input,options))missing.push(options[0]);
-  return {ready:missing.length===0,missing};
+  missing.push(...h3QualityMissing(info,steps));
+  return {ready:missing.length===0,missing:[...new Set(missing)]};
 }
 export function faceFixOutput(entry,config){
   const file=entry?.outputs?.save?.videos?.find(data=>data.type==='output'&&/\.mp4$/i.test(data.filename||''));

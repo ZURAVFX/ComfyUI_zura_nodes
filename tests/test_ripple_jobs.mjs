@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {installRippleJobs,rippleOutput} from '../web/studio_ripple_jobs.js';
 import {H3_RIPPLE_FILES} from '../web/studio_ripple_recipes.js';
+import {H3_TURBO} from '../web/studio_h3_quality.js';
 
 const info=JSON.parse(fs.readFileSync(new URL('./fixtures/ripple_nodes.json',import.meta.url),'utf8'));
-for(const name of ['ZuraRippleH3Guide','WN_RippleApply','BasicGuider','MiniMaxH3SigmaShift','BlockSparseAttention'])info[name]={input:{required:{}}};
+for(const name of ['ZuraRippleH3Guide','WN_RippleApply','BasicGuider','MiniMaxH3SigmaShift'])info[name]={input:{required:{}}};
 const list=(node,key)=>info[node].input.required[key][0];
-for(const name of [H3_RIPPLE_FILES.ripple])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
+for(const name of [H3_RIPPLE_FILES.ripple,H3_TURBO])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
 list('UNETLoader','unet_name').push(H3_RIPPLE_FILES.model);
 list('CLIPLoader','clip_name').push(H3_RIPPLE_FILES.text);list('CLIPLoader','type').push('minimax');
 list('VAELoader','vae_name').push(H3_RIPPLE_FILES.vae);
@@ -29,6 +30,31 @@ function fixture(handler){
   installRippleJobs(ui);return ui;
 }
 const emit=(api,name,detail)=>{const event=new Event(name);event.detail=detail;api.dispatchEvent(event);};
+
+// A pending Turbo lookup must not advertise Turbo after switching to Full.
+let reply,steps=10;
+const changing=fixture(()=>new Promise(resolve=>{reply=resolve;}));
+changing.config=()=>({...config,steps});
+const check=changing.onCheckModels();
+steps=40;
+reply(info);await check;
+assert.equal(changing.availability,undefined);
+const latest=changing.onCheckModels();
+reply(info);await latest;
+assert.equal(changing.availability.route,'h3_ripple_full');
+changing.rippleJobs.dispose();
+
+// Saved H3 Remove is local even when a different operation had selected Cloud.
+const removal=fixture(async path=>path==='/object_info'?{}:assert.fail(`Unexpected ${path}`));
+removal.config=()=>({...config,plateAction:'remove',plateH3Fill:true,mask:'mask.mov',prompt:'Remove the cable',steps:40});
+for(const key of ['sharedMode','privateMode','partnerMode']){
+  removal[key]=true;
+  assert.equal((await removal.onCheckModels()).route,'h3_plate_fill_full');
+  await assert.rejects(removal.onGenerate(removal.config()),/Install the models/);
+  assert.equal(removal[key],true);
+  removal[key]=false;
+}
+removal.rippleJobs.dispose();
 
 // A dropped response must recover the owned prompt without submitting twice.
 let promptCount=0,requestId='',complete=false;

@@ -13,7 +13,7 @@ const clean = {id:'clean', label:'Generate clean frames in Studio', optional:tru
 const routes = {
   flux3:[studioModels,[{id:'flux3_klein',label:'Flux 3 Klein'}]],
   director:[studioModels,[{id:'h3_first_last',label:'H3 starting and closing frames'},
-    {id:'h3_reference_core',label:'OmniRef motion references',optional:true}]],
+    {id:'h3_reference_core',label:'H3 motion references',optional:true}]],
   remove:[paintoutModels,[{id:'targeted',label:'LTX targeted removal'},mask,clean,
     {id:'full',label:'Optional full-scene clean plate',optional:true}]],
   paint:[studioModels,[{id:'ltx_ripple',label:'LTX Add (default)'},{id:'h3_plate_fill',label:'H3 masked Add',optional:true}]],
@@ -54,15 +54,15 @@ export function packageView(mode, catalogue, selected) {
 export function coreVideoRequirements(mode, info, packageId) {
   let required;
   if (mode === 'director') {
-    const useVideo = packageId==='h3_reference_core';
-    required = directorAvailability(info,{engine:'h3',timedGuides:true,frames:73,fps:24,
+    const useVideo = packageId?.startsWith('h3_reference_core');
+    required = directorAvailability(info,{engine:'h3',timedGuides:!useVideo,steps:packageId?.endsWith('_full')?40:10,frames:73,fps:24,
       clips:[useVideo?{kind:'video',startFrame:0,endFrame:24,asset:{file:'sample.mp4'}}:
         {kind:'image',startFrame:0,endFrame:1,asset:{file:'sample.png'}}]});
   } else if (mode === 'remove') {
     required = paintoutAvailability(info, packageId==='full'?'full':'targeted', {colourPipeline:'sdr_sdr'});
   } else {
     const engine = packageId?.startsWith('h3') ? 'h3' : 'ltx';
-    required = rippleStudioAvailability(info,engine,{plateH3Fill:packageId==='h3_plate_fill',plateAction:mode});
+    required = rippleStudioAvailability(info,engine,{steps:packageId?.endsWith('_full')?40:10,plateH3TimedGuide:packageId?.startsWith('h3_ripple_fill'),plateH3Fill:packageId?.startsWith('h3_plate_fill')||packageId?.startsWith('h3_ripple_fill'),plateAction:mode});
   }
   const missingFiles = required.missing.filter(fileName);
   const missingNodes = required.missing.filter(value => !fileName(value));

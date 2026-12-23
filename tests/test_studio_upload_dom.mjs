@@ -113,7 +113,15 @@ await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(ui.config.h3_head_swap,true);
 assert.equal(ui.readConfig().scope,'head');
 assert.equal(ui.readConfig().h3_attention,'kitchen');
-assert.equal(ui.readConfig().h3_steps,8);
+assert.equal(ui.readConfig().h3_steps,10);
+assert.equal(ui.$('h3-steps-setting').hidden,false);
+for(const [position,count] of [[15,15],[16,40],[10,10]]){
+  const slider=ui.h3QualitySlider.querySelector('input');
+  slider.value=String(position);slider.onchange();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(ui.readConfig().h3_steps,count);
+  assert.equal(ui.config.h3_steps,count);
+}
 assert.equal(ui.$('audio-settings').hidden,true);
 assert.equal(ui.$('quality-setting').hidden,true);
 assert.equal(ui.$('image-editor').hidden,true);
@@ -157,6 +165,26 @@ assert.equal(ui.$('video-options').hidden,true);
 assert.equal(ui.$('primary').disabled,false);
 assert.match(ui.$('primary').textContent,/Generate subject mask/);
 assert.match(ui.$('models').textContent,/OpenJutsu/);
+assert.equal(ui.$('h3-steps-setting').hidden,false);
+assert.equal(ui.$('sampling-setting').hidden,true);
+assert.equal(ui.h3QualitySlider.value,10,'Old eight-step settings migrate to ten');
+const steps=ui.$('h3-steps-setting').querySelector('input[type=range]');
+const turboStatus=ui.modelStatus;
+ui.modelStatus={...turboStatus,engine_ready:{...turboStatus.engine_ready,openjutsu:false},
+  h3_full:{engine_ready:{openjutsu:true},model_files:{openjutsu:[{filename:'character.safetensors',ready:true}]}}};
+for(const [position,count] of [[15,15],[16,40],[10,10]]){
+  steps.value=String(position);steps.onchange();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(ui.config.h3_steps,count);
+  assert.equal(ui.readConfig().h3_steps,count);
+  assert.equal(ui.config.quality,count===40?'detailed':'fast');
+  assert.equal(ui.modelStatus.engine_ready.openjutsu,count===40,'Full sampling skips the missing Turbo file');
+  ui.syncForm();ui.render();
+  assert.equal(ui.h3QualitySlider.value,count);
+  const popup=ui.h3QualitySlider.closest('.zhq-popup');
+  if(popup)assert.equal(popup.querySelector('summary').textContent,(count===40?'Full':'Turbo')+' · '+count+' steps');
+}
+ui.modelStatus=turboStatus;
 const dialogue=ui.referenceAudioConfig({id:'dialogue'});
 assert.equal(dialogue.h3_character_method,'control');
 assert.equal(dialogue.openjutsu_direct,false);
@@ -545,6 +573,10 @@ ui.modelStatus={...status,engine_ready:{...status.engine_ready,h3_viewport_union
 ui.syncForm();ui.render();
 const guideSelect=ui.$('h3_viewport_guide');
 assert.equal(ui.$('viewport-guide-setting').hidden,false);
+assert.equal(ui.$('h3-steps-setting').hidden,false);
+ui.config.h3_steps=40;ui.syncForm();ui.render();
+assert.equal(ui.h3QualitySlider.value,40);
+assert.equal(ui.projectBody().config.h3_steps,40);
 ui.selectWorkflow();
 ui.syncForm();ui.render();
 assert.equal(guideSelect.value,'clay','Starting a new viewport workflow prefers installed camera guidance');
@@ -570,6 +602,7 @@ console.log('H3 viewport guidance persists per shot and checks Union availabilit
 
 ui.modelStatus.h3_router={available:true};
 ui.viewportCloud=true;await ui.checkViewportCredits(false);
+assert.equal(ui.$('h3-steps-setting').hidden,true,'Local quality settings stay hidden on partner renders');
 assert.equal(ui.$('primary').disabled,false);
 assert.equal(ui.$('primary').textContent,'Use Flexible camera');
 assert.equal(ui.config.h3_viewport_guide,'depth','Switching to Credits alone must not remove a guide');

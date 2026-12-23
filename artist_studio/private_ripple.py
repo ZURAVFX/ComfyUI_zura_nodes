@@ -192,30 +192,18 @@ def _graph(c, p):
     masked, addition = c["plateH3Fill"], p["addition"]
     ripple = not addition and bool(p["anchors"])
     edits = add("edits", "ZuraPlateGuideFile") if p["anchors"] else None
-    model = add("model", "UNETLoader", unet_name=H3[0], weight_dtype="default")
+    model = add("model", "UNETLoader", unet_name=H3["ripple_model" if ripple else "reference_model"],
+                weight_dtype="default")
+    model = add("turbo", "LoraLoaderModelOnly", model=model, lora_name=H3["turbo"], strength_model=1.0)
     if ripple:
-        model = add("lora", "LoraLoaderModelOnly", model=model, lora_name=H3[3], strength_model=p["strength"])
+        model = add("lora", "LoraLoaderModelOnly", model=model, lora_name=H3["ripple"], strength_model=p["strength"])
     model = add("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12, shift_audio=3)
     model = add("attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention")
-    model = add(
-        "sparse",
-        "BlockSparseAttention",
-        model=model,
-        selection="vsa",
-        start_percent=0,
-        end_percent=1,
-        dense_blocks="",
-        min_tokens=12288,
-        extra_tokens=0,
-        sink_conditioning="exact_kv_and_rows",
-        verbose=False,
-        **{"selection.keep_percent": 10},
-    )
-    clip = add("text", "CLIPLoader", clip_name=H3[1], type="minimax", device="default")
-    vae = add("video_vae", "VAELoader", vae_name=H3[2] if ripple else H3[4])
+    clip = add("text", "CLIPLoader", clip_name=H3["text"], type="minimax", device="default")
+    vae = add("video_vae", "VAELoader", vae_name=H3["ripple_vae" if ripple else "video_vae"])
     schedule_model = model
     if masked:
-        patch = add("patch", "ModelPatchLoader", name=H3[6])
+        patch = add("patch", "ModelPatchLoader", name=H3["control"])
         add("mask", "ZuraPlateGuideFile")
         model = add(
             "inpaint",
@@ -258,7 +246,7 @@ def _graph(c, p):
             + (p["prompt"] or "Continue the reference edit throughout the shot.")
             + " Preserve the original framing, camera movement, lighting and unmasked content."
         )
-        audio = add("audio_vae", "VAELoader", vae_name=H3[5])
+        audio = add("audio_vae", "VAELoader", vae_name=H3["audio_vae"])
         positive = add(
             "conditioning",
             "MiniMaxH3ReferenceToVideo",
@@ -285,7 +273,7 @@ def _graph(c, p):
             )
     noise = add("noise", "RandomNoise", noise_seed=p["seed"])
     sampler = add("sampler", "KSamplerSelect", sampler_name="euler")
-    sigmas = add("sigmas", "BasicScheduler", model=schedule_model, scheduler="simple", steps=8, denoise=1)
+    sigmas = add("sigmas", "BasicScheduler", model=schedule_model, scheduler="simple", steps=10, denoise=1)
     guider = add("guider", "BasicGuider", model=model, conditioning=positive)
     sampled = add(
         "sample",

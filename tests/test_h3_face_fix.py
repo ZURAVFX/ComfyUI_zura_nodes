@@ -90,6 +90,29 @@ class FaceFixTests(unittest.TestCase):
         self.assertGreater(float(protected[0,103,71,0]),.499)
         self.assertTrue(torch.equal(protected[0],protected[-1]))
 
+    def test_protection_retains_low_contrast_eye_detail_in_a_soft_repair(self):
+        images = torch.full((5, 216, 160, 3), .5)
+        masks = torch.zeros(images.shape[:3])
+        masks[:, 80:100, 60:80] = 1
+        # Both eyes and a smile disappear under a flat, colour-matched
+        # repair. Small intensity differences alone must not permit this.
+        images[:, 86, 64:68] -= .04
+        images[:, 86, 72:76] -= .04
+        images[:, 93, 66:74] -= .04
+        images[:, 92, (65, 74)] -= .04
+        with patch.object(fix, 'CROP', 50):
+            crops, _, transform, _ = fix.ZuraFaceFixCrop().prepare(images, masks)
+        soft = torch.full_like(crops, .5)
+        stitch = fix.ZuraFaceFixStitch()
+        raw = stitch.stitch(images, masks, transform, soft, False)[0]
+        result = stitch.stitch(images, masks, transform, soft, True)[0]
+        self.assertTrue(torch.equal(result[masks == 0], images[masks == 0]))
+        for y, x in ((86, 65), (86, 73), (93, 70)):
+            self.assertLess(float(result[0, y, x, 0]), .47)
+            self.assertGreater(float(raw[0, y, x, 0]), .49)
+        self.assertGreaterEqual(result.min(), images.min())
+        self.assertLessEqual(result.max(), images.max())
+
     def test_source_scope(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
             folder = types.ModuleType('folder_paths')

@@ -56,7 +56,8 @@ export function workflowProgress(owner){
     view=flow(relight?'relight':'ripple',relight?'Relight':'Video edit',labels,!w?.source?0:running(w)?2:w?.result?3:owner.mode==='image'?1:ready?2:1,w?.result);
   }else if(mode==='panorama'){
     w=owner.panorama;const state=w?.state||{};
-    view=flow('camera','Change camera angle',['Source','Camera','Video','Result'],!state.source?0:running(w)?(state.cameraReviewed?2:1):state.result?3:state.cameraReviewed?2:1,state.result);
+    if(state.productOrbit)view=flow('camera','Product orbit',['Source','Arc','Render','Result'],!state.source?0:running(w)?2:state.result?3:1,state.result);
+    else view=flow('camera','Change camera angle',['Source','Camera','Video','Result'],!state.source?0:running(w)?(state.cameraReviewed?2:1):state.result?3:state.cameraReviewed?2:1,state.result);
   }else if(mode==='outpaint'){
     w=owner.outpaint;view=flow(mode,'Frame extension',['Source','Canvas','Generate','Result'],!w?.source?0:running(w)?2:w?.completedResult||w?.outputRef?3:1,w?.completedResult);
   }else if(mode==='extend_length'){

@@ -1,3 +1,4 @@
+import {h3QualityPopup} from './studio_h3_quality.js';
 import {renderTarget} from './studio_h3_cloud.js';
 import {VideoResolutionControl} from './studio_resolution.js';
 import {OpeningLoraControl} from './studio_opening_loras.js';
@@ -142,7 +143,7 @@ export class VideoComposer {
         const ms=studio.modelStatus;
         if(val==='seedance')return {key:'seedance',provider:true,readyOverride:true};
         if(val==='relight-ltx')return {key:'ltx_ripple'};
-        if(val==='relight-h3')return {key:'h3_ripple'};
+        if(val==='relight-h3')return {key:'h3_ripple',steps:this.ripple?.state?.h3Steps};
         if(val==='wan21')return {key:'wan21_relight',statusFiles:ms?.wan21_relight?.model_files,readyOverride:ms?.engine_ready?.wan21_relight};
         if(val==='wan2')return {key:'wan2',statusFiles:ms?.model_files?.wan2,readyOverride:ms?.engine_ready?.wan2};
         if(val==='wan')return {key:'wan',statusFiles:ms?.model_files?.wan,readyOverride:ms?.engine_ready?.wan};
@@ -155,7 +156,7 @@ export class VideoComposer {
           if(studio.cloudViewport?.()&&!studio.layoutCloud?.())return {key:'h3_viewport',provider:true,readyOverride:studio.viewportCreditStatus().state==='ready'};
           const route=studio.openjutsu?.()?'openjutsu':studio.config.workflow_mode==='camera'?'h3_camera':studio.headSwap?.()?'h3_head_swap':studio.config.workflow_mode==='viewport'?'h3_viewport':'h3';
           const statusFiles=route==='h3_camera'?ms?.h3_camera?.video?.model_files:route==='h3_head_swap'?ms?.h3_head_swap?.model_files:ms?.model_files?.[route];
-          return {key:route,statusFiles,readyOverride:ms?.engine_ready?.[route]};
+          return {key:route,statusFiles,steps:studio.config.h3_steps,readyOverride:ms?.engine_ready?.[route]};
         }
         return {key:val};
       }
@@ -163,6 +164,8 @@ export class VideoComposer {
     this.openingLoras=new OpeningLoraControl(studio,tools);
     this.viewportGuide=this.popup('viewport-guide','Viewport video guide',composerIcons.video,studio.$('viewport-guide-setting'));
     recipeTools.append(this.viewportGuide);
+    this.qualityPopup=h3QualityPopup(studio.$('h3-steps-setting'));
+    recipeTools.append(this.qualityPopup);
     const outputTools=document.createElement('div');outputTools.className='zc-tool-group';outputTools.setAttribute('role','group');outputTools.setAttribute('aria-label','Video size and length');tools.append(outputTools);
     const nativeQuality=studio.$('quality-setting');
     this.resolution=this.popup('resolution','Resolution',composerIcons.size,nativeQuality);outputTools.append(this.resolution);
@@ -377,6 +380,7 @@ export class VideoComposer {
     }
     this.openingLoras.sync(stage);
     this.syncWorkflow();
+    this.qualityPopup.sync(s.config.h3_steps,stage!=='video'||s.$('h3-steps-setting').hidden||!!cloud);
     this.resolution.hidden=false;this.settings.hidden=stage!=='video'||['relight','camera'].includes(s.config.workflow_mode);this.audio.hidden=s.$('audio-settings').hidden||stage!=='video';
     const size=this.sizeControl.sync(),sizeContext=this.sizeControl.context();
     if(!this.openAIQuality){

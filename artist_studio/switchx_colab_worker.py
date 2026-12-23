@@ -24,8 +24,8 @@ from urllib.request import Request, urlopen
 from zipfile import ZIP_STORED, ZipFile
 
 
-ZURA_COMMIT = "3733bcde35420aaba2f9fd212298965e0994a190"
-COMFY_COMMIT = "d26f67f3b9b4dc05fab19ad385b17d2c2886303c"
+ZURA_COMMIT = "e67d27a3edca1a2fa223fa5bb00718efcc91d447"
+COMFY_COMMIT = "a75193d3fb7218b5bc53d8be6f2542a6cbcc5def"
 DEPTH_PACK_COMMIT = "c2655d2970d810d8a3d71deed204cdf416b66132"
 TERMINALS = {"ZuraSwitchXDeliver", "ZuraSwitchXDeliverSegments", "ZuraSaveProRes4444"}
 NODES = {
@@ -34,7 +34,7 @@ NODES = {
     "H3ReferenceAudio", "H3ReferenceVideo", "ImageScale", "KSamplerSelect",
     "LoadAudio", "LoadImage", "LoadVideo", "LoraLoaderModelOnly", "MiniMaxH3AddGuide",
     "MiniMaxH3ContextWindows", "MiniMaxH3FunControlNetApply", "MiniMaxH3ReferenceToVideo",
-    "MiniMaxH3SigmaShift", "ModelAttentionBackend", "BlockSparseAttention", "ModelPatchLoader", "RandomNoise",
+    "MiniMaxH3SigmaShift", "ModelAttentionBackend", "ModelPatchLoader", "RandomNoise",
     "SamplerCustomAdvanced", "TrimAudioDuration", "UNETLoader", "VAEDecode", "VAEDecodeAudio",
     "VAEEncode", "VAELoader", "Video Slice", "ZuraComfyLinkRateAudio", "ZuraH3LockReferenceAudio",
     "ZuraH3SourceStructure", "ZuraSwitchXGuide", "ZuraSwitchXNativeReference",
@@ -56,6 +56,11 @@ DEPTH_REPOSITORY = "depth-anything/Depth-Anything-V2-Large"
 DEPTH_FILENAME = "depth_anything_v2_vitl.pth"
 DEPTH_KEY = ("aux_checkpoints", DEPTH_REPOSITORY + "/" + DEPTH_FILENAME)
 RECIPES = ("h3_reference_core", "h3_control", "switchx_face_refine", "switchx_colab_depth")
+# This file is transferred to the pinned VM as a standalone program.
+REF2VA = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+REF2VA_SHA256 = "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779"
+TURBO = "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+TURBO_SHA256 = "08cfe946033af7d27719b964b6e0a0e50c32138daabbd6ce4137e23df6bf9980"
 
 
 def progress(message):
@@ -68,6 +73,21 @@ def relative_name(value):
             or any(p in ("", ".", "..") for p in value.split("/"))):
         raise ValueError("Expected a relative file name inside the shot.")
     return str(PurePosixPath(value))
+
+
+def validate_h3_stack(graph):
+    """Reject stale SwitchX graphs before packaging or unpacking a shot."""
+    models = [n["inputs"].get("unet_name") for n in graph.values() if n["class_type"] == "UNETLoader"]
+    adapters = [n["inputs"].get("lora_name") for n in graph.values() if n["class_type"] == "LoraLoaderModelOnly"]
+    if models and models != [REF2VA]:
+        raise ValueError("Rebuild the SwitchX graph with the current MiniMax H3 Ref2VA model.")
+    for node in graph.values():
+        if node["class_type"] == "BasicScheduler":
+            steps = node["inputs"].get("steps")
+            if type(steps) is not int or not (10 <= steps <= 15 or steps == 40):
+                raise ValueError("Choose 10–15 SwitchX steps with Turbo or 40 without it.")
+            if adapters != ([] if steps == 40 else [TURBO]):
+                raise ValueError("Rebuild SwitchX with the matching LightX2V Turbo setting.")
 
 
 def validate_graph(graph):
@@ -92,6 +112,7 @@ def validate_graph(graph):
             raise ValueError("Unexpected SwitchX depth checkpoint.")
     if len(terminals) != 1 or not media:
         raise ValueError("SwitchX requires one video export and shot media.")
+    validate_h3_stack(graph)
     return terminals[0], media
 
 
@@ -142,6 +163,72 @@ def prepared_runtime(work, depth):
     return comfy, zura, python
 
 
+# The single-use VM must use the same protected-edge logic as Studio. Remove
+# this compatibility patch once the pinned public runtime contains the fix.
+STRUCTURE_BEFORE = "3f9ab3332476f90f15ecf8538f99fc96c7a0db017bd23d371503b94b6c79e9ed"
+STRUCTURE_AFTER = "1687254de37c2f93b0fd724493db24c57a9dcf0c0e9b31a412579af1f643c7a8"
+
+
+def _update_structure(path):
+    source = path.read_text(encoding="utf-8")
+    if hashlib.sha256(source.encode()).hexdigest() != STRUCTURE_BEFORE:
+        raise RuntimeError("The SwitchX node does not match the pinned Colab runtime.")
+    original = '''            # A zero edit mask fixes the original illumination. Allow the joint
+            # prediction to relight protected interiors while retaining their structure.
+            result = {**result, "noise_mask": NestedTensor((video.clamp_min(0.45), audio))}
+'''
+    replacement = '''            coverage = latent_coverage(replace, video.shape)
+            result = {**result, "noise_mask": NestedTensor((relight_mask(video, coverage), audio))}
+'''
+    helper = '''def relight_mask(video, coverage):
+    """Keep moving foreground detail editable for light, without reopening the whole silhouette."""
+    # The replacement mask opens an entire 32 px patch for a 17-frame chunk if
+    # any pixel needs an edit. Restore predominantly kept 16 px cells in their
+    # actual one/four-frame VAE bins. Leave mixed contours free to shed the
+    # old background, and keep the existing 45% relighting allowance inside.
+    support = ((coverage.to(video) - .65) / .33).clamp(0, 1)
+    support = support.square() * (3 - 2 * support)
+    return torch.minimum(video[:, :1], 1 - .55 * support).clamp_min(.45).expand_as(video)
+
+
+'''
+    updated = source.replace(original, replacement).replace("def mask_weights(", helper + "def mask_weights(")
+    if hashlib.sha256(updated.encode()).hexdigest() != STRUCTURE_AFTER:
+        raise RuntimeError("The SwitchX moving-edge update did not match Studio.")
+    path.write_bytes(updated.encode())
+
+
+def stage_runtime(comfy, zura, work, depth):
+    """Apply the small mask update only in a temporary, pinned runtime copy."""
+    nodes = work / "custom_nodes"
+    staged = nodes / zura.name
+    archive = work / "zura-runtime.zip"
+    subprocess.run(["git", "-C", str(zura), "archive", "--format=zip", "-o", str(archive), ZURA_COMMIT],
+                   timeout=60, check=True)
+    with ZipFile(archive) as files:
+        files.extractall(staged)
+    _update_structure(staged / "artist_studio" / "switch_x_structure.py")
+    if depth:
+        aux = "comfyui_controlnet_aux"
+        (nodes / aux).symlink_to(comfy / "custom_nodes" / aux, target_is_directory=True)
+    return staged
+
+
+def _switchx_core(catalogue):
+    # The v1.8.0 VM has source-clock delivery but its default H3 recipe uses a
+    # different checkpoint. Use only its exact Ref2VA pin and the two VAEs and
+    # text encoder. The standalone worker carries its own LightX2V recipe.
+    core = catalogue["h3_reference_core"]
+    refs = [f for f in catalogue["director_hosted_h3"]["files"] if f["filename"] == REF2VA]
+    if len(refs) != 1 or refs[0]["folder"] != "diffusion_models" or refs[0]["sha256"] != REF2VA_SHA256:
+        raise ValueError("Unverified SwitchX Ref2VA checkpoint.")
+    turbo = dict(folder="loras", filename=TURBO, repo="lightx2v/Minimax-h3-Turbo",
+                 revision="3ec17a324ced54151364f24f8b5fb6bf7e26414f", remote_path=TURBO,
+                 size_bytes=1956193000, sha256=TURBO_SHA256)
+    shared = [item for item in core["files"] if item["folder"] in ("text_encoders", "vae")]
+    catalogue["h3_reference_core"] = {**core, "name": "SwitchX Ref2VA", "files": [*refs, *shared, turbo]}
+
+
 def load_catalog(zura):
     # model_downloads supports standalone catalogue use; no ComfyUI registration here.
     sys.path.insert(0, str(zura))
@@ -149,6 +236,7 @@ def load_catalog(zura):
         spec = importlib.util.spec_from_file_location("switchx_catalog", zura / "artist_studio/model_downloads.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        _switchx_core(module.CATALOG)
         # The pinned aux pack otherwise downloads this optional file from moving main.
         module.CATALOG["switchx_colab_depth"] = {
             "name": "Depth Anything V2 Large", "gated": False, "note": "Optional SwitchX depth guide.",
@@ -211,7 +299,17 @@ def install_models(graph, zura, comfy, drive_root):
     for item in items:
         dest = models / item["folder"] / item["filename"]
         cached = cache / item["folder"] / item["filename"] if cache else None
-        if not dest.exists() and cached and cached.is_file():
+        if dest.is_file():
+            # The pinned catalogue recognises installed files by size. A stale
+            # same-size weight on an operator-prepared VM must fail closed.
+            progress(f"Checking {item['filename']} on the runtime")
+            digest = hashlib.sha256()
+            with dest.open("rb") as reader:
+                for block in iter(lambda: reader.read(8 * 1024**2), b""):
+                    digest.update(block)
+            if dest.stat().st_size != item["size_bytes"] or digest.hexdigest() != item["sha256"]:
+                raise RuntimeError(f"Checksum mismatch for installed {item['filename']}. Check the prepared runtime.")
+        elif cached and cached.is_file():
             dest.parent.mkdir(parents=True, exist_ok=True)
             digest = hashlib.sha256()
             progress(f"Reading {item['filename']} from Drive")
@@ -262,11 +360,12 @@ def api(base, route, payload=None):
         raise RuntimeError(f"ComfyUI {route}: {exc.read(4000).decode(errors='replace')}") from exc
 
 
-def start_server(comfy, python, inputs, output, work, log):
+def start_server(comfy, python, inputs, output, work, log, *, staged=False):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    proc = subprocess.Popen([str(python), "main.py", "--listen", "127.0.0.1", "--port", str(port),
+    paths = ["--base-directory", str(work), "--models-directory", str(comfy / "models")] if staged else []
+    proc = subprocess.Popen([str(python), "main.py", *paths, "--listen", "127.0.0.1", "--port", str(port),
                              "--input-directory", str(inputs), "--output-directory", str(output),
                              "--temp-directory", str(work), "--disable-auto-launch"],
                             cwd=comfy, stdout=log, stderr=subprocess.STDOUT,
@@ -383,10 +482,15 @@ def main(root=Path("/content")):
         inputs, output, logfile = job / "inputs", job / "output", job / "comfy.log"
         graph, terminal = read_bundle(root / "input.zip", inputs)
         kinds = {node["class_type"] for node in graph.values()}
-        comfy, zura, python = prepared_runtime(root / "switchx-runtime", "DepthAnythingV2Preprocessor" in kinds)
+        depth = "DepthAnythingV2Preprocessor" in kinds
+        comfy, zura, python = prepared_runtime(root / "switchx-runtime", depth)
+        relight = any(node["class_type"] == "ZuraSwitchXProtectedLatent"
+                      and node["inputs"].get("allow_relight", True) for node in graph.values())
+        if relight:
+            zura = stage_runtime(comfy, zura, job, depth)
         progress("Starting ComfyUI on the runtime")
         with logfile.open("wb") as log:
-            proc, base = start_server(comfy, python, inputs, output, job, log)
+            proc, base = start_server(comfy, python, inputs, output, job, log, staged=relight)
             try:
                 wait_ready(base, proc, logfile, kinds)
                 install_models(graph, zura, comfy, root / "drive/MyDrive")

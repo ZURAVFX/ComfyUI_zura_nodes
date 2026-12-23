@@ -170,7 +170,7 @@ class CameraStageTests(fixtures.unittest.IsolatedAsyncioTestCase):
                 await c.action(p,'animate',{'request_key':str(uuid.uuid4())})
                 self.assertEqual(stages,['design','h3'])
                 self.assertEqual(p['opening_approval'],'look')
-                self.assertEqual(p['actions'][-1]['h3_preset'],'camera_ref2va_8step')
+                self.assertEqual(p['actions'][-1]['h3_preset'],'camera_ref2va_10step')
                 self.assertEqual(q.put.call_count,2)
 
     async def test_camera_direction_invalidates_previous_frame(self):

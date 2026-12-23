@@ -9,17 +9,60 @@ class StudioOpenJutsuTests(fixtures.unittest.TestCase):
         c = s.clean_config({"engine": "h3"})
         self.assertEqual(c["h3_character_method"], "control")
 
-    def test_experiment_is_eight_steps_and_has_no_enhancement_handoff(self):
+    def test_old_settings_migrate_to_ten_steps_without_enhancement_handoff(self):
         c = s.clean_config({"engine": "h3", "h3_character_method": "openjutsu",
                             "resolution": 1920, "delivery_mode": "enhanced1080", "quality": "detailed"})
         self.assertEqual(c["delivery_mode"], "native")
-        self.assertEqual(c["h3_steps"], 8)
+        self.assertEqual(c["h3_steps"], 10)
         self.assertEqual(c["quality"], "fast")
         self.assertFalse(s._needs_h3_reference_stage({"config": c}, {}))
+
+    def test_quality_roundtrips_for_h3_video_workflows(self):
+        for workflow, method in (("swap", "openjutsu"), ("swap", "control"), ("viewport", "control"),
+                                 ("motion", "control"), ("relight", "control"), ("camera", "control")):
+            for saved, expected in ((0, 10), (8, 10), (11, 11), (15, 15), (16, 15), (40, 40)):
+                with self.subTest(workflow=workflow, method=method, steps=saved):
+                    c = s.clean_config({"engine": "h3", "workflow_mode": workflow,
+                                        "h3_character_method": method, "h3_steps": saved})
+                    self.assertEqual(c["h3_steps"], expected)
+                    self.assertEqual(c["quality"], "detailed" if expected == 40 else "fast")
+                    self.assertEqual(s.clean_config(c), c)
 
     def test_experiment_does_not_leak_into_other_workflows(self):
         c = s.clean_config({"engine": "wan", "h3_character_method": "openjutsu"})
         self.assertEqual(c["h3_character_method"], "control")
+
+    def test_queue_and_history_use_the_saved_quality_without_rebuilding_the_mask(self):
+        import asyncio
+        import sys
+        import types
+        from unittest.mock import AsyncMock, Mock, patch
+
+        for steps in (10, 14, 40):
+            with self.subTest(steps=steps):
+                p = fixtures.SharedEngineTests().project()
+                p["config"] = s.clean_config({**p["config"], "engine": "h3", "h3_character_method": "openjutsu"})
+                p["approval"] = p["prepared_key"] = s.prep_key(p)
+                controller = s.Studio.__new__(s.Studio)
+                controller.collect = lambda project: project
+                controller.store, controller.start_watcher = Mock(), Mock()
+                controller.server_address = "test"
+                controller.server = types.SimpleNamespace(number=0, prompt_queue=Mock(),
+                    trigger_on_prompt=lambda body: body,
+                    node_replace_manager=types.SimpleNamespace(apply_replacements=lambda graph: None))
+                execution = types.SimpleNamespace(validate_prompt=AsyncMock(return_value=(True, None, ["809"], {})))
+                with patch.dict(sys.modules, {"execution": execution}), patch.object(s, "check_asset"), \
+                     patch.object(s, "validate_selection"), patch.object(fixtures.package, "verify_review",
+                         return_value=(None, {"clip": {"frames": 72}}), create=True):
+                    controller.configure(p, {**p["config"], "h3_steps": steps})
+                    asyncio.run(controller.action(p, "h3", {"request_key": "b" * 36}))
+                graph = controller.server.prompt_queue.put.call_args.args[0][2]
+                self.assertEqual(graph["801"]["inputs"]["steps"], steps)
+                self.assertEqual("4" in graph, steps != 40)
+                self.assertIn("reviewed_mask", graph)
+                self.assertEqual(p["actions"][-1]["h3_steps"], steps)
+                self.assertEqual(p["actions"][-1]["h3_preset"], f"openjutsu_{steps}step")
+                self.assertEqual(p["actions"][-1]["expected_frames"], 73)
 
     def test_unknown_methods_are_rejected(self):
         with self.assertRaises(ValueError):

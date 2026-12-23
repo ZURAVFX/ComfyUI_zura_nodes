@@ -7,7 +7,8 @@ import {PlateSurface} from './studio_plate_surface.js';
 import {aeFrameConfig} from './studio_ae_frame_contract.js';
 import {workspaceStorage} from './studio_storage.js';
 import {platePrompt,platePromptDrafts,savePlatePrompt} from './studio_plate_prompts.js';
-import {rippleStudioProcessingSize,rippleStudioValidation,ltxFirstFrameNotice} from './studio_ripple_recipes.js';
+import {rippleStudioProcessingSize,rippleStudioValidation,rippleStudioPackage,ltxFirstFrameNotice} from './studio_ripple_recipes.js';
+import {h3Steps} from './studio_h3_quality.js';
 import {megapixelMaximum,resolutionSize,sourceMegapixelLimit,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 import {paintLayerRequest} from './paintout_studio/paintout_editor.js';
 
@@ -30,7 +31,7 @@ export class PlateWorkspace{
     return this.action==='remove'&&!!state?.source&&state.plateRemoveEngine==='h3_fill';
   }
   videoModelChoices(){
-    if(this.action==='remove')return this.legacyH3Remove()?[['h3_fill','MiniMax H3 · saved legacy draft']]:[['remove','LTX 2.5 · Refined clean']];
+    if(this.action==='remove')return this.legacyH3Remove()?[['h3_fill','MiniMax H3 · saved draft']]:[['remove','LTX 2.5 · Refined clean']];
     return [['ltx','LTX 2.5'],['h3_fill','MiniMax H3'],['h3','MiniMax H3 · Keyframes']];
   }
   editModel(shared=this.runner?.sharedMode){
@@ -49,6 +50,16 @@ export class PlateWorkspace{
     this.primary.message(ltxFirstFrameNotice(this.primary.state.startFrame));return false;
   }
   h3Masked(){return (this.action==='remove'||!this.hostedEdit)&&this.videoModel()==='h3_fill';}
+  localH3Quality(){
+    if(this.legacyH3Remove())return !this.inline;
+    return !this.inline&&!this.hostedEdit&&!this.privateActive()&&!this.runner?.sharedMode&&!this.sharedActive()&&
+      ['h3','h3_fill'].includes(this.videoModel());
+  }
+  videoPackage(model=this.videoModel()){
+    const state=this.primary.state,reference=this.h3Reference();
+    return rippleStudioPackage({engine:model,plateAction:this.action,plateH3Fill:model==='h3_fill',steps:state.plateH3Steps,
+      plateH3Reference:reference?.file,plateH3ReferenceFrame:reference?.frame,startFrame:state.startFrame,frameCount:state.frameCount});
+  }
   canUseReplaceMatte(){
     return this.action==='replace'&&this.videoModel()==='h3'&&!this.hostedEdit&&!this.runner?.privateMode&&!this.runner?.sharedMode;
   }
@@ -117,6 +128,7 @@ export class PlateWorkspace{
       const primary=o.paintout;primary.state.plateAction=action;
       this.paintAutoOpen=this.propagation();
       if(this.legacyH3Remove()){
+        primary.state.plateH3Steps=h3Steps(primary.state.plateH3Steps);
         this.applyPrompt();this.checkVideoModels();primary.save();primary.render();o.videoComposer?.syncWorkflow();
         return;
       }
@@ -143,6 +155,7 @@ export class PlateWorkspace{
   attach(w){
     if(!w||this.primary===w)return;this.primary=w;w.plate=this;
     if(w.state.plateAction&&actions.some(([id])=>id===w.state.plateAction))this.action=w.state.plateAction;
+    if(w.state.plateRemoveEngine==='h3_fill')w.state.plateH3Steps=h3Steps(w.state.plateH3Steps);
     w.state.plateScale=Number(w.state.plateScale)||1;
     const doc=w.page.ownerDocument;
     const nativeToolbar=w.editor.viewerToolbar;
@@ -376,6 +389,7 @@ export class PlateWorkspace{
     const start=w.state.startFrame,end=start+w.state.frameCount,eligible=w.state.anchors.filter(a=>a.file&&a.enabled!==false&&a.frame>=start&&a.frame<end),selected=w.state.anchors[w.selected];
     const anchors=masked?[]:!this.partnerActive()&&engine==='ltx'?[eligible.find(a=>a===selected&&a.frame===start)||eligible.find(a=>a.frame===start)].filter(Boolean):eligible;
     const config={engine,source:w.state.source,startFrame:start,frameCount:w.state.frameCount,sequenceFps:w.fps(),...size,resolutionMode:'plate',anchors:anchors.map(a=>({...a})),prompt:w.$('prompt').value,seed:Number(w.state.seed)||42,outputMode:'SDR video',sourceColour:w.state.sourceColour,detectedSourceColour:w.sourceInfo?.resolved_colour||'',plateAction:this.action,savePrefix:'ZURA STUDIO/plate'};
+    if(this.localH3Quality())config.steps=h3Steps(w.state.plateH3Steps);
     if(this.partnerActive()){
       config.platePartner=this.partnerActive();config.width=w.sourceInfo?.width;config.height=w.sourceInfo?.height;
       config.seed=Number(w.state.seed??42);config.resolutionMode='source';

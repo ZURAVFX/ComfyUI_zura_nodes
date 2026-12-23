@@ -1,3 +1,4 @@
+import {H3_TURBO} from '../web/studio_h3_quality.js';
 import assert from 'node:assert/strict';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 
@@ -16,6 +17,7 @@ let storage={};const localStorage={getItem:key=>storage[key]||null,setItem:(key,
 Object.assign(globalThis,{window,document,localStorage,createImageBitmap:async()=>({width:1001,height:563,close(){}})});
 const info=Object.fromEntries(['ImageScale','ImageFromBatch','TrimAudioDuration','MiniMaxH3AddGuide','LTXVAudioVAEEncode','SolidMask','SetLatentNoiseMask'].map(type=>[type,{input:{required:{}}}]));
 for(const engine of DIRECTOR_ENGINES)for(const node of Object.values(buildDirectorGraph({engine:engine.id,prompt:'Test',width:960,height:544,frames:engine.defaultFrames,steps:8,seed:0,clips:[]})))info[node.class_type]={input:{required:{}}};
+info.LoraLoaderModelOnly.input.required.lora_name=[[H3_TURBO]];
 info.UNETLoader.input.required.unet_name=[[FRAME_VIDEO_MODELS.model,LTX_FRAME_VIDEO_MODELS.model]];
 info.CLIPLoader.input.required.clip_name=[[FRAME_VIDEO_MODELS.text,LTX_FRAME_VIDEO_MODELS.text]];
 info.VAELoader.input.required.vae_name=[[FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae,LTX_FRAME_VIDEO_MODELS.videoVae,LTX_FRAME_VIDEO_MODELS.audioVae]];
@@ -273,11 +275,23 @@ ui.draft.clips=originalClips;ui.render();
 }
 const clips=structuredClone(ui.draft.clips),modelElement=ui.$('model');
 ui.$('engine').value='h3';ui.$('engine').onchange();assert.equal(ui.draft.engine,'h3');assert.deepEqual(ui.draft.clips,clips);assert.equal(ui.$('model'),modelElement);assert.equal(ui.draft.steps,8);assert.equal(ui.$('steps'),null);
+assert.equal(ui.config().steps,10);
+const h3Range=ui.h3Quality.querySelector('input');
+h3Range.value='16';h3Range.onchange();
+assert.equal(ui.config().steps,40);
+assert.equal(ui.config().turbo,false);
+ui.deploymentMode=true;
+assert.equal(ui.config().steps,8);
+assert.equal(ui.config().turbo,undefined);
+ui.deploymentMode=false;
+assert.equal(ui.config().steps,40);
+h3Range.value='13';h3Range.onchange();
+assert.equal(ui.config().steps,13);
 ui.$('engine').value='ltx';ui.$('engine').onchange();assert.deepEqual(ui.draft.clips,clips);
 ui.$('playhead-frame').value=31;ui.$('playhead-frame').onchange();assert.equal(ui.draft.playhead,31);
 ui.$('timeline-body').onclick({target:ui.$('timeline-body'),clientX:480});assert.equal(ui.draft.playhead,Math.round(ui.draft.frames/2));
 let pickerClicks=0;ui.$('image-file').click=()=>pickerClicks++;ui.$('timeline-body').ondblclick({target:ui.$('timeline-body'),clientX:14});assert.equal(ui.draft.playhead,0);assert.equal(pickerClicks,1);
-ui.save();const restored=new DirectorWorkspace(owner);assert.deepEqual(restored.draft.clips,ui.draft.clips);assert.equal(restored.draft.engine,'ltx');assert.equal(restored.config().outputWidth,1002);restored.dispose();
+ui.save();const restored=new DirectorWorkspace(owner);assert.deepEqual(restored.draft.clips,ui.draft.clips);assert.equal(restored.draft.engine,'ltx');assert.equal(restored.localH3Steps,13);assert.equal(restored.config().outputWidth,1002);restored.dispose();
 ui.draft.prompt='A camera move';ui.draft.seed=0;ui.save();
 // History attaches media on demand and keeps the displayed row stable across control changes.
 ui.items=[{file:{filename:'existing.mov'}}];ui.render();

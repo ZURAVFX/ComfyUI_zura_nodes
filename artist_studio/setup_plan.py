@@ -15,9 +15,12 @@ COMPOSITES = {
     "h3_reference_fast": ["h3_reference_core"],
     "h3_viewport_union_quality": ["h3_reference_core", "h3_control"],
     "h3_viewport_union_fast": ["h3_reference_core", "h3_control"],
+    "h3_viewport_union_full": ["h3_reference_core_full", "h3_control"],
     "h3_camera_video": ["h3_reference_core", "h3_crossview"],
+    "h3_camera_video_full": ["h3_reference_core_full", "h3_crossview"],
 }
 BASENAME_PROFILES = frozenset({
+    "h3_plate_fill_full", "h3_ripple_full", "h3_ripple_fill", "h3_ripple_fill_full",
     "ltx_alpha", "ltx_ripple", "h3_ripple", "h3_plate_fill", "interpolation_film", "ltx_paint_vfx",
     "relayvsr_x2", "relayvsr_x2_bf16", "seedvr2_7b_x2",
     "ltx25_latent_x2", "ltx25_tiled_x2", "ltx25_hdr_refine_x2",
@@ -27,8 +30,8 @@ PROFILES = frozenset({
     *COMPOSITES,
     "flux3_klein", "flux3_klein_bf16", "flux2_klein_9b", "flux2_klein_9b_bf16",
     "qwen2511", "qwen21", "zimage_turbo", "flux2_dev", "ph3_image_edit",
-    "h3_camera_still", "h3_frames", "h3_extend_turbo", "h3_extend_quality", "fasth3_draft",
-    "h3_first_last", "h3_reference_core", "h3_control", "h3_crossview",
+    "h3_camera_still", "h3_frames", "h3_extend_turbo", "h3_extend_quality",
+    "h3_reference_core_full", "h3_first_last_full", "h3_first_last", "h3_reference_core", "h3_control", "h3_crossview",
     "wan21_relight", "audio_stems", "ltx_director", "hdr_sdr", "hdr_native",
 })
 ALIASES = {
@@ -105,7 +108,7 @@ def _manifest(profile):
 
 
 def _loader_name(profile, name, names):
-    exact_first = profile in ("h3_first_last", "h3_extend_turbo", "h3_extend_quality") or profile.startswith("paintout_")
+    exact_first = profile in ("h3_first_last", "h3_first_last_full", "h3_extend_turbo", "h3_extend_quality") or profile.startswith("paintout_")
     if not exact_first and profile not in BASENAME_PROFILES:
         return name
     if exact_first and name in names:
@@ -149,7 +152,7 @@ def _resolve(profile, item, roots, names, destinations):
             continue
         if selected not in names or not S_ISREG(stat.st_mode):
             return "unverified", "ComfyUI cannot select this file. Refresh the model list.", path
-        if (profile == "h3_first_last" and item["folder"] == "vae" and name == native._H3_VAE_NAME):
+        if (profile in ("h3_first_last", "h3_first_last_full") and item["folder"] == "vae" and name == native._H3_VAE_NAME):
             receipt = native._director_receipt(roots, {"vae": names})
             if not receipt:
                 return "unverified", "Check for conflicting or unsupported Director video decoders.", path

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -251,6 +252,54 @@ class Recipes(unittest.IsolatedAsyncioTestCase):
                     client.upload.assert_not_called()
                 finally:
                     jobs.staged.pop(identity)[0]["temp"].cleanup()
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_fractional_delivery_after_rounded_worker_export(self):
+        # Comfy's native SaveVideo can write 23.976 for a 24000/1001 plate.
+        rate = Fraction(24000, 1001)
+        count = 17
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folders = types.SimpleNamespace(get_input_directory=lambda: tmp, get_output_directory=lambda: tmp)
+            source, result = root / "original.mov", root / "worker.mov"
+            ffmpeg = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i"]
+            subprocess.run(
+                ffmpeg + ["testsrc2=s=160x96:r=24000/1001", "-f", "lavfi", "-i",
+                          "sine=frequency=400:sample_rate=48000", "-t", "1", "-c:v", "libx264",
+                          "-bf", "0", "-c:a", "pcm_s16le", str(source)],
+                check=True,
+            )
+            subprocess.run(
+                ffmpeg + ["testsrc2=s=160x96:r=2997/125", "-frames:v", str(count), "-c:v",
+                          "prores_ks", "-profile:v", "4", "-pix_fmt", "yuv444p10le", str(result)],
+                check=True,
+            )
+            with patch.dict(sys.modules, {"folder_paths": folders}):
+                graph = full(source=str(source), width=160, height=96, start=0, count=count, fps=float(rate))
+                _, digest = plate._prepare(graph, root)
+                output = plate._deliver(result, {"plate": graph, "source": digest})
+                master, preview = output["images"]
+                for item in (master, preview):
+                    with av.open(str(root / item["subfolder"] / item["filename"])) as movie:
+                        self.assertEqual(movie.streams.video[0].average_rate, rate)
+                        pts = [f.pts * f.time_base for f in movie.decode(video=0)]
+                        self.assertEqual(pts, [i / rate for i in range(count)])
+                        audio = movie.streams.audio[0]
+                        self.assertAlmostEqual(float(audio.duration * audio.time_base), float(count / rate), delta=0.001)
+
+                # Delay just frame five by half a frame. Duration, count and
+                # average rate still match the expected source exactly.
+                uneven = root / "uneven.mov"
+                subprocess.run(
+                    ffmpeg + ["testsrc2=s=160x96:r=24000/1001", "-vf",
+                              r"settb=1/24000,setpts=PTS+500*eq(N\,5)", "-frames:v", str(count),
+                              "-fps_mode", "passthrough", "-enc_time_base", "1:24000",
+                              "-video_track_timescale", "24000", "-c:v", "prores_ks",
+                              "-profile:v", "4", "-pix_fmt", "yuv444p10le", str(uneven)],
+                    check=True,
+                )
+                with self.assertRaisesRegex(ValueError, "uneven frame timing"):
+                    plate._deliver(uneven, {"plate": graph, "source": digest})
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_silent_trim_and_local_master(self):

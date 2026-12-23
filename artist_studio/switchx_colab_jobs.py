@@ -12,8 +12,7 @@ from time import time
 import uuid
 from zipfile import ZIP_STORED, ZipFile
 
-# Remote runtime loads the same reviewed recipes and custom nodes as this release.
-RECIPE_COMMIT = "3733bcde35420aaba2f9fd212298965e0994a190"
+from .switchx_colab_worker import ZURA_COMMIT, validate_h3_stack
 
 MEDIA_FIELDS = {
     "LoadImage": ("image",), "LoadAudio": ("audio",), "LoadVideo": ("file",),
@@ -22,7 +21,7 @@ MEDIA_FIELDS = {
     "ZuraSwitchXDeliverSegments": ("source", "audio_file"),
 }
 CLASSES = set(MEDIA_FIELDS) | set("""
-UNETLoader LoraLoaderModelOnly ModelAttentionBackend BlockSparseAttention MiniMaxH3SigmaShift CLIPLoader VAELoader
+UNETLoader LoraLoaderModelOnly ModelAttentionBackend MiniMaxH3SigmaShift CLIPLoader VAELoader
 MiniMaxH3ReferenceToVideo MiniMaxH3AddGuide ImageScale H3ReferenceAudio H3ReferenceVideo
 GetVideoComponents TrimAudioDuration EmptyAudio AudioConcat BasicScheduler KSamplerSelect
 BasicGuider RandomNoise SamplerCustomAdvanced VAEDecode VAEDecodeAudio CreateVideo ZuraSaveProRes4444
@@ -94,6 +93,7 @@ def validate(prompt, input_root):
     if (len(finals) != 1 or "MiniMaxH3ReferenceToVideo" not in kinds or
             not media or not ({"ZuraSwitchXGuide", "ZuraSwitchXNativeReference", "LoadVideo"} & kinds)):
         raise ValueError("Choose a native or mask-guided SwitchX render.")
+    validate_h3_stack(prompt)
     return media
 
 
@@ -105,7 +105,7 @@ def write_atomic(path, data):
 
 def prepare(folder, prompt, media, cancelled):
     with ZipFile(folder / "input.zip", "w", ZIP_STORED, allowZip64=True) as archive:
-        archive.writestr("manifest.json", json.dumps({"workflow": prompt, "repo_commit": RECIPE_COMMIT}))
+        archive.writestr("manifest.json", json.dumps({"workflow": prompt, "repo_commit": ZURA_COMMIT}))
         for relative, path in media.items():
             with path.open("rb") as src, archive.open("inputs/" + relative, "w", force_zip64=True) as out:
                 while chunk := src.read(4 * 1024 * 1024):

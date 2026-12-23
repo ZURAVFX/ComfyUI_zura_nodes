@@ -5,6 +5,8 @@ import re
 
 from aiohttp import web
 
+from .h3_quality import h3_steps
+
 from .switch_x_graph import (
     CONTROL, FAST_NATIVE_REFERENCE_SIDE, FAST_REFERENCE_SIDE, FAST_RENDER_SIDE,
     context_budget, context_windows, generation_graph, megapixel_size, model_length,
@@ -83,9 +85,7 @@ def build(config):
     ):
         raise ValueError(f"Pin each look to a source frame between 0 and {total - 1}.")
     seed = int(config.get("seed", 42))
-    steps = int(config.get("steps", 8))
-    if steps not in (8, 10, 40):
-        raise ValueError("Choose 8, 10 or 40 steps for OmniRef.")
+    steps = h3_steps(config.get("steps"))
     if len(set(pins.values())) != len(pins):
         raise ValueError("Pin one appearance reference per source frame.")
     instruction = config.get("prompt", "").strip()
@@ -115,7 +115,7 @@ def build(config):
         ))
         reference_side = min(FAST_REFERENCE_SIDE, side) if faster_segments else 0
         graph = {}
-        shared = {"model", "omni_shift", "attention", "shift", "vae", "audio_vae",
+        shared = {"model", "turbo", "attention", "shift", "vae", "audio_vae",
                   "text", "noise", "sampler", "schedule", "control_weights", "source_audio"}
         shared.update(f"ref_{i}" for i in range(len(refs)))
         previous = None
@@ -464,7 +464,8 @@ def register(routes):
             config = await request.json()
             prompt, size = await asyncio.to_thread(detail_graph, config["review"], config["megapixels"],
                                                    config.get("seconds", 4.1), config.get("performance"),
-                                                   config.get("face"), config.get("pose"), config.get("dialogue"))
+                                                   config.get("face"), config.get("pose"), config.get("dialogue"),
+                                                   steps=h3_steps(config.get("steps")))
             return web.json_response({"graph": prompt, **size})
         except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
             return web.json_response({"error": str(exc)}, status=400)

@@ -9,20 +9,21 @@ from pathlib import Path
 from collections import OrderedDict
 import threading
 
-from .omniref import CHECKPOINT, vsa
+from .h3_quality import H3_REF2VA, H3_TURBO, h3_turbo_model, h3_steps
 
 import torch
 import torch.nn.functional as F
 
 
 H3_MODELS = {
-    "h3": ("diffusion_models", CHECKPOINT),
+    "h3": ("diffusion_models", H3_REF2VA),
+    "h3_turbo": ("loras", H3_TURBO),
     "h3_text": ("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     "h3_video_vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
     "h3_audio_vae": ("vae", "minimax_h3_audio_vae_fp32.safetensors"),
     "h3_control": ("model_patches", "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"),
 }
-H3_NATIVE_NODES = ("BlockSparseAttention", "MiniMaxH3ReferenceToVideo", "MiniMaxH3AddGuide",
+H3_NATIVE_NODES = ("LoraLoaderModelOnly", "MiniMaxH3ReferenceToVideo", "MiniMaxH3AddGuide",
                    "MiniMaxH3FunControlNetApply", "MiniMaxH3SigmaShift",
                    "DepthAnythingV2Preprocessor", "GetImageRangeFromBatch", "GenjHoldToModelLength")
 H3_VIEWPORT_MODELS = {key: value for key, value in H3_MODELS.items() if key != "h3_control"}
@@ -30,7 +31,7 @@ H3_VIEWPORT_UNION_NODES = ("ModelPatchLoader", "MiniMaxH3FunControlNetApply")
 H3_VIEWPORT_NATIVE_NODES = ("MiniMaxH3ReferenceToVideo", "MiniMaxH3AddGuide",
                             "MiniMaxH3SigmaShift", "GetImageRangeFromBatch",
                             "LoadVideo", "LoadAudio", "GenjSelectClip", "GenjH3ViewportFrameData",
-                            "GetVideoComponents", "LoadImage", "UNETLoader", "BlockSparseAttention",
+                            "GetVideoComponents", "LoadImage", "UNETLoader", "LoraLoaderModelOnly",
                             "CLIPLoader", "VAELoader", "ZuraH3LockReferenceAudio", "BasicGuider",
                             "RandomNoise", "BasicScheduler", "KSamplerSelect", "SamplerCustomAdvanced",
                             "VAEDecode", "VAEDecodeAudio", "TrimAudioDuration", "ZuraSaveProRes4444",
@@ -43,18 +44,6 @@ def text_cleanup_readiness():
     import nodes
     missing = [name for name in H3_TEXT_CLEANUP_NODES if name not in nodes.NODE_CLASS_MAPPINGS]
     return {"ready": not missing, "missing_nodes": missing}
-
-
-def sampling_steps(config, fast):
-    """Zero selects the OmniRef preset default; explicit counts reach the sampler."""
-    raw = config.get("h3_steps", 0)
-    if isinstance(raw, bool):
-        raise ValueError("Choose an integer H3 step count from 4 to 80.")
-    count = int(raw)
-    if float(raw) != count or count != 0 and not 4 <= count <= 80:
-        raise ValueError("Choose an integer H3 step count from 4 to 80.")
-    return count or (8 if fast else 10)
-
 
 
 def apply_attention_backend(node, model, config):
@@ -666,11 +655,10 @@ def build_h3_viewport_graph(project):
 
 
     model = node("h3_model", "UNETLoader", unet_name=H3_MODELS["h3"][1], weight_dtype="default")
-    fast = c.get("h3_preset", "take_quality").endswith("_fast")
+    steps = h3_steps(c.get("h3_steps"))
     model = node("h3_shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=3.0)
     model = apply_attention_backend(node, model, c)
-    if c.get("h3_attention") != "sage_sol":
-        model = vsa(node, model, "h3_sparse")
+    model = h3_turbo_model(graph, model, steps)
     clip = node("h3_clip", "CLIPLoader", clip_name=H3_MODELS["h3_text"][1], type="minimax", device="default")
     vae = node("h3_vae", "VAELoader", vae_name=H3_MODELS["h3_video_vae"][1])
     audio_vae = node("h3_audio_vae", "VAELoader", vae_name=H3_MODELS["h3_audio_vae"][1])
@@ -719,7 +707,7 @@ def build_h3_viewport_graph(project):
     guider = node("h3_guider", "BasicGuider", model=model, conditioning=positive)
     noise = node("h3_noise", "RandomNoise", noise_seed=c["seed"])
     sigmas = node("h3_schedule", "BasicScheduler", model=model, scheduler="simple",
-                  steps=sampling_steps(c, fast), denoise=1.0)
+                  steps=steps, denoise=1.0)
     sampler = node("h3_sampler", "KSamplerSelect", sampler_name="euler")
     sampled = node("h3_sample", "SamplerCustomAdvanced", noise=noise, guider=guider,
                    sampler=sampler, sigmas=sigmas, latent_image=latent)
@@ -1019,7 +1007,6 @@ def build_h3_graph(project, use_cache=True, preserve_background=True):
         check_asset(project["character"])
     check_asset(project["opening_input"])
     _, manifest = verify_review(project["review"])
-    preset = c["h3_preset"]
     preview = False
     count = manifest["clip"]["frames"]
     if not 5 <= count <= 120:
@@ -1141,12 +1128,11 @@ def build_h3_graph(project, use_cache=True, preserve_background=True):
         node("h3_character", "LoadImage", image=project["character"]["file"])
     opening = node("h3_opening_size", "ImageScale", image=["h3_opening", 0], upscale_method="lanczos",
                    width=["h3_pad", 3], height=["h3_pad", 4], crop="disabled")
-    model = node("h3_model", "UNETLoader", unet_name=H3_MODELS["h3"][1], weight_dtype="default")
-    fast = preset.endswith("_fast")
+    model = node("h3_model", "UNETLoader", unet_name=H3_REF2VA, weight_dtype="default")
+    steps = h3_steps(c.get("h3_steps"))
     model = node("h3_shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=3.0)
     model = apply_attention_backend(node, model, c)
-    if c.get("h3_attention") != "sage_sol":
-        model = vsa(node, model, "h3_sparse")
+    model = h3_turbo_model(graph, model, steps)
     clip = node("h3_clip", "CLIPLoader", clip_name=H3_MODELS["h3_text"][1], type="minimax", device="default")
     vae = node("h3_vae", "VAELoader", vae_name=H3_MODELS["h3_video_vae"][1])
     audio_vae = node("h3_audio_vae", "VAELoader", vae_name=H3_MODELS["h3_audio_vae"][1])
@@ -1219,7 +1205,7 @@ def build_h3_graph(project, use_cache=True, preserve_background=True):
     guider = node("h3_guider", "BasicGuider", model=model, conditioning=positive)
     noise = node("h3_noise", "RandomNoise", noise_seed=c["seed"])
     sigmas = node("h3_schedule", "BasicScheduler", model=model, scheduler="simple",
-                  steps=sampling_steps(c, fast), denoise=1.0)
+                  steps=steps, denoise=1.0)
     sampler = node("h3_sampler", "KSamplerSelect", sampler_name="euler")
     sampled = node("h3_sample", "SamplerCustomAdvanced", noise=noise, guider=guider,
                    sampler=sampler, sigmas=sigmas, latent_image=latent)

@@ -151,9 +151,21 @@ try{
  assert.equal(workspace.state.mode,'full');
  assert.equal(workspace.$('prompt').value,'Leave the shop window empty');
  const stageBeforeLegacy=editor.stage;
- Object.assign(workspace.state,{plateRemoveEngine:'h3_fill',mode:'targeted'});
+ Object.assign(workspace.state,{plateRemoveEngine:'h3_fill',plateH3Steps:8,mode:'targeted'});
  await plate.select('remove');
- assert.equal(plate.videoModel(),'h3_fill','Existing H3 detections stay on their original engine');
+ assert.equal(plate.videoModel(),'h3_fill','Existing masked H3 drafts retain their editing mode');
+ assert.equal(workspace.state.plateH3Steps,10);
+ assert.equal(plate.config().steps,10);
+ assert.equal(plate.videoPackage(),'h3_plate_fill');
+ assert.equal(surface.h3Quality.hidden,false);
+ const quality=surface.h3Quality.querySelector('input');
+ quality.value='16';quality.dispatchEvent(new window.Event('change'));
+ assert.equal(plate.config().steps,40);
+ assert.equal(plate.videoPackage(),'h3_plate_fill_full');
+ assert.equal(editor.projectData().draft.plateH3Steps,40);
+ workspace.state.plateH3References={remove:{source,frame:workspace.state.startFrame,file:'clean.png'}};
+ assert.equal(plate.videoPackage(),'h3_ripple_fill_full');
+ assert.equal(plate.config().plateH3Reference,'clean.png');
  assert.equal(editor.stage,stageBeforeLegacy);
  assert.equal(workspace.state.anchors,anchors);
  assert.equal(workspace.state.mask,mask);
@@ -179,6 +191,7 @@ try{
  assert.equal(plate.videoModel(),'remove');
  assert.deepEqual([...surface.$('model').options].map(o=>o.value),['remove']);
  assert.equal(surface.legacyNotice.hidden,true);
+ assert.equal(surface.h3Quality.hidden,true);
  assert.equal(surface.methodLabel.hidden,false);
 }finally{workspace.close();}
 console.log('LTX Clean: Step 1 scope, mask-free graph, unchanged masked graph, independent drafts and trim/preview flow passed.');

@@ -67,6 +67,8 @@ Restart ComfyUI after setting the variables. Switching engines in Director then 
 
 Each inventory must match its own endpoint, models, nodes and scaling limits. Separate deployments can each incur storage charges even when stopped. Changing the destination requires a fresh review before upload. Existing jobs can only be checked or cancelled while their original endpoint remains configured.
 
-## Local evidence and limits
+## Verification and limits
 
-The offline tests validate the two single-engine profiles and both combined decoder variants with Comfy CLI, import the generated node pack, rebind synthetic media and exercise local FFmpeg encoding. Public repository metadata matched the pinned model hashes and sizes. The checker was also exercised against a signed-in H3 build with no deployment, using Comfy CLI 1.30.0. Tests of ready and stopped deployment records used fixtures. The inventory is a local operator attestation and must be kept current.
+The H3 (Kijai VAE) and LTX single-engine profiles each ran on a temporary private Comfy deployment. Both passed the four-frame export check and rendered a synthetic 512 × 288 timeline with image, motion and audio cues. Each ProRes 4444 master contained 101 frames at 24 fps. The one-second audio cue started at frame 24.
+
+The combined profiles were checked offline only. The test deployments do not provide a permanent service. Verify your own deployment and maintain its inventory whenever the worker or model files change.

@@ -1,14 +1,14 @@
 # H3 attention and speed
 
-## Studio 1.6.0
+## Local H3 video quality
 
-Start with eight Euler steps, simple scheduling and video/audio shifts 12 and 3. OmniRef uses VSA on eligible long sequences. Short sequences can use dense attention. Kitchen selects the dense backend. The optional Sage + Sol override has its own attention path.
+Use **Turbo** at 10 steps for the first take. The slider adds one step at a time up to 15. At the far right, **Full** runs 40 steps with the LightX2V acceleration adapter removed. Both choices keep the task adapters, framing and timing controls.
 
-## Earlier releases
+For a fair comparison, keep the seed, reference images, motion and resolution fixed. Check facial movement, lettering and texture in motion. More steps can change a performance. Setup checks the files required by the current selection.
 
-The measurements and Turbo recipes below predate OmniRef as the local default.
+## Earlier benchmarks
 
-In Studio, select **MiniMax H3 → More controls → H3 attention**. Native preserves existing projects. Comfy Kitchen changes dense attention; Sage + Sol is an experimental sparse-attention option that can change detail. Optional choices are disabled when their nodes are missing. Restart ComfyUI after installing the backend update, then reload Studio.
+The historical runs below used other adapters and sampling settings. Their timings do not predict the speed of the current presets.
 
 ## Local measurements, 13 October 2026
 

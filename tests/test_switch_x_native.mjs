@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {buildReferenceVideoGraph} from '../web/reference_video_recipes.js';
 import {nativeSwitchGraph} from '../web/switch_x_recipe.js';
 import {SwitchXWorkspace} from '../web/studio_switch_x.js';
+import {H3_REF2VA,H3_TURBO} from '../web/studio_h3_quality.js';
 import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {memoryStorage} from '../web/studio_storage.js';
 function switchWorkspace(storage=memoryStorage()){
@@ -23,7 +24,7 @@ test('tracked performance opts in to a matte without changing native or custom s
   const storage=memoryStorage();
   let w=switchWorkspace(storage);
   assert.equal(w.config.method,'native');
-  assert.equal(w.config.steps,8);
+  assert.equal(w.config.steps,10);
   assert.equal(w.$('keep-performance').hidden,false);
   w.selectMethod('environment');
   w.$('keep-performance').click();
@@ -31,19 +32,22 @@ test('tracked performance opts in to a matte without changing native or custom s
   assert.equal(w.config.structureStrength,1);
   assert.equal(w.config.whiteMeans,'keep');
   assert.equal(w.config.steps,10);
-  assert.equal(w.$('steps').value,'10');
+  assert.equal(w.quality.value,10);
   assert.equal(w.$('keep-performance').hidden,true);
   assert.match(w.$('performance-hint').textContent,/tracked matte/);
   w=switchWorkspace(storage);
   w.selectMethod('native');
-  assert.equal(w.config.steps,8);
-  for(const custom of ['40','8']){
-    w.$('steps').value=custom;w.$('steps').oninput();
+  assert.equal(w.config.steps,10);
+  for(const custom of [40,13]){
+    const input=w.quality.querySelector('input');
+    input.value=String(custom===40?16:custom);input.oninput();input.onchange();
     w.keepPerformance();
-    assert.equal(w.$('steps').value,custom);
+    assert.equal(w.quality.value,custom);
     assert.equal(w.config.steps,custom);
     w.selectMethod('environment');
+    w=switchWorkspace(storage);
     assert.equal(w.config.steps,custom);
+    assert.equal(w.quality.value,custom);
   }
   w.setSourceFile('performer.mp4');
   w.keepPerformance();
@@ -72,11 +76,22 @@ test('review import honours inverted selections and detaches guides from the pre
   w.setSourceFile('c.mov');
   assert.equal(w.config.matte,'');
   w.reset();
-  assert.equal(w.config.steps,8);
+  assert.equal(w.config.steps,10);
+  assert.equal(w.quality.value,10);
   assert.equal(w.config.structureStrength,.96);
 });
 const cfg={source:'performance.mov',refs:['carriage.jpg'],steps:8,prompt:'Edit <Video 1> using <Picture 1>.',audioMode:'source'};
 const src={duration:124/24,width:1024,height:576,hasAudio:false};
+test('local SwitchX migrates eight steps to ten and full quality removes only the adapter',()=>{
+  for(const [steps,expected] of [[8,10],['14',14],[15,15],[40,40]]){
+    const g=nativeSwitchGraph({...cfg,steps},src);
+    assert.equal(g.model.inputs.unet_name,H3_REF2VA);
+    assert.equal(g.scheduler.inputs.steps,expected);
+    assert.equal(g.turbo?.inputs.lora_name,expected===40?undefined:H3_TURBO);
+    assert.deepEqual(g.shift.inputs.model,[expected===40?'model':'turbo',0]);
+    assert.ok(!Object.values(g).some(n=>n.class_type==='BlockSparseAttention'));
+  }
+});
 test('ordinary SwitchX restores the selected output size and keeps the selected soundtrack',()=>{
   const g=nativeSwitchGraph(cfg,{...src,width:704,height:320,outputWidth:686,outputHeight:294,hasAudio:true});
   assert.deepEqual([g.restore_size.inputs.width,g.restore_size.inputs.height],[686,294]);
@@ -87,7 +102,7 @@ test('ordinary SwitchX restores the selected output size and keeps the selected 
 });
 test('the preferred visual graph is the native Ref2VA recipe',()=>{
   const expected=buildReferenceVideoGraph({model:'ref2va',speedup:'turbo',width:1024,height:576,
-    frames:124,steps:8,seed:42,images:[{file:'carriage.jpg'}],videos:[{file:'performance.mov',start:0,duration:124/24}],prompt:cfg.prompt});
+    frames:124,steps:10,seed:42,images:[{file:'carriage.jpg'}],videos:[{file:'performance.mov',start:0,duration:124/24}],prompt:cfg.prompt});
   const actual=nativeSwitchGraph(cfg,src);
   for(const key of ['model','sample','scheduler','shift','decode','guider','sampler'])
     assert.deepEqual(actual[key],expected[key]);
@@ -151,13 +166,13 @@ test('Environment Swap requests independent plate and detail rasters',()=>{
   workspace.result={wide:{master:{filename,type:'output',subfolder:'Zura SwitchX'}},cropReview,performance:cfg.source};
   assert.deepEqual(workspace.sourceRequest(),{source:cfg.source,refs:cfg.refs,method:'environment',mainMegapixels:2.1});
   assert.deepEqual(workspace.subjectRequest('track'),{plate:filename});
-  assert.deepEqual(workspace.subjectRequest('detail'),{review:cropReview,megapixels:.75,performance:cfg.source});
+  assert.deepEqual(workspace.subjectRequest('detail'),{review:cropReview,megapixels:.75,performance:cfg.source,steps:10});
   workspace.config.detailMegapixels=1.25;
   assert.equal(workspace.sourceRequest().mainMegapixels,2.1);
   assert.equal(workspace.subjectRequest('detail').megapixels,1.25);
-  const plan={...workspace.config,faceGuide:'face.mkv',poseGuide:'pose.mp4'};
+  const plan={...workspace.config,steps:40,faceGuide:'face.mkv',poseGuide:'pose.mp4'};
   workspace.result.dialogue='dialogue.wav';
-  assert.deepEqual(workspace.subjectRequest('detail',plan),{review:cropReview,megapixels:1.25,
+  assert.deepEqual(workspace.subjectRequest('detail',plan),{review:cropReview,megapixels:1.25,steps:40,
     performance:cfg.source,face:'face.mkv',pose:'pose.mp4',dialogue:'dialogue.wav'});
   assert.deepEqual(workspace.subjectRequest('track',plan),{plate:filename});
 });

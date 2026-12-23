@@ -12,6 +12,7 @@ package = types.ModuleType("zura_switch_tests")
 package.__path__ = [str(Path(__file__).resolve().parents[1] / "artist_studio")]
 sys.modules[package.__name__] = package
 routes = importlib.import_module(package.__name__ + ".switch_x_routes")
+quality = importlib.import_module(package.__name__ + ".h3_quality")
 
 
 class OneGeneration(unittest.TestCase):
@@ -43,6 +44,21 @@ class OneGeneration(unittest.TestCase):
             ),
         ):
             return routes.build(cfg)
+
+    def test_quality_applies_once_to_all_regions_and_windows(self):
+        for method, segmented in (("masked", False), ("masked", True), ("native", True), ("environment", True)):
+            for steps, expected in ((8, 10), ("13", 13), (15, 15), (40, 40)):
+                with self.subTest(method=method, segmented=segmented, steps=steps):
+                    graph = self.graph(97, method=method, refs=[], segmented=segmented, steps=steps)
+                    self.assertEqual(graph["model"]["inputs"]["unet_name"], quality.H3_REF2VA)
+                    self.assertEqual(graph["schedule"]["inputs"]["steps"], expected)
+                    self.assertEqual(graph["shift"]["inputs"]["model"], ["attention" if expected == 40 else "turbo", 0])
+                    self.assertEqual(graph["schedule"]["inputs"]["model"], ["shift", 0])
+                    adapters = [n["inputs"]["lora_name"] for n in graph.values() if n["class_type"] == "LoraLoaderModelOnly"]
+                    self.assertEqual(adapters, [] if expected == 40 else [quality.H3_TURBO])
+                    self.assertFalse(any(n["class_type"] == "BlockSparseAttention" for n in graph.values()))
+                    if method != "masked":
+                        self.assertEqual(graph["windowed_model"]["inputs"]["model"], ["shift", 0])
 
     def test_native_context_names_the_source_once_without_touching_masked_prompts(self):
         direction = "Replace the room with an olive grove."

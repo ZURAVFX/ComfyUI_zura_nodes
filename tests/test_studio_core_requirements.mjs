@@ -46,7 +46,10 @@ test('typed required packs use existing schema probes; unknown helpers do not ge
   const masks=coreVideoRequirements('remove',{},'mask');
   assert.deepEqual(masks.missingNodes,['SAM3_Detect','SAM3_VideoTrack','SAM3_TrackToMask']);
   const director=coreVideoRequirements('director',{},'h3_reference_core');
-  assert.ok(director.missingNodes.includes('VHS_LoadVideoFFmpeg'));
+  assert.ok(director.missingNodes.includes('MiniMaxH3DirectorCS'));
+  assert.ok(director.missingFiles.some(x=>x.includes('ref2va_pruned')));
+  assert.ok(director.missingFiles.some(x=>x.includes('turbo_8step')));
+  assert.ok(!coreVideoRequirements('director',{},'h3_reference_core_full').missingFiles.some(x=>x.includes('turbo_8step')));
   assert.ok(groupedSetup(['BlockifyMask','Unknown helper']).unknown.includes('Unknown helper'));
   assert.ok(groupedSetup(['Current ComfyUI-LTXVideo guide nodes']).packs.some(p=>p.name==='ComfyUI-LTXVideo'));
   assert.equal(safeSetupError('Failed: hf_abc and Bearer abc123.'),'Failed: [token hidden] and Bearer [hidden]');

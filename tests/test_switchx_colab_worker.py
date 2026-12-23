@@ -1,6 +1,8 @@
 """Colab bundle and loopback ComfyUI transport regressions. No model downloads."""
+import hashlib
 import importlib.util
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -68,6 +70,51 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(probe.call_count, 2)
             launch.assert_not_called()
 
+    def test_relight_overlay_hash_tracks_the_local_node(self):
+        path = ROOT / "artist_studio/switch_x_structure.py"
+        self.assertEqual(hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest(),
+                         worker.STRUCTURE_AFTER)
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong = Path(tmp) / "switch_x_structure.py"
+            wrong.write_bytes(b"unexpected revision")
+            with self.assertRaisesRegex(RuntimeError, "pinned Colab"):
+                worker._update_structure(wrong)
+            self.assertEqual(wrong.read_bytes(), b"unexpected revision")
+
+    def test_relight_uses_staged_nodes_and_prepared_weights(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp, patch.object(worker.subprocess, "Popen") as start:
+            root = Path(temp)
+            comfy, work = root / "ComfyUI", root / "job"
+            for staged in (True, False):
+                worker.start_server(comfy, root / "python", work / "in", work / "out", work, None, staged=staged)
+                command = start.call_args.args[0]
+                if staged:
+                    self.assertEqual(command[command.index("--base-directory") + 1], str(work))
+                    self.assertEqual(command[command.index("--models-directory") + 1], str(comfy / "models"))
+                else:
+                    self.assertNotIn("--base-directory", command)
+                    self.assertNotIn("--models-directory", command)
+
+    def test_staged_pinned_nodes_and_weights_match_current_studio(self):
+        # A shallow GitHub Actions checkout need not contain the older tag.
+        if not (ROOT / ".git").exists() or subprocess.run(
+                ["git", "-C", str(ROOT), "cat-file", "-e", worker.ZURA_COMMIT],
+                stderr=subprocess.DEVNULL).returncode:
+            self.skipTest("Pinned Zura checkout unavailable in this shallow clone")
+        with tempfile.TemporaryDirectory() as temp:
+            job = Path(temp)
+            staged = worker.stage_runtime(job / "ComfyUI", ROOT, job, False)
+            name = "artist_studio/switch_x_structure.py"
+            self.assertEqual((staged / name).read_text(encoding="utf-8"), (ROOT / name).read_text(encoding="utf-8"))
+            self.assertIn("native_frames(frames, n, rate)", (staged / "artist_studio/switch_x_nodes.py")
+                          .read_text(encoding="utf-8"))
+            current = worker.load_catalog(ROOT).CATALOG
+            pinned = worker.load_catalog(staged).CATALOG
+            for key in worker.RECIPES:
+                with self.subTest(recipe=key):
+                    self.assertEqual(pinned[key]["files"], current[key]["files"])
+
     def test_catalogue_selects_only_requested_files(self):
         catalogue = worker.load_catalog(ROOT).CATALOG
         nodes = {
@@ -79,6 +126,48 @@ class WorkerTests(unittest.TestCase):
         nodes["vae"]["inputs"]["vae_name"] = "untrusted.safetensors"
         with self.assertRaisesRegex(ValueError, "Unrecognised"):
             worker.required_models(nodes, catalogue)
+
+    def test_pinned_vm_uses_exact_current_stack_without_legacy_weights(self):
+        module = worker.load_catalog(ROOT)
+        catalogue = module.CATALOG
+        core = catalogue["h3_reference_core"]
+        expected = [item for item in catalogue["openjutsu_h3"]["files"]
+                    if item["filename"] in (worker.REF2VA, worker.TURBO)]
+        # Recreate the older VM catalogue. Only its Director package has the
+        # right base and its adapter is a different, non-768p variant.
+        catalogue["h3_reference_core"] = {**core, "files": [
+            item for item in core["files"] if item["folder"] in ("vae", "text_encoders")
+        ] + [{"folder": "diffusion_models", "filename": "wrong.safetensors"}]}
+        worker._switchx_core(catalogue)
+        graph = {
+            "base": {"class_type": "UNETLoader", "inputs": {"unet_name": worker.REF2VA}},
+            "turbo": {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": worker.TURBO}},
+        }
+        self.assertEqual(len(expected), 2)
+        self.assertEqual(worker.required_models(graph, catalogue), expected)
+        graph["turbo"]["inputs"]["lora_name"] = catalogue["director_hosted_h3"]["files"][1]["filename"]
+        with self.assertRaisesRegex(ValueError, "Unrecognised"):
+            worker.required_models(graph, catalogue)
+        catalogue["director_hosted_h3"]["files"][0] = {**expected[0], "sha256": "0" * 64}
+        with self.assertRaisesRegex(ValueError, "Unverified"):
+            worker._switchx_core(catalogue)
+
+    def test_preinstalled_same_size_corrupt_weight_stops_before_download(self):
+        from unittest.mock import patch
+        graph = {"base": {"class_type": "UNETLoader", "inputs": {"unet_name": worker.REF2VA}}}
+        module = worker.load_catalog(ROOT)
+        item, = worker.required_models(graph, module.CATALOG)
+        item["size_bytes"] = 4
+        with tempfile.TemporaryDirectory() as temp, patch.object(worker, "load_catalog", return_value=module), \
+                patch.object(module, "DownloadManager") as manager:
+            root = Path(temp)
+            dest = root / "models" / item["folder"] / worker.REF2VA
+            dest.parent.mkdir(parents=True)
+            dest.write_bytes(b"oops")
+            with self.assertRaisesRegex(RuntimeError, "Checksum mismatch for installed"):
+                worker.install_models(graph, ROOT, root, root / "unused")
+            self.assertEqual(dest.read_bytes(), b"oops")
+            manager.assert_not_called()
 
     def test_error_propagates_without_looking_for_an_old_output(self):
         from unittest.mock import patch

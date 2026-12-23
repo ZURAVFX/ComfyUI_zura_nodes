@@ -37,7 +37,7 @@ for(const engine of ['h3','ltx']){
   const owner={root:document.body,storage,mode:'frames',studio:{host:{kind:'comfy'}},api,app:{},fetch:async()=>({}),
     show(mode){this.mode=mode;this.director.open();}};
   const director=owner.director=new DirectorWorkspace(owner);
-  director.localTurboOff=true;director.draft.prompt='Unsaved original';
+  director.localH3Steps=40;director.draft.prompt='Unsaved original';
   director.draft.clips=[{id:'original',kind:'prompt',startFrame:2,endFrame:4,text:'Pan right'}];
   const original=structuredClone(director.draft);
   const ui=owner.frames=new FrameVideoWorkspace(owner);
@@ -48,7 +48,7 @@ for(const engine of ['h3','ltx']){
   const start=ui.config();
   assert.equal(ui.$('shared-director').hidden,false,JSON.stringify(start));
   for(const patch of [{audio:{}},{engine:'wan'},{first:null},{last:{...start.last,asset_kind:'hdr_endpoint'}},
-    {hdrOutput:'hlg'},{first:pict('../x.png')},{custom_loras:[{}]},{twoStage:true},{fast:true},{steps:12}])
+    {hdrOutput:'hlg'},{first:pict('../x.png')},{custom_loras:[{}]},{twoStage:true},{fast:true},{steps:17}])
     assert.equal(canOpenSharedDirector(ui,{...start,...patch}),false);
   ui.creditMode=true;assert.equal(canOpenSharedDirector(ui,start),false);ui.creditMode=false;
   await ui.$('shared-director').onclick();
@@ -69,7 +69,7 @@ for(const engine of ['h3','ltx']){
   director.draft.prompt=original.prompt;inFlight=null;
   await ui.$('shared-director').onclick();
   assert.equal(owner.mode,'director',ui.$('message').textContent);
-  assert.equal(director.sharedMode,true);assert.equal(director.localTurboOff,false);
+  assert.equal(director.sharedMode,true);assert.equal(director.localH3Steps,10);
   const next=director.config();
   for(const k of ['engine','seed','prompt','frames','random','width','height','outputWidth','outputHeight'])
     assert.equal(next[k],start[k],k);
@@ -85,7 +85,7 @@ for(const engine of ['h3','ltx']){
   const button=reopened.$('history').querySelector('[data-director-draft]');
   assert.ok(button.textContent.includes('Unsaved original'));
   button.click();
-  assert.deepEqual(reopened.draft,original);assert.equal(reopened.localTurboOff,true);
+  assert.deepEqual(reopened.draft,original);assert.equal(reopened.localH3Steps,40);
   assert.equal(reopened.savedDrafts[0].draft.prompt,start.prompt);
   reopened.dispose();
 }

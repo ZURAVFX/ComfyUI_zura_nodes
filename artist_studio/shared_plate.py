@@ -540,12 +540,22 @@ def _deliver(
             raise ValueError("Cloud output size, rate or frame count differs from the reviewed plate.")
         decoded = torch.empty((plan["count"], video.height, video.width, 3), dtype=torch.float32)
         count = 0
+        # Check cadence against the worker's own clock before conforming to the
+        # source. A correct average rate can hide a short frame beside a long one.
+        first_time = None
         for frame in src.decode(video=0):
             if count >= plan["count"] or (frame.width, frame.height) != (
                 video.width,
                 video.height,
             ):
                 raise ValueError("Unexpected frame in the Cloud plate.")
+            if frame.pts is None or not frame.time_base:
+                raise ValueError("The Cloud plate is missing frame timestamps.")
+            timestamp = frame.pts * frame.time_base
+            if first_time is None:
+                first_time = timestamp
+            if abs(timestamp - first_time - count / video.average_rate) > frame.time_base:
+                raise ValueError("The Cloud plate has uneven frame timing. Check the worker export.")
             decoded[count] = torch.from_numpy(frame.to_ndarray(format="rgb48le")).float() / 65535
             count += 1
         if count != plan["count"]:

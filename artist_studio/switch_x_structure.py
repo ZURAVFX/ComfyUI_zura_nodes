@@ -31,9 +31,8 @@ class ZuraSwitchXProtectedLatent:
         (result,) = ZuraH3PreserveBackground().preserve(latent, source, replace)
         if allow_relight:
             video, audio = result["noise_mask"].unbind()
-            # A zero edit mask fixes the original illumination. Allow the joint
-            # prediction to relight protected interiors while retaining their structure.
-            result = {**result, "noise_mask": NestedTensor((video.clamp_min(0.45), audio))}
+            coverage = latent_coverage(replace, video.shape)
+            result = {**result, "noise_mask": NestedTensor((relight_mask(video, coverage), audio))}
         return (result,)
 
 
@@ -49,6 +48,17 @@ def latent_coverage(replace, shape):
         raise ValueError("The padded matte must match the native H3 video latent.")
     area = F.avg_pool2d((1 - replace.float()).unsqueeze(1), 16, stride=16)[:, 0]
     return torch.stack([frames.mean(0) for frames in area.split(spans)])[None, None]
+
+
+def relight_mask(video, coverage):
+    """Keep moving foreground detail editable for light, without reopening the whole silhouette."""
+    # The replacement mask opens an entire 32 px patch for a 17-frame chunk if
+    # any pixel needs an edit. Restore predominantly kept 16 px cells in their
+    # actual one/four-frame VAE bins. Leave mixed contours free to shed the
+    # old background, and keep the existing 45% relighting allowance inside.
+    support = ((coverage.to(video) - .65) / .33).clamp(0, 1)
+    support = support.square() * (3 - 2 * support)
+    return torch.minimum(video[:, :1], 1 - .55 * support).clamp_min(.45).expand_as(video)
 
 
 def mask_weights(coverage):

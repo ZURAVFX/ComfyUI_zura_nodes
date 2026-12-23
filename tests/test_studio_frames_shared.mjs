@@ -12,14 +12,17 @@ const sample={first,last,engine:'h3',fps:24,frames:73,steps:8,seed:0,width:512,h
 for(const engine of ['h3','ltx','wan']){
   const cap=endpointRecipe(engine);
   for(const end of [null,last]){
-    const config={...sample,engine,last:end,frames:cap.defaultFrames,steps:cap.defaultSteps};
+    const config={...sample,engine,last:end,frames:cap.defaultFrames,steps:engine==='h3'?8:cap.defaultSteps};
     const {graph,summary}=sharedFramePlan(config);
     assert.deepEqual(graph,cap.build(config,undefined,{shared:true}),'Shared uses the pinned worker recipe before cloud asset binding');
     if(engine==='h3'){
       assert.match(graph.model.inputs.unet_name,/fl2va/);
       assert.equal(graph.turbo.class_type,'LoraLoaderModelOnly');
       assert.equal(graph.sparse,undefined);
-      assert.match(cap.build(config).model.inputs.unet_name,/omniref/);
+      assert.equal(graph.scheduler.inputs.steps,8);
+      assert.match(cap.build(config).model.inputs.unet_name,/fl2va/);
+      assert.match(cap.build(config).turbo.inputs.lora_name,/768p/);
+      assert.doesNotMatch(graph.turbo.inputs.lora_name,/768p/);
     }
     assert.equal(Object.values(graph).filter(node=>node.class_type==='LoadImage').length,end?2:1);
     assert.match(summary,cap.generatesAudio?/Generated audio/:/Silent video/);
@@ -84,7 +87,12 @@ for(engine of ['h3','ltx','wan']){
   const ui=workspace();
   ui.assets={first,last};ui.$('prompt').value=sample.prompt;ui.$('random').checked=false;
   ui.$('engine').value=engine;ui.$('engine').onchange();ui.applyResolutionChoice();
-  const before=ui.config();
+  if(engine==='h3'){
+    assert.equal(ui.config().steps,10);
+    const slider=ui.h3Quality.querySelector('input');slider.value='16';slider.onchange();
+    assert.equal(ui.config().steps,40);
+  }
+  const before=ui.config(),hosted=engine==='h3'?{...before,steps:8}:before;
   await ui.$('shared').onclick();
   assert.equal(ui.$('target').hidden,false);
   assert.equal(ui.$('cloud').hidden,engine==='wan');
@@ -96,7 +104,13 @@ for(engine of ['h3','ltx','wan']){
   await ui.generate();
   assert.equal(ui.sharedStatus().state,'ready',ui.sharedStatus().reason);
   assert.equal(ui.$('generate').disabled,false);
-  assert.deepEqual(ui.config(),before);
+  assert.deepEqual(ui.config(),hosted);
+  if(engine==='h3'){
+    assert.equal(ui.h3Quality.hidden,true);
+    assert.equal(ui.$('steps').closest('label').hidden,false);
+    ui.$('steps').value='20';assert.equal(ui.config().steps,20);
+    ui.$('steps').value='8';
+  }
   assert.equal(ui.$('model-downloads').hidden,true);
   assert.equal(ui.$('length').closest('label').hidden,false);
   assert.equal(ui.$('shared-director').hidden,true);
@@ -112,7 +126,7 @@ for(engine of ['h3','ltx','wan']){
   assert.equal(document.querySelectorAll('dialog').length,1);
   choose(1);await promise;
   assert.equal(posts.length,1);
-  assert.deepEqual(posts[0].graph,endpointRecipe(engine).build(before,undefined,{shared:true}));
+  assert.deepEqual(posts[0].graph,endpointRecipe(engine).build(hosted,undefined,{shared:true}));
   const id=ui.job.id;ui.close();
   const resumed=workspace();
   assert.equal(resumed.sharedMode,true);assert.equal(resumed.creditMode,false);
@@ -134,6 +148,7 @@ for(engine of ['h3','ltx','wan']){
   assert.match(resumed.$('result').src,/director_preview/);
   assert.equal(posts.length,1,'Recovery never repeats a paid submission');
   resumed.$('local').click();assert.ok(!resumed.sharedMode&&!resumed.creditMode);
+  assert.deepEqual(resumed.config(),before);
   resumed.close();
 }
 console.log('Three native shared frame engines verified offline: graph parity, timing, review, storage, cancel and recovery.');

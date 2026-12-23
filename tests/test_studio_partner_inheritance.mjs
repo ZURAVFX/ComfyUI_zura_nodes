@@ -65,6 +65,20 @@ shot=await open('panorama');
 assert.equal(shot.config().duration,3);
 assert.match(shot.$('message').textContent,/whole seconds/);
 assert.equal(local.duration,2.7);
+Object.assign(local,{duration:2,product_orbit:true,orbit_arc:6});
+shot=await open('panorama');
+assert.equal(shot.config().azimuth,-6);
+assert.equal(shot.config().prompt,'','Product orbit does not send a hidden LTX prompt');
+assert.match(shot.$('message').textContent,/one frame/);
+shot.$('azimuth').value=15;
+local.duration=3;
+shot=await open('panorama');
+assert.equal(shot.config().azimuth,15,'Changing only trim keeps the edited Cloud target');
+local.orbit_arc=-4;
+shot=await open('panorama');
+assert.equal(shot.config().azimuth,4);
+delete local.product_orbit;
+delete local.orbit_arc;
 owner.panorama.state.source={...source,file:'new.mp4'};
 failed.add('new.mp4');
 shot=await open('panorama');
@@ -83,7 +97,15 @@ shot=await open('video');
 assert.deepEqual(probes.slice(-3),['take.mp4','face.png','face.png']);
 assert.equal(shot.refs[0].file,'face.png');
 assert.deepEqual([...shot.$('engine').options].map(o=>[o.value,o.textContent]),
-  [['recast','MiniMax H3 Recast'],['magi2','MAGI-2'],['viggle','Viggle Remix V4 · Draft']]);
+  [['recast','MiniMax H3 Recast'],['magi2','MAGI-2']]);
+for(const engine of ['magi2','recast']){
+  shot.$('engine').value=engine;
+  shot.$('engine').onchange();
+  assert.equal(shot.config().swapEngine,engine);
+  assert.equal(shot.$('prompt').hidden,false);
+  assert.equal(shot.config().prompt,local.prompt);
+  assert.equal(shot.$('size').parentElement.hidden,engine==='magi2');
+}
 shot.refs=[{file:'alternate.png'}];
 local.prompt='New direction';
 assert.equal((await open('video')).refs[0].file,'alternate.png');

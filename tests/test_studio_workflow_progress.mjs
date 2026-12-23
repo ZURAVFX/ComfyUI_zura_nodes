@@ -22,6 +22,7 @@ const relight={mode:'ripple',ripple:{intent:'relight',source:{path:'clip'},ltxRe
 assert.deepEqual(workflowProgress(relight).labels,['Source','Lighting frame','Video','Result']);assert.equal(workflowProgress(relight).active,2);
 for(const [mode,workspace,active]of [
  ['panorama',{state:{source:{id:'clip'},cameraReviewed:true}},2],
+ ['panorama',{state:{source:{id:'clip'},productOrbit:true,cameraReviewed:true}},1],
  ['outpaint',{source:{},result:{tagName:'VIDEO'}},1],
  ['alpha',{source:{},job:{id:'extract'}},2],
  ['paint_vfx',{state:{frames:9,keys:[{frame:0,painted:true,image:{file:'first.png'}},{frame:8,painted:true,image:{file:'last.png'}}]}},1],

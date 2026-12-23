@@ -172,7 +172,14 @@ class ZuraFaceFixStitch:
                 continue
             x,y,side = box
             dst = images[i,y:y+side,x:x+side].permute(2,0,1)
-            src = _resize(repaired[i].to(dst).permute(2,0,1)[None],side,side)[0]
+            patch = repaired[i].to(dst).permute(2,0,1)[None]
+            if preserve_expression:
+                # A strong reduction (often 768 to 100 pixels) needs a wider
+                # reconstruction filter to retain the repaired eyes and lips.
+                src = F.interpolate(patch, size=(side,side),mode="bicubic",
+                                    align_corners=False,antialias=True)[0].clamp(0,1)
+            else:
+                src = _resize(patch,side,side)[0]
             support = masks[i:i+1,None,y:y+side,x:x+side].to(dst).clamp(0,1)
             # Feather inside the face, never extending into the untouched plate.
             pad = min(max(1,round(side*.025)),12)
@@ -191,7 +198,25 @@ class ZuraFaceFixStitch:
                 error = F.avg_pool2d(error,2*pad+1,stride=1,padding=pad,count_include_pad=False)
                 # Half strength at a 5% neighbourhood difference, 1/17 at 10%.
                 agreement = (1 + (error/.05).pow(4)).reciprocal()
-                blended = dst.lerp(blended,agreement)
+                # A soft decoded crop can agree on exposure while erasing an
+                # eye or closing a mouth. Measure local contrast in native
+                # pixels after downsampling, before accepting new detail.
+                def detail(rgb):
+                    y = rgb[0:1]*.2126 + rgb[1:2]*.7152 + rgb[2:3]*.0722
+                    fine = y - F.avg_pool2d(y,3,stride=1,padding=1,count_include_pad=False)
+                    energy = F.avg_pool2d(fine.abs(),2*pad+1,stride=1,padding=pad,count_include_pad=False)
+                    return fine, energy
+
+                texture, source_detail = detail(dst)
+                _, rendered_detail = detail(blended)
+                loss = ((source_detail-rendered_detail)/(source_detail+.004)).clamp(0,1)
+                blended = dst.lerp(blended,agreement*(1-loss).square())
+                # Recover a bounded amount of the plate's luminance texture
+                # where the repair softened it. Keep untouched pixels exact.
+                recovery = texture.clamp(-.065,.065)*loss*mask*agreement
+                low = -F.max_pool2d(-dst,3,stride=1,padding=1)
+                high = F.max_pool2d(dst,3,stride=1,padding=1)
+                blended = (blended+recovery).clamp(torch.minimum(low,blended),torch.maximum(high,blended))
             output[i,y:y+side,x:x+side] = blended.permute(1,2,0)
         repaired_count = sum(strength > 0 for strength in strengths)
         return output, f"Repaired {repaired_count} of {len(images)} frames."

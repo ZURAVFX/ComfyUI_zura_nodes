@@ -136,10 +136,11 @@ function resetFrameWorkspace(workspace,creative){
   const recipe=workspace.recipe();
   workspace.previousEngine=recipe.id;
   workspace.preferredFrames=null;
-  workspace.h3Steps=null;
+  workspace.h3Steps=10;
+  workspace.sharedH3Steps=8;
   workspace.audioPreferred=false;
   workspace.setLengths();
-  workspace.$('steps').value=String(recipe.defaultSteps);
+  workspace.$('steps').value=String(recipe.id==='h3'?workspace.sharedH3Steps:recipe.defaultSteps);
   for(const control of [workspace.loras,workspace.wanHighLoras,workspace.wanLowLoras])control.setValue([]);
   clearMedia(workspace.$?.('result'));
   const imageSlot=workspace.$?.('image-slot');
@@ -162,6 +163,7 @@ function resetReferenceWorkspace(workspace,creative){
   workspace.nativeSamplePreview?.clear?.();
   workspace.assets={images:[],videos:[],audios:[]};
   workspace.firstFrame='';
+  workspace.h3Steps=10;
   workspace.audioDriver='';
   workspace.job=null;
   workspace.pendingSubmission=null;

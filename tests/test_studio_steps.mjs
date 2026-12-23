@@ -6,16 +6,14 @@ const source=fs.readFileSync(new URL("../web/studio_core.js",import.meta.url),"u
 const context={ContentDetection:class{},document:{createElement:()=>({setAttribute(){}})}};
 vm.createContext(context);runStudioVMInContext(source+"\nthis.Studio=ArtistStudio;",context);
 const proto=context.Studio.prototype;
-proto.bind=()=>{};proto.syncForm=()=>{};
-const html=new context.Studio().container.innerHTML;
-assert.ok(html.includes('id="gs-h3_steps" type="number" min="4" max="80"'));
-assert.ok(html.indexOf('id="gs-h3_steps"')<html.indexOf('summary>More controls'),'Step count is a primary setting, not hidden in advanced controls');
+assert.match(source,/h3QualitySlider\(this.config.h3_steps/);
+assert.match(source,/id="gs-h3_steps" type="hidden"/);
 const fields={};
 for(const [name,value] of Object.entries({scope:"person",prompt:"",length_mode:"custom",mask_method:"auto",mask_prompt:"person",subject_mode:"auto",finished_frame_position:"frame",finished_frame_number:49,start:0,duration:3,performer:-1,margin:20,seed:42,audio_start:0,"audio-mode":"original",resolution:1280,quality:"detailed",h3_steps:16}))fields[name]={value};
 fields.h3_viewport_guide={value:"reference"};
 for(const name of ["pitch","remove_text","lip_sync","refine_lips","viewport-depth"])fields[name]={checked:false};
 const ui=Object.create(proto);ui.config={size:512};ui.$=id=>fields[id];ui.container={querySelector:selector=>({value:selector.includes("gs-workflow")?"viewport":"h3"})};
-assert.equal(ui.readConfig().h3_steps,16);assert.equal(ui.readConfig().finished_frame_number,49);assert.equal(ui.readConfig().finished_frame_position,"frame");
+assert.equal(ui.readConfig().h3_steps,15);assert.equal(ui.readConfig().finished_frame_number,49);assert.equal(ui.readConfig().finished_frame_position,"frame");
 ui.audio={id:"selected-audio"};fields["audio-mode"].value="reference";
 fields.lip_sync.checked=true;fields.refine_lips.checked=true;
 assert.equal(ui.readConfig().lip_sync,false,"Viewport reference audio does not enable character lip sync");
@@ -35,6 +33,7 @@ for(const engine of ["wan","h3","local"]){
   assert.equal(config.refine_lips,false);assert.equal(config.workflow_mode,engine==="local"?"motion":"swap");
 }
 assert.ok(source.includes('["gs-engine","gs-workflow"].includes(input.name))this.syncForm()'),'Task switches synchronise the displayed anchor selection');
+ui.container={querySelector:selector=>({value:selector.includes("gs-workflow")?"swap":"h3"})};
 fields.h3_steps.value=12;fields.quality.value="fast";
 assert.equal(ui.readConfig().h3_steps,12);assert.equal(ui.readConfig().h3_preset,"take_fast");
-console.log("Visible H3 numeric steps preserve the selected count for both sampling modes.");
+console.log("H3 slider settings preserve the selected count for both sampling modes.");

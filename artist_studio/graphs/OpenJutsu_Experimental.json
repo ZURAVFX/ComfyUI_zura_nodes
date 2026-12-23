@@ -1,12 +1,12 @@
 {
   "1": {
     "inputs": {
-      "unet_name": "fasth3_omniref_8step_pruned_int8_convrot.safetensors",
+      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",
     "_meta": {
-      "title": "FastH3 OmniRef INT8"
+      "title": "MiniMax H3 Ref2VA · pruned INT8"
     }
   },
   "2": {
@@ -37,24 +37,17 @@
     }
   },
   "4": {
-    "class_type": "BlockSparseAttention",
+    "class_type": "LoraLoaderModelOnly",
     "inputs": {
       "model": [
         "3",
         0
       ],
-      "selection": "vsa",
-      "selection.keep_percent": 10.0,
-      "start_percent": 0.0,
-      "end_percent": 1.0,
-      "dense_blocks": "",
-      "min_tokens": 12288,
-      "extra_tokens": 0,
-      "sink_conditioning": "exact_kv_and_rows",
-      "verbose": false
+      "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+      "strength_model": 1.0
     },
     "_meta": {
-      "title": "OmniRef video sparse attention"
+      "title": "LightX2V Turbo · 768p"
     }
   },
   "6": {
@@ -327,7 +320,7 @@
       "prompt": "Replace the selected person with the reference character. Preserve source performance, scene and audio timing.",
       "seed": 904239,
       "audio_guide": true,
-      "steps": 8,
+      "steps": 10,
       "cfg": 1,
       "sampler_name": "euler",
       "scheduler": "simple",

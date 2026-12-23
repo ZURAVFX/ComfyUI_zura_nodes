@@ -24,6 +24,31 @@ class HeadSwapTests(unittest.TestCase):
     def request(self):
         return head.HeadSwapRequest('source.mp4', 'portrait.png', True)
 
+    def test_quality_keeps_the_camera_adapter_and_unshifted_mask_model(self):
+        for saved, count in ((8, 10), (12, 12), (15, 15), (40, 40)):
+            with self.subTest(steps=saved):
+                graph = head.build_graph(replace(self.request(), steps=saved))
+                self.assertEqual(graph['model']['inputs']['unet_name'], 'minimax_h3_ref2va_pruned_int8_convrot.safetensors')
+                self.assertNotIn('sparse', graph)
+                upstream = ['attention' if 'attention' in graph else 'model', 0]
+                self.assertEqual('turbo' in graph, count != 40)
+                if count != 40:
+                    self.assertEqual(graph['turbo']['inputs'], {'model':upstream, 'strength_model':1.,
+                        'lora_name':'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'})
+                    upstream = ['turbo', 0]
+                self.assertEqual(graph['camera']['inputs'], {'model':upstream, 'strength_model':.5,
+                    'lora_name':'camera_motion_h3_lora_v1_1000_pruned.safetensors'})
+                self.assertEqual(graph['latent_mask']['inputs']['model'], ['camera', 0])
+                self.assertEqual(graph['shift']['inputs'], {'model':['camera', 0], 'shift_video':12., 'shift_audio':3.})
+                self.assertEqual(graph['guider']['inputs']['model'], ['shift', 0])
+                self.assertEqual(graph['sampler']['inputs']['sampler_name'], 'euler')
+                self.assertEqual(graph['sigmas']['inputs'], {'model':['shift', 0], 'steps':count,
+                                                           'scheduler':'simple', 'denoise':1.})
+                kinds = dict.fromkeys(n['class_type'] for n in graph.values())
+                status = head.readiness(kinds, lambda _, name: None if name == head.H3_TURBO else name, saved)
+                self.assertEqual(status['ready'], count == 40)
+                self.assertIn(graph['camera']['inputs']['lora_name'], {f['filename'] for f in status['model_files']})
+
     def test_inference_uses_masked_source_crop_and_landmark_reference(self):
         graph = head.build_graph(self.request())
         self.assertEqual(graph['source_latent']['inputs']['images'], ['crop', 0])

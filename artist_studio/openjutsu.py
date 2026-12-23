@@ -10,9 +10,26 @@ import json
 import math
 from pathlib import Path
 
+if __package__:
+    from .h3_quality import h3_steps
+else:
+    # The offline recipe inspector loads this file without importing ComfyUI.
+    from runpy import run_path
+    h3_steps = run_path(str(Path(__file__).with_name("h3_quality.py")))["h3_steps"]
+
 UPSTREAM = "https://github.com/Comfy-Org/comfy-openjutsu"
 REVISION = "70ec62df0eda7c58697ea3ac2050588513651583"
 TEMPLATE = Path(__file__).parent / "graphs" / "OpenJutsu_Experimental.json"
+
+
+def character_template(steps):
+    graph = json.loads(TEMPLATE.read_text(encoding="utf8"))
+    count = h3_steps(steps)
+    graph["801"]["inputs"]["steps"] = count
+    if count == 40:
+        # Bypass only the accelerator. The character adapter still feeds the controller.
+        graph["850"]["inputs"]["model"] = graph.pop("4")["inputs"]["model"]
+    return graph
 
 
 def exact_source_clip(start, duration, *, whole_source=False):
@@ -49,7 +66,7 @@ def build_graph(project, check_asset=lambda asset: None):
         raise ValueError("OpenJutsu test accepts one character image. A reference sheet counts as one image.")
     check_asset(source)
     check_asset(character)
-    graph = json.loads(TEMPLATE.read_text(encoding="utf8"))
+    graph = character_template(c.get("h3_steps"))
     graph["30"]["inputs"]["file"] = source["file"]
     graph["9"]["inputs"]["image"] = character["file"]
     graph["101"]["inputs"]["text"] = c.get("mask_prompt") or "person"
@@ -130,14 +147,18 @@ def readiness(graph, node_info):
         for key in ("unet_name", "lora_name", "clip_name", "vae_name", "ckpt_name"):
             value = node["inputs"].get(key)
             schema = required.get(key)
-            if isinstance(value, str) and schema and isinstance(schema[0], list) and value not in schema[0]:
+            if not isinstance(value, str) or not schema:
+                continue
+            choices = (schema[1].get("options") if schema[0] == "COMBO" and len(schema) > 1
+                       else schema[0])
+            if isinstance(choices, (list, tuple)) and value not in choices:
                 missing.append(value)
     return {"ready": not missing, "missing": sorted(set(missing))}
 
 
-def installed_readiness(node_mappings):
+def installed_readiness(node_mappings, steps=10):
     """Check optional node pack and exact weights without loading any models."""
-    graph = json.loads(TEMPLATE.read_text(encoding="utf8"))
+    graph = character_template(steps)
     graph["trim"] = exact_source_clip(0, 5)
     add_delivery_hold(graph)
     info = {}

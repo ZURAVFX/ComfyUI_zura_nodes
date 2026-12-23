@@ -23,6 +23,7 @@ for suffix in ("", "artist_studio", "paintout"):
 m = importlib.import_module("_private_edits.artist_studio.private_ripple")
 remove = importlib.import_module("_private_edits.artist_studio.private_plate")
 settings = importlib.import_module("_private_edits.artist_studio.plate_cloud_settings")
+quality = importlib.import_module("_private_edits.artist_studio.h3_quality")
 spec = importlib.util.spec_from_file_location("plate_prepare", ROOT / "tools/deploy/plate/prepare.py")
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
@@ -92,7 +93,7 @@ class PrivatePlate(unittest.TestCase):
             manifest = json.loads((dest / "inventory.template.json").read_text())
             self.assertFalse(manifest["verified"])
             self.assertFalse(manifest["prores"])
-            self.assertEqual(receipt["modelCount"], 14 if engine == "both" else 7)
+            self.assertEqual(receipt["modelCount"], {"ltx": 7, "h3": 9, "both": 16}[engine])
             self.assertFalse(
                 any(
                     "model_downloads" in name or "studio.py" == Path(name).name
@@ -152,6 +153,16 @@ class PrivatePlate(unittest.TestCase):
             path.write_text(json.dumps(manifest))
             self.assertTrue(auth.status(report)["configured"])
             self.assertFalse(auth.status(engine="ltx")["configured"])
+            # An older generic worker identifier and matching endpoint alone
+            # cannot approve an OmniRef-only deployment for the new graphs.
+            old = [n for n in manifest["models"] if n not in (quality.H3_TURBO, quality.H3_FL2VA, quality.H3_REF2VA)]
+            old.append("fasth3_omniref_8step_pruned_int8_convrot.safetensors")
+            path.write_text(json.dumps({**manifest, "models": old}))
+            for recipe in (shot(), shot(masked=True, action="paint")):
+                check = auth.status(m.describe_private_ripple(recipe))
+                self.assertFalse(check["configured"])
+                self.assertIn(quality.H3_TURBO, check["reason"])
+            self.assertFalse(auth.status(engine="h3")["configured"])
             with self.assertRaises(m.CloudError):
                 auth.client("https://dep-other.run.comfy.app")
             for changes in [
@@ -165,6 +176,31 @@ class PrivatePlate(unittest.TestCase):
             ]:
                 path.write_text(json.dumps({**manifest, **changes}))
                 self.assertFalse(auth.status(report)["configured"], changes)
+
+    def test_h3_uses_lightx2v_before_the_optional_ripple_adapter(self):
+        for config, ripple in [
+            (shot(rippleStrength=1.25), True),
+            (shot(action="paint"), True),
+            (shot(masked=True), True),
+            (shot(masked=True, action="paint"), False),
+            (shot(masked=True, plateH3Reference=None, plateH3ReferenceFrame=None), False),
+        ]:
+            graph = m._graph(config, m._plan(config))
+            report = m.describe_private_ripple(config)
+            self.assertNotIn("BlockSparseAttention", report["nodes"])
+            self.assertEqual(graph["model"]["inputs"]["unet_name"], quality.H3_FL2VA if ripple else quality.H3_REF2VA)
+            self.assertEqual(graph["turbo"]["inputs"], dict(model=["model", 0], lora_name=quality.H3_TURBO, strength_model=1))
+            self.assertEqual(graph["sigmas"]["inputs"]["steps"], 10)
+            self.assertEqual(graph["shift"]["inputs"]["model"], ["lora" if ripple else "turbo", 0])
+            self.assertEqual(graph["guider"]["inputs"]["model"], ["inpaint" if config["plateH3Fill"] else "attention", 0])
+            self.assertEqual("lora" in graph, ripple)
+            if ripple:
+                self.assertEqual(graph["lora"]["inputs"], dict(model=["turbo", 0], lora_name=m.H3["ripple"],
+                                                               strength_model=config["rippleStrength"]))
+                self.assertIn("WN_RippleApply", report["nodes"])
+            else:
+                self.assertIn("MiniMaxH3ReferenceToVideo", report["nodes"])
+            self.assertEqual("patch" in graph, config["plateH3Fill"])
 
     def test_exact_routes_and_invalid_combinations(self):
         for c in [
@@ -191,6 +227,7 @@ class PrivatePlate(unittest.TestCase):
                 self.assertEqual(workflow["trim"]["inputs"]["length"], 6)
         for patch_ in [
             {"seed": False},
+            {"steps": 40},
             {"other": {}},
             {"anchors": []},
             {"sourceColour": "acescg"},

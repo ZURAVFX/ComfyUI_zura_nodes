@@ -1,3 +1,4 @@
+import {h3Steps} from './studio_h3_quality.js';
 /** Move endpoint stills between local input folders, without queuing a render. */
 import {hasHDREndpoint} from './studio_ltx_hdr_endpoints.js';
 import {coreProfile} from './studio_core_profile.js';
@@ -12,7 +13,7 @@ export function canOpenSharedDirector(ui,c){
   // hidden local duration, convert EXRs to thumbnails, or drop an audio guide.
   return host?.host?.kind==='comfy'&&!host.aeSession&&!coreProfile()&&!ui.creditMode&&
     ['127.0.0.1','localhost','[::1]'].includes(globalThis.location?.hostname)&&
-    ['h3','ltx'].includes(c.engine)&&ui.recipe().fps===24&&c.steps===8&&
+    ['h3','ltx'].includes(c.engine)&&ui.recipe().fps===24&&(c.steps===8||c.engine==='h3'&&c.steps===h3Steps(c.steps))&&
     Number.isSafeInteger(c.frames)&&c.frames>=2&&c.frames<=ui.recipe().maxFrames&&
     Number.isSafeInteger(c.seed)&&c.seed>=0&&c.seed<=0xffffffff&&
     !c.ae_frame_contract&&!c.audio&&!c.audioEnabled&&!c.twoStage&&!c.fast&&

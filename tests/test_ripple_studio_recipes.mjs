@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {H3_TURBO,H3_REF2VA,H3_FL2VA} from '../web/studio_h3_quality.js';
 import {H3_RIPPLE_FILES,buildRippleStudioGraph,rippleStudioAvailability,rippleStudioProcessingSize,rippleStudioValidation} from '../web/studio_ripple_recipes.js';
 
 const info=JSON.parse(fs.readFileSync(new URL('./fixtures/ripple_nodes.json',import.meta.url),'utf8'));
-for(const name of ['ZuraRippleGuide','ZuraRippleH3Guide','WN_RippleApply','BasicGuider','MiniMaxH3SigmaShift','BlockSparseAttention'])info[name]={input:{required:{}}};
+for(const name of ['ZuraRippleGuide','ZuraRippleH3Guide','WN_RippleApply','BasicGuider','MiniMaxH3SigmaShift'])info[name]={input:{required:{}}};
+for(const name of ['ZuraPaintoutCrop','ZuraPaintoutEditorCrop','ZuraPaintoutMaskSource','MiniMaxH3FunControlNetApply','MiniMaxH3ReferenceToVideo','LoadImage','MiniMaxH3AddGuide','ZuraH3AdditionReference'])info[name]={input:{required:{}}};
+info.ModelPatchLoader={input:{required:{name:[['minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors']]}}};
 const list=(node,key)=>info[node].input.required[key][0];
-for(const name of [H3_RIPPLE_FILES.ripple])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
-list('UNETLoader','unet_name').push(H3_RIPPLE_FILES.model);
+for(const name of [H3_RIPPLE_FILES.ripple,H3_TURBO])list('LoraLoaderModelOnly','lora_name').push(`H3\\${name}`);
+list('UNETLoader','unet_name').push(H3_FL2VA,H3_REF2VA);
 list('CLIPLoader','clip_name').push(H3_RIPPLE_FILES.text);
 list('CLIPLoader','type').push('minimax');
-list('VAELoader','vae_name').push(H3_RIPPLE_FILES.vae);
+list('VAELoader','vae_name').push(H3_RIPPLE_FILES.vae,'minimax_h3_video_vae_int8_convrot.safetensors','minimax_h3_audio_vae_fp32.safetensors');
 
 assert.deepEqual(rippleStudioProcessingSize(1921,1081,1,'h3'),{width:1952,height:1088});
 assert.deepEqual(rippleStudioProcessingSize(1921,1081,1,'ltx'),{width:1984,height:1088});
@@ -30,18 +33,31 @@ assert.equal(h3.source.inputs.render_width,1952);
 assert.deepEqual(JSON.parse(h3.anchors.inputs.anchors).map(a=>[a.frame,a.file,a.colour_space]),[[10,'start.png','srgb_display'],[63,'later.png','srgb_display']]);
 assert.equal(h3.model.inputs.unet_name,H3_RIPPLE_FILES.model);
 assert.equal(h3.flex,undefined);
-assert.deepEqual(h3.lora.inputs.model,['model',0]);
+assert.deepEqual(h3.turbo.inputs,{model:['model',0],lora_name:`H3\\${H3_TURBO}`,strength_model:1});
+assert.deepEqual(h3.lora.inputs.model,['turbo',0]);
+assert.deepEqual(h3.shift.inputs,{model:['lora',0],shift_video:12,shift_audio:3});
 assert.equal(h3.lora.inputs.lora_name,`H3\\${H3_RIPPLE_FILES.ripple}`);
 assert.equal(h3.lora.inputs.strength_model,1);
 assert.deepEqual(h3.apply.inputs.ripple,['ripple_guide',0]);
 assert.deepEqual(h3.apply.inputs.edited_images,['ripple_guide',1]);
-assert.equal(h3.sigmas.inputs.steps,8);assert.equal(h3.sigmas.inputs.scheduler,'simple');
-assert.deepEqual(buildRippleStudioGraph({...c,relightSteps:10},info),h3,'A relight preference cannot change H3 edits');
-const relight={...c,intent:'relight'};
-const regular=buildRippleStudioGraph(relight,info);
-assert.deepEqual(buildRippleStudioGraph({...relight,relightSteps:99},info),regular,'Unexpected saved values use standard sampling');
-const fine=buildRippleStudioGraph({...relight,relightSteps:10},info);
-assert.deepEqual(fine.sigmas.inputs,{...regular.sigmas.inputs,steps:10});
+assert.equal(h3.sigmas.inputs.steps,10);assert.equal(h3.sigmas.inputs.scheduler,'simple');
+const noTurbo=structuredClone(info);noTurbo.LoraLoaderModelOnly.input.required.lora_name[0].pop();
+assert.deepEqual(rippleStudioAvailability(noTurbo,'h3').missing,[H3_TURBO]);
+assert.equal(rippleStudioAvailability(noTurbo,'h3',{steps:40}).ready,true);
+for(const config of [{intent:'relight'},{plateAction:'paint'},{plateAction:'replace'}]){
+  for(const steps of [10,11,12,13,14,15,40]){
+    const graph=buildRippleStudioGraph({...c,...config,steps},info);
+    assert.equal(graph.model.inputs.unet_name,H3_FL2VA);
+    assert.equal(graph.sigmas.inputs.steps,steps);
+    assert.equal(graph.sparse,undefined);
+    assert.equal(!!graph.turbo,steps!==40);
+    assert.deepEqual(graph.lora.inputs.model,[steps===40?'model':'turbo',0]);
+    assert.deepEqual(graph.shift.inputs.model,['lora',0]);
+    assert.deepEqual(graph.anchors,h3.anchors);
+    assert.deepEqual(graph.source,h3.source);
+    assert.equal(rippleStudioAvailability(info,'h3',{...config,steps}).route,steps===40?'h3_ripple_full':'h3_ripple');
+  }
+}
 assert.equal(h3.sampler.inputs.sampler_name,'euler');
 assert.deepEqual(h3.sample.inputs.latent_image,['apply',1]);
 assert.deepEqual(h3.save.inputs.decoded_crop,['decode',0]);
@@ -131,6 +147,31 @@ const masked={...c,plateH3Fill:true,anchors:[],maskProject:'project-mask',maskRe
 for(const action of ['paint','remove','replace']){
   const edit={...masked,plateAction:action,plateH3Reference:'reference.png',plateH3ReferenceFrame:10};
   const graph=buildRippleStudioGraph(edit,info);
+  const route=action==='paint'?'h3_plate_fill':'h3_ripple_fill';
+  const full=buildRippleStudioGraph({...edit,steps:40},noTurbo);
+  assert.equal(graph.model.inputs.unet_name,action==='paint'?H3_REF2VA:H3_FL2VA);
+  assert.equal(graph.sigmas.inputs.steps,10);
+  assert.ok(graph.turbo);
+  assert.equal(graph.sparse,undefined);
+  assert.equal(full.sigmas.inputs.steps,40);
+  assert.equal(full.sparse,undefined);
+  assert.equal(full.turbo,undefined);
+  assert.deepEqual(full.inpaint.inputs,graph.inpaint.inputs);
+  assert.equal(full.inpaint.inputs.strength,action==='paint'?1:.45);
+  assert.deepEqual(full.shift.inputs.model,[action==='paint'?'model':'lora',0]);
+  assert.equal(rippleStudioAvailability(noTurbo,'h3',edit).route,route);
+  assert.equal(rippleStudioAvailability(noTurbo,'h3',{...edit,steps:40}).route,route+'_full');
+  assert.equal(rippleStudioAvailability(info,'h3',edit).ready,true);
+  assert.deepEqual(rippleStudioAvailability(noTurbo,'h3',edit).missing,[H3_TURBO]);
+  assert.equal(rippleStudioAvailability(noTurbo,'h3',{...edit,steps:40}).ready,true);
+  if(action!=='paint'){
+    const setupOnly={plateAction:action,plateH3TimedGuide:true,plateH3Fill:true};
+    assert.deepEqual(rippleStudioAvailability(info,'h3',setupOnly),rippleStudioAvailability(info,'h3',edit));
+    assert.equal(rippleStudioAvailability(missing,'h3',edit).route,route);
+    assert.ok(rippleStudioAvailability(missing,'h3',edit).missing.includes('WN_RippleApply'));
+    assert.deepEqual(full.lora.inputs.model,['model',0]);
+    assert.equal(full.lora.inputs.lora_name,graph.lora.inputs.lora_name);
+  }
   assert.equal(graph.source.class_type,'ZuraPaintoutEditorCrop');
   assert.deepEqual(graph.mask.inputs,{project:'project-mask',revision:3});
   assert.deepEqual(graph.inpaint.inputs.mask,['source',1]);
@@ -148,7 +189,26 @@ for(const action of ['paint','remove','replace']){
     assert.deepEqual(graph.anchor.inputs.image,['reference',0]);
   }else assert.equal(JSON.parse(graph.anchors.inputs.anchors)[0].frame,10);
 }
-const native=buildRippleStudioGraph({...masked,plateAction:'remove'},info);
+const savedRemove={...masked,plateAction:'remove',steps:8};
+const native=buildRippleStudioGraph(savedRemove,info);
+assert.equal(native.sigmas.inputs.steps,10);
+assert.equal(native.sparse,undefined);
+assert.equal(native.turbo.inputs.lora_name,`H3\\${H3_TURBO}`);
+assert.equal(native.model.inputs.unet_name,H3_REF2VA);
+assert.equal(rippleStudioAvailability(info,'h3',savedRemove).route,'h3_plate_fill');
+assert.equal(rippleStudioAvailability(info,'h3',savedRemove).ready,true);
+assert.deepEqual(rippleStudioAvailability(noTurbo,'h3',savedRemove).missing,[H3_TURBO]);
+assert.equal(rippleStudioAvailability(noTurbo,'h3',{...savedRemove,steps:40}).ready,true);
+const fullRemove=buildRippleStudioGraph({...savedRemove,steps:40},noTurbo);
+assert.equal(fullRemove.turbo,undefined);
+assert.equal(fullRemove.sigmas.inputs.steps,40);
+assert.deepEqual(fullRemove.inpaint.inputs,native.inpaint.inputs);
+assert.deepEqual(fullRemove.source,native.source);
+const nativeReplace=buildRippleStudioGraph({...masked,plateAction:'replace',steps:40},info);
+assert.equal(nativeReplace.model.inputs.unet_name,H3_REF2VA);
+assert.equal(nativeReplace.sigmas.inputs.steps,40);
+assert.equal(nativeReplace.turbo,undefined);
+assert.equal(nativeReplace.inpaint.inputs.strength,1);
 assert.equal(native.conditioning.class_type,'MiniMaxH3ReferenceToVideo');
 assert.deepEqual(native.inpaint.inputs.mask,['source',1]);
 assert.equal(native.save.inputs.preserve_source_sdr,true);

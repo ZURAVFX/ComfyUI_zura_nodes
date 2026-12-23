@@ -1,3 +1,4 @@
+import {h3QualitySlider} from './studio_h3_quality.js';
 import {ltxCreditPlan,ltxCreditReason,ltxCreditSizes,ltxSizeForShot,nearestLtxSeconds} from './director_ltx_credits.js';
 import {recoverSharedJob,checkDeployment,isDeploymentJob,isSharedJob,cueCount,sharedQuality,qualityDescription} from './director_deployment.js';
 import {hasCreditSession,requireCreditSession,queueCreditPrompt} from './studio_credit_session.js';
@@ -12,9 +13,10 @@ export const cloudControls = `
   <option value="full">Shared timeline</option><option value="hosted">Hosted model</option>
   <optgroup label="Advanced"><option value="private">Private worker</option></optgroup>
 </select>
-<select class="zdir-tool" id="zdir-local-speed" aria-label="Local H3 sampling" hidden>
-  <option value="match">OmniRef · 8 steps</option><option value="quality">OmniRef · 20 steps</option>
-</select>
+<details class="zdir-tool-popup zc-tool-popup" id="zdir-local-speed" hidden>
+  <summary aria-label="Local H3 sampling"><span id="zdir-local-quality-label">Quality</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary>
+  <div class="zc-tool-panel" id="zdir-local-quality"></div>
+</details>
 <details class="zdir-tool-popup zc-tool-popup" id="zdir-cloud-quality" hidden>
   <summary aria-label="Shared render quality"><span id="zdir-quality-label">Quality</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary>
   <div class="zc-tool-panel">
@@ -140,13 +142,14 @@ export function bindDirectorCloud(ui){
   ui.cloudSizes={};
   ui.sharedQuality={...ui.sharedQuality};
   if(isSharedJob(ui.job))ui.sharedQuality[ui.draft.engine]=sharedQuality(ui);
-  ui.$('local-speed').onchange=()=>{
+  ui.h3Quality=h3QualitySlider(ui.localH3Steps,steps=>{
     if(ui.busy()||ui.reviewing||ui.creditMode||ui.deploymentMode||ui.draft.engine!=='h3')return;
-    ui.localTurboOff=ui.$('local-speed').value==='quality';
+    ui.localH3Steps=steps;
     ui.updateModelRequirements();
     ui.save();
     ui.render();
-  };
+  },ui.$('local-speed').ownerDocument);
+  ui.$('local-quality').append(ui.h3Quality);
   ui.$('precision').onchange=ui.$('speed').onchange=()=>{
     if(!ui.sharedMode||ui.busy()||ui.reviewing)return;
     const engine=ui.draft.engine;
@@ -278,8 +281,10 @@ export function renderDirectorCloud(ui){
   method.hidden=!cloud;method.disabled=busy;
   method.value=full?(ui.sharedMode?'full':'private'):'hosted';
   ui.$('local-speed').hidden=cloud||ui.draft.engine!=='h3';
-  ui.$('local-speed').value=ui.localTurboOff?'quality':'match';
-  ui.$('local-speed').disabled=busy;
+  if(ui.$('local-speed').hidden)ui.$('local-speed').open=false;
+  ui.$('local-quality-label').textContent=(ui.localH3Steps===40?'Full':'Turbo')+' · '+ui.localH3Steps+' steps';
+  ui.h3Quality.value=ui.localH3Steps;
+  ui.h3Quality.disabled=busy||!!ui.reviewing;
   renderSharedQuality(ui,busy);
   if(method.options?.[1]){
     method.options[1].textContent=ui.draft.engine==='ltx'?'Hosted LTX 2.5':'Hosted H3';

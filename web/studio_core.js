@@ -1,4 +1,5 @@
 import {viewportRequirements} from './studio_setup_h3.js';
+import {h3QualitySlider,h3Steps} from './studio_h3_quality.js';
 import {aeFrameConfig,assertAEFrameConfig} from './studio_ae_frame_contract.js';
 import {navigateStudioMode} from './studio_mode_adapters.js';
 import {normalStudioStorage} from './studio_storage.js';
@@ -69,6 +70,19 @@ async function request(path, body, method="POST", client) {
 }
 
 export class ArtistStudio {
+  usesH3Quality(c=this.config){
+    return c?.engine==="h3";
+  }
+  set modelStatus(status){
+    this._modelStatus=status;
+    const full=status?.h3_full;
+    this._fullModelStatus=full?{...status,...full,
+      engine_ready:{...status.engine_ready,...full.engine_ready},
+      model_files:{...status.model_files,...full.model_files}}:status;
+  }
+  get modelStatus(){
+    return this.usesH3Quality() && h3Steps(this.config.h3_steps)===40?this._fullModelStatus:this._modelStatus;
+  }
   get api(){return this._api||this.host?.api;}
   set api(value){this._api=value;}
   request(path,body,method){return request(path,body,method,this.api);}
@@ -189,13 +203,13 @@ export class ArtistStudio {
         <label id="gs-trim-start"><span class="gs-label">Start at <small>seconds</small></span><input id="gs-start" type="number" min="0" max="86400" step="0.1" value="0"/></label>
         <details class="gs-advanced"><summary>Output, speed and memory</summary><div class="gs-advanced-body"><p class="gs-note" id="gs-output-note"></p><div class="gs-note" id="gs-system-guidance" aria-live="polite"><p id="gs-hardware-note">Checking this system…</p><p id="gs-limit-note"></p><p id="gs-speed-note"></p><p id="gs-memory-note"></p><p>Measured on an RTX 4080 with 16 GB VRAM and 64 GB RAM. Other systems vary.</p></div></div></details>
         <label id="gs-sampling-setting" hidden><span id="gs-sampling-label" class="gs-label">Detail level</span><select id="gs-quality"><option value="fast">Fast · accelerated model</option><option value="detailed">Detailed · full sampling</option></select><small id="gs-quality-note">Changes sampling effort, while resolution and clip length stay as selected.</small></label>
-        <label id="gs-h3-steps-setting" hidden><span class="gs-label">H3 sampling steps</span><input id="gs-h3_steps" type="number" min="4" max="80" step="1" value="8"/><small id="gs-h3-steps-note">8 recommended for OmniRef. More steps take longer.</small></label>
+        <div id="gs-h3-steps-setting" hidden><input id="gs-h3_steps" type="hidden" value="10"/></div>
         <p id="gs-h3-setting" class="gs-note" hidden></p><p id="gs-ltx-setting" class="gs-note" hidden></p>
         <label class="gs-checkbox"><input id="gs-remove_text" type="checkbox"/><span>Remove on-screen text</span></label>
         <label id="gs-preserve-identity-setting" class="gs-checkbox" hidden><input id="gs-preserve_identity" type="checkbox"/><span>Preserve face identity<small>Adds source moments from early, middle and late in the clip as H3 identity references. It can help retain the same face and apparent age; it is guidance, not a hard lock.</small></span></label>
         <details class="gs-advanced"><summary>More controls</summary><div class="gs-advanced-body">
-          <label id="gs-openjutsu-setting" hidden><span class="gs-label">H3 character method</span><select id="gs-h3_character_method"><option value="openjutsu">OpenJutsu · recommended</option><option value="control">Legacy H3 · dubbing & special controls</option></select><small>One person, one reference sheet, original audio. Native H3 masked replacement at 8 steps. Choose Legacy H3 for replacement speech.</small></label>
-          <label id="gs-openjutsu-resolution-setting" hidden><span class="gs-label">OpenJutsu size</span><select id="gs-openjutsu_resolution"><option value="480">480 tier · recommended on 16 GB</option><option value="768">768 tier · slower, more memory</option></select><small>Follows the source shape on the model grid. Five seconds measured about 4 minutes at 480, or 10 minutes at 768 on this RTX 4080. Loading and references affect time.</small></label>
+          <label id="gs-openjutsu-setting" hidden><span class="gs-label">H3 character method</span><select id="gs-h3_character_method"><option value="openjutsu">OpenJutsu · recommended</option><option value="control">Legacy H3 · dubbing & special controls</option></select><small>One person, one reference sheet and the original audio. Choose Legacy H3 for replacement speech.</small></label>
+          <label id="gs-openjutsu-resolution-setting" hidden><span class="gs-label">OpenJutsu size</span><select id="gs-openjutsu_resolution"><option value="480">480 tier · recommended on 16 GB</option><option value="768">768 tier · slower, more memory</option></select><small>Follows the source aspect ratio on the model grid. Higher resolution and more steps take longer.</small></label>
           <label id="gs-h3-attention-setting" hidden><span class="gs-label">H3 attention</span><select id="gs-h3_attention"><option value="native">Native · default</option><option value="kitchen" disabled>Comfy Kitchen</option><option value="sage_sol" disabled>Sage + Sol · experimental</option></select><small id="gs-h3-attention-note">Choose an installed sampling backend.</small></label>
           <details id="gs-lora-settings" class="gs-advanced gs-custom-loras"><summary>Custom video LoRAs</summary><div class="gs-advanced-body"><p class="gs-note" id="gs-lora-note">Select installed model-only LoRAs for video generation. Starting images use their own model.</p><label><span class="gs-label">Installed LoRA</span><select id="gs-lora-picker"><option value="">Open to load installed LoRAs</option></select></label><button type="button" id="gs-lora-add" class="gs-quiet">Add LoRA</button><div id="gs-lora-list"></div></div></details>
           <label><span class="gs-label">Subject guidance</span><select id="gs-subject_mode"><option value="auto">Auto · detect from video</option><option value="people">People</option><option value="objects">Objects & scenery</option></select><small>Each model uses its own motion guidance.</small></label>
@@ -260,7 +274,15 @@ export class ArtistStudio {
     this.connectNativePreview();
     this.h3PreviewListener=event=>{if(!this.aeScope?.closed)this.receiveH3Preview(event.detail||{});};
     if(typeof this.api!=="undefined")this.api.addEventListener?.("minimax_h3_preview",this.h3PreviewListener);
-    this.bind();this.syncForm();
+    this.bind();
+    // Use the existing project change handler for saving and restoring shots.
+    const field=this.$("h3_steps");
+    this.h3QualitySlider=h3QualitySlider(this.config.h3_steps,steps=>{
+      field.value=String(steps);
+      field.dispatchEvent(new Event("change"));
+    },this.container.ownerDocument);
+    this.$("h3-steps-setting").append(this.h3QualitySlider);
+    this.syncForm();
     if(typeof CreativeWorkspace!=="undefined")this.creative=new CreativeWorkspace(this,this.api,host.graph?.app||{});
     if(this.creative&&typeof installStudioRestartNavigation!=="undefined")installStudioRestartNavigation(this);
   }
@@ -322,7 +344,7 @@ export class ArtistStudio {
   headSwap() {return this.config?.h3_head_swap===true && this.config.engine==="h3" && this.config.workflow_mode==="swap";}
   headSwapConfig(c) {
     if(!c.h3_head_swap || c.engine!=="h3" || c.workflow_mode!=="swap"){c.h3_head_swap=false;return c;}
-    return {...c,h3_character_method:"control",scope:"head",edit_area:"mask",mask_method:"auto",subject_mode:"people",audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,remove_text:false,pitch:false,preserve_people:false,delivery_mode:"native",resolution:1024,h3_steps:8,h3_attention:"kitchen",quality:"fast"};
+    return {...c,h3_character_method:"control",scope:"head",edit_area:"mask",mask_method:"auto",subject_mode:"people",audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,remove_text:false,pitch:false,preserve_people:false,delivery_mode:"native",resolution:1024,h3_steps:h3Steps(c.h3_steps),h3_attention:"kitchen",quality:h3Steps(c.h3_steps)===40?"detailed":"fast"};
   }
   hasLook(){
     if(this.viewportStillAsset())return true;
@@ -405,7 +427,7 @@ export class ArtistStudio {
       if(token!==this.viewportCheck||!this.cloudViewport())return;
       const signedIn=this.viewportRouter(status)?.available && await hasCreditSession(this.api);
       if(token!==this.viewportCheck||!this.cloudViewport())return;
-      this.modelStatus=status;
+      if(refresh)this.modelStatus=status;
       this.viewportSession=signedIn?"active":"signed-out";
     }catch{
       if(token===this.viewportCheck)this.viewportSession="disconnected";
@@ -578,7 +600,11 @@ export class ArtistStudio {
     c.delivery_mode=c.engine==="h3" && resolution==="1920-enhanced"?"enhanced1080":"native";
     c.quality=this.$("quality").value;
     c.h3_preset=c.quality==="fast"?"take_fast":"take_quality";
-    c.h3_steps=Number(this.$("h3_steps")?.value ?? this.config.h3_steps ?? 0);
+    if(this.usesH3Quality(c)){
+      c.h3_steps=h3Steps(this.$("h3_steps")?.value ?? this.config.h3_steps);
+      c.quality=c.h3_steps===40?"detailed":"fast";
+      c.h3_preset=c.h3_steps===40?"take_quality":"take_fast";
+    }
     c.h3_character_method=this.$("h3_character_method")?.value || "control";c.openjutsu_resolution=this.$("openjutsu_resolution")?.value || "480";
     if(c.audio_id && c.h3_character_method==="openjutsu"){c.h3_character_method="control";this.$("h3_character_method").value="control";}
     c.openjutsu_background=this.$("openjutsu_background")?.value || "keep";
@@ -592,7 +618,7 @@ export class ArtistStudio {
     c.pitch=this.$("pitch").checked; c.remove_text=this.$("remove_text").checked;
     c.lip_sync=c.workflow_mode!=="viewport" && reference && !c.preserve_people && this.$("lip_sync").checked;
     c.refine_lips=false;
-    if(c.workflow_mode==="camera")Object.assign(c,{edit_area:"scene",h3_head_swap:false,audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,preserve_people:false,remove_text:false,finished_frame_position:"first",delivery_mode:"native",quality:"fast",h3_steps:8});
+    if(c.workflow_mode==="camera")Object.assign(c,{edit_area:"scene",h3_head_swap:false,audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,preserve_people:false,remove_text:false,finished_frame_position:"first",delivery_mode:"native"});
     if(c.engine==="wan2")Object.assign(c,{resolution:832,quality:"fast",audio_id:"",audio_start:0,lip_sync:false,refine_lips:false,remove_text:false,pitch:false,preserve_people:false,h3_head_swap:false,delivery_mode:"native",scope:"person"});
     return this.headSwapConfig(c);
   }
@@ -1326,7 +1352,7 @@ export class ArtistStudio {
         description=document.createElement("p");description.className="gs-note";description.dataset.workflowDescription="";
         body.prepend(description);help.querySelector("summary").textContent="About this workflow";
       }
-      description.textContent=this.openjutsu()?"OpenJutsu is the recommended full-character method for a single performer and one reference sheet. Keeps source audio and performance. Keep the original background, or build and approve a new complete scene first. Native masked H3, 8 steps; start with the 480 tier on 16 GB. Maximum five seconds. Legacy H3 retains the separately approved dubbing controls.":text;help.dataset.verified=helpKey;
+      description.textContent=this.openjutsu()?"OpenJutsu replaces one performer from a single character reference or sheet and keeps the original audio. Keep the background or approve a new scene first. On a 16 GB GPU, start with the 480 tier and 10 steps. Choose 40 steps to turn Turbo off. Maximum five seconds. Use Legacy H3 for dubbing.":text;help.dataset.verified=helpKey;
     }
     const voice=this.$("voice-mode");if(voice?.closest("details"))voice.closest("details").hidden=true;
     const stages=head||this.directH3Viewport()?["auto","h3"]:["auto",...(!camera?["prepare"]:[]),"design","animate",...(relight&&this.config.relight_engine==="wan21"?["wan21_relight"]:this.config.engine==="h3"?["h3",...(!viewport&&!camera?["h3_enhance"]:[])]:this.config.engine==="local"?["restyle"]:["wan_speech"])];
@@ -1344,13 +1370,13 @@ export class ArtistStudio {
     this.container.querySelector(".gs-look-choice").hidden=head || relight;
     this.$("performer").closest(".gs-two").hidden=head;
     if(head){
-      for(const id of ["selection-options","ready-group","image-editor","starting-image","audio-settings","sampling-setting","h3-steps-setting","h3-attention-setting","quality-setting","h3-setting"])this.$(id).hidden=true;
+      for(const id of ["selection-options","ready-group","image-editor","starting-image","audio-settings","sampling-setting","h3-attention-setting","quality-setting","h3-setting"])this.$(id).hidden=true;
       this.$("remove_text").closest("label").hidden=true;
       this.$("pitch").closest("label").hidden=true;
       this.$("selection-note").textContent="Track the head, keep the body and scene. Face selection and blending run automatically.";
       this.$("look-note").textContent="Your first image is the portrait used directly. No starting-frame generation.";
       this.$("character-label").textContent="Portrait reference";
-      this.$("engine-hint").textContent="Head & face · fixed 8-step recipe · source scaled to 1024 px long edge.";
+      this.$("engine-hint").textContent=`Head & face · ${h3Steps(this.config.h3_steps)} steps · source scaled to 1024 px long edge.`;
       this.$("duration").max="2";
       this.$("output-note").textContent="Original audio and facial performance. Up to 2 seconds; 1024 px source long edge, with a tracked face crop.";
       const working=this.project?.phase==="working",seconds=this.config.length_mode==="original"?Number(this.source?.duration):Math.min(Number(this.config.duration),Number(this.source?.duration)-Number(this.config.start));
@@ -1386,8 +1412,8 @@ export class ArtistStudio {
       this.$("look-note").textContent=this.lookMode==="ready"?"Use your finished camera still, then animate the source performance.":"Choose an angle and create a still to review before animation.";
       this.$("character-label").textContent="Identity & room references · optional";
       this.$("selection-note").textContent="Reframe the whole scene while following the source performance. No mask needed.";
-      this.$("engine-hint").textContent="H3 CrossView · 8 steps · original audio & performance";
-      for(const id of ["selection-options","audio-settings","image-editor","frame-position-setting","frame-number-setting","quality-setting","sampling-setting","h3-steps-setting","h3-attention-setting"])this.$(id).hidden=true;
+      this.$("engine-hint").textContent=`H3 CrossView · ${h3Steps(this.config.h3_steps)} steps · original audio & performance`;
+      for(const id of ["selection-options","audio-settings","image-editor","frame-position-setting","frame-number-setting","quality-setting","sampling-setting","h3-attention-setting"])this.$(id).hidden=true;
       this.$("remove_text").closest("label").hidden=true;this.$("pitch").closest("label").hidden=true;
       this.$("starting-image").hidden=true;
       this.$("redesign").disabled=this.busy || !this.project?.opening_input || this.project?.phase==="working";
@@ -1461,8 +1487,14 @@ export class ArtistStudio {
     if(this.$("image_prompt"))this.$("image_prompt").value=this.config.image_prompt || "";
     this.$("camera_preset").value=this.config.camera_preset || "Left three-quarter";
     this.$("camera_prompt").value=this.config.camera_prompt || "";
-    this.$("h3_steps").value=this.config.h3_steps || (this.config.quality==="fast"?8:10);
-    this.$("sampling-setting").hidden=!["h3","wan"].includes(this.config.engine);
+    if(this.usesH3Quality()){
+      this.config.h3_steps=h3Steps(this.config.h3_steps);
+      this.config.quality=this.config.h3_steps===40?"detailed":"fast";
+      this.config.h3_preset=this.config.h3_steps===40?"take_quality":"take_fast";
+      this.$("quality").value=this.config.quality;
+    }
+    this.h3QualitySlider.value=this.$("h3_steps").value=h3Steps(this.config.h3_steps);
+    this.$("sampling-setting").hidden=this.config.engine!=="wan";
     this.syncAttentionBackend();
     const canTest=this.config.engine==="h3" && this.config.workflow_mode==="swap" && this.config.scope==="person" && !this.config.audio_id && !this.config.h3_head_swap;
     this.$("openjutsu-setting").hidden=!canTest;
@@ -1490,7 +1522,7 @@ export class ArtistStudio {
   syncAttentionBackend() {
     const select=this.$("h3_attention"),setting=this.$("h3-attention-setting"),note=this.$("h3-attention-note");
     if(!select || !setting)return;
-    setting.hidden=this.config.engine!=="h3";
+    setting.hidden=this.config.engine!=="h3" || this.openjutsu();
     const available=this.modelStatus?.h3_attention_backends || {native:true};
     for(const option of select.options)option.disabled=option.value!=="native" && !available[option.value];
     const selected=this.config.h3_attention || "native";
@@ -1498,8 +1530,8 @@ export class ArtistStudio {
     if(note)note.textContent=selected!=="native" && !available[selected]
       ?"This backend is unavailable. Install its nodes or choose Native."
       :selected==="sage_sol"?"Sparse attention can change detail. Check faces and motion."
-      :selected==="kitchen"?"Uses OmniRef video sparse attention with Kitchen for dense layers."
-      :"Uses OmniRef video sparse attention with the default dense backend.";
+      :selected==="kitchen"?"Uses the Comfy Kitchen attention backend."
+      :"Uses the default ComfyUI attention backend.";
   }
   async reset() {
     this.creative?.videoComposer?.attachmentPreview.close();
@@ -1774,13 +1806,14 @@ export class ArtistStudio {
     const points=this.config.mask_points||[];
     this.$("mask-points-note").textContent=points.length?`${points.filter(p=>p.include).length} include, ${points.filter(p=>!p.include).length} exclude. Tracked from the opening frame.`:"Include the area you want to change. Exclude anything selected by mistake.";
     this.$("create-voice").disabled=!!this.voiceJob||this.busy||this.project?.phase==="working";
-    this.$("sampling-setting").hidden=!["h3","wan"].includes(this.config.engine);
-    const h3Quality=this.config.engine==="h3" && !relight;
+    this.$("sampling-setting").hidden=this.config.engine!=="wan";
+    const h3Quality=this.usesH3Quality();
     const openjutsu=h3Quality && this.config.workflow_mode==="swap" && this.config.h3_character_method==="openjutsu";
-    this.$("h3-steps-setting").hidden=!h3Quality || openjutsu;
+    this.$("h3-steps-setting").hidden=!h3Quality || this.cloudViewport();
+    this.h3QualitySlider.disabled=this.busy || this.project?.phase==="working";
     this.$("quality").disabled=openjutsu || this.busy || this.project?.phase==="working";
     this.$("resolution").disabled=openjutsu || this.busy || this.project?.phase==="working";
-    this.$("openjutsu-setting").hidden=!h3Quality || this.config.workflow_mode!=="swap" || this.config.scope!=="person";
+    this.$("openjutsu-setting").hidden=!h3Quality || this.headSwap() || this.config.workflow_mode!=="swap" || this.config.scope!=="person";
     this.$("openjutsu-resolution-setting").hidden=!openjutsu;
     this.$("openjutsu-background-setting").hidden=!openjutsu;
     this.$("wan2-background-setting").hidden=this.config.engine!=="wan2";
@@ -1790,16 +1823,10 @@ export class ArtistStudio {
       this.$("selection-note").textContent=this.config.openjutsu_background==="replace"?"Replace the character and whole scene. Review the new frame’s appearance and framing before animation.":"Replace one automatically selected person and keep the surroundings. Best with one clear performer.";
     }
     this.syncAttentionBackend();
-    this.$("sampling-label").textContent=h3Quality?"H3 sampling mode":"Detail level";
-    this.$("h3-steps-note").textContent=this.config.quality==="fast"?"OmniRef uses 8 steps by default.":"OmniRef uses 10 steps here. More steps can change motion.";
-
-    this.$("quality").querySelector('option[value="fast"]').textContent=h3Quality?"OmniRef · 8 steps (recommended)":"Fast · accelerated model";
-    this.$("quality").querySelector('option[value="detailed"]').textContent=h3Quality?"OmniRef · 10 steps":"Detailed · full sampling";
-    this.$("quality-note").textContent=h3Quality&&this.config.quality==="detailed"?"Standard sampling can take tens of minutes with 16 GB VRAM. Set the step count below; more steps do not guarantee better quality.":"Fast is the tested starting point. Resolution and clip length stay as selected.";
     this.$("h3-setting").hidden=true;this.$("ltx-setting").hidden=true;
     this.$("engine-hint").textContent={
       wan:"Precise masked replacement. Retains original acting; can create a new speech performance.",
-      h3:"FastH3 OmniRef. Guided replacement with native audio. Surroundings may change.",
+      h3:"MiniMax H3 Ref2VA. Guided replacement with native audio. Surroundings may change.",
       local:"Body-guided character recreation and native dubbing. Regenerates the whole frame; up to five seconds.",
       seedance:"Paid generation using Comfy credits."
     }[this.config.engine] || "";
@@ -1843,8 +1870,8 @@ export class ArtistStudio {
       const workflowLimit=viewport?(this.config.engine==="h3"?3592/24:this.config.engine==="local"?15:30):guide.workflow_max_custom_seconds;
       this.$("duration").max=String(viewport?workflowLimit:guide.workflow_max_custom_seconds);
       this.$("limit-note").textContent=`Start with ${guide.start_seconds} seconds at ${startSize}. ${this.config.engine==="wan"?"Custom clips: up to 30 seconds; original length uses sections.":`Clip limit: ${workflowLimit} seconds, including Original clip length.`} Tested: ${guide.tested}.`;
-      this.$("speed-note").textContent=this.config.engine==="h3" && this.config.h3_steps && this.config.h3_steps!==(this.config.quality==="fast"?8:10)
-        ?`Custom H3 sampling: ${this.config.h3_steps} steps. This count has no measured time or quality benchmark.`
+      this.$("speed-note").textContent=h3Quality
+        ?(h3Steps(this.config.h3_steps)===40?"40 steps with Turbo off. Allow extra time for full sampling.":`LightX2V Turbo · ${h3Steps(this.config.h3_steps)} steps. Higher step counts take longer.`)
         :guide.quality_guidance?.[this.config.quality]?.reference_speed || guide.reference_speed;
       this.$("memory-note").textContent=this.config.engine==="seedance"?"Generation runs with the paid provider; local VRAM does not set its limits.":"All three local models were tested on a 16 GB GPU with 64 GB RAM. Lower-memory systems are unqualified and may need shorter clips, lower resolution or slower offloading. VRAM alone cannot establish your maximum resolution. LTX's measured peak was about 15.6 GB; exact Wan/H3 peaks were not captured.";
     }else{
@@ -2243,7 +2270,8 @@ export class ArtistStudio {
     const missingNodeField={openjutsu:"missing_openjutsu_nodes",wan2:"missing_wan2_nodes",h3_head_swap:"missing_h3_head_swap_nodes",local:"missing_ltx_nodes",local_scene:"missing_ltx_scene_nodes",local_viewport:"missing_ltx_viewport_nodes",h3:"missing_h3_nodes",h3_viewport:"missing_h3_viewport_nodes",h3_viewport_union:"missing_h3_viewport_union_nodes",wan:"missing_wan_nodes"}[route];
     const videoNodes=wan21Relight?(wan21Status.missing_nodes||[]):(viewportStatus?.missing_nodes||(camera?cameraStatus?.missing_nodes:null)||(this.headSwap()?this.modelStatus.h3_head_swap?.missing_nodes:null)||this.modelStatus[missingNodeField]||[]);
     const missingNodes=[...new Set([...(includeOpening?(openingStatus?.missing_nodes||this.modelStatus.missing_design_nodes||[]):[]),...videoNodes,...(engine==="wan2" && this.config.edit_area==="mask"?this.modelStatus.wan2?.missing_mask_nodes||[]:[])])];
-    if(!this.creative || this.creative.mode==='video')this.modelDownloads?.setContext({route:wan21Relight?"wan21_relight":route,files,missingNodes,ready:!!ready});
+    if(!this.creative || this.creative.mode==='video')this.modelDownloads?.setContext({route:wan21Relight?"wan21_relight":route,files,missingNodes,ready:!!ready,
+      ...(this.usesH3Quality()?{h3_steps:h3Steps(this.config.h3_steps)}:{})});
     if(this.creative?.mode==="video")this.creative.sharedSetup?.sync();
     this.$("model-checklist").innerHTML=engine==="seedance"?'<p class="gs-note">Uses the paid provider. Check credits and cost before rendering.</p>':files.map(item=>`<p class="gs-note">${item.ready?"Ready":"Missing"}: <code>${escape(item.path||`models/${item.folder}/${item.filename}`)}</code>${!item.ready&&item.url?` · <a href="${escape(item.url)}" target="_blank" rel="noopener noreferrer">Download</a>`:""}</p>`).join("")+(missingNodes.length?`<p class="gs-note">Missing nodes: ${missingNodes.map(escape).join(", ")}. Install the matching packs listed in the setup guide, then restart ComfyUI.</p>`:"<p class=\"gs-note\">Required native node checks passed. Optional speech or enhancement has its own setup.</p>");
   }

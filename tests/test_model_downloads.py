@@ -77,7 +77,7 @@ class ModelDownloadTest(unittest.TestCase):
         script = "import {H3_RIPPLE_FILES} from './web/studio_ripple_recipes.js'; import {PAINTOUT_MODELS} from './web/paintout_studio/paintout_recipes.js'; import {RIPPLE_LORA} from './web/paintout_studio/ripple_recipes.js'; console.log(JSON.stringify({h3:H3_RIPPLE_FILES,ltx:PAINTOUT_MODELS,lora:RIPPLE_LORA}));"
         recipe = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=root, text=True))
         h3 = downloads.CATALOG['h3_ripple']
-        self.assertEqual({f['filename'] for f in h3['files']}, set(recipe['h3'].values()))
+        self.assertEqual({f['filename'] for f in h3['files']}, set(recipe['h3'].values()) | {downloads.H3_VIDEO_TURBO['filename']})
         ltx = downloads.CATALOG['ltx_ripple']
         self.assertEqual({f['filename'] for f in ltx['files']}, {recipe['ltx'][key] for key in ('model','text','videoVae','audioVae')} | {recipe['lora']})
         for package in (h3,ltx):
@@ -179,23 +179,30 @@ class ModelDownloadTest(unittest.TestCase):
         self.assertEqual({f['folder'] for f in packages['wan22_pose']['files']}, {'detection'})
         self.assertEqual(packages['h3_birefnet']['files'][0]['folder'], 'background_removal')
         self.assertEqual(packages['h3_dmd_ref2va']['files'][0]['filename'], 'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors')
-        fast = packages['fasth3_draft']['files']
-        self.assertEqual({f['filename'] for f in fast}, {
-            'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
-            'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
-            'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
-            'minimax_h3_video_vae_int8_convrot.safetensors',
-            'minimax_h3_audio_vae_fp32.safetensors'})
-        self.assertTrue(all(len(f['revision']) == 40 and len(f['sha256']) == 64 and f['size_bytes'] > 0 for f in fast))
-        self.assertIn('SelfLift', packages['fasth3_draft']['note'])
+        for old in ('fasth3_draft', 'h3_omniref', 'h3_plate_fill_legacy'):
+            self.assertNotIn(old, packages)
+        self.assertFalse(any('fasth3' in item['filename'].lower()
+                             for pack in packages.values() for item in pack['files']))
+        for key in ('h3_head', 'h3_reference_core', 'h3_first_last', 'h3_ripple', 'h3_plate_fill', 'h3_ripple_fill', 'openjutsu_h3'):
+            turbo, full = ({f['filename'] for f in packages[k]['files']} for k in (key, key + '_full'))
+            self.assertEqual(turbo - full, {'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'})
+            self.assertFalse(full - turbo)
+        self.assertEqual({f['filename'] for f in packages['h3_head_full']['files']},
+                         {'minimax_h3_ref2va_pruned_int8_convrot.safetensors', 'minimax_h3_video_vae_fp16.safetensors',
+                          'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors', 'minimax_h3_audio_vae_fp32.safetensors',
+                          'sam3.1_multiplex_fp16.safetensors'})
         h3core = packages['h3_reference_core']['files']
         self.assertEqual({f['filename'] for f in h3core}, {
-            'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
+            'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+            'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
             'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
             'minimax_h3_video_vae_int8_convrot.safetensors',
             'minimax_h3_audio_vae_fp32.safetensors'})
         self.assertTrue(all(len(f['revision']) == 40 and len(f['sha256']) == 64 for f in h3core))
-        self.assertEqual(packages['h3_first_last']['files'][0]['filename'], 'fasth3_omniref_8step_pruned_int8_convrot.safetensors')
+        self.assertEqual(packages['h3_first_last']['files'][0]['filename'], 'minimax_h3_fl2va_pruned_int8_convrot.safetensors')
+        for key in ('openjutsu_h3', 'h3_first_last', 'h3_reference_core', 'h3_ripple', 'h3_plate_fill', 'h3_ripple_fill'):
+            self.assertEqual(packages[key]['files'], packages[key + '_full']['files'] + [downloads.H3_VIDEO_TURBO])
+            self.assertNotIn(downloads.H3_VIDEO_TURBO, packages[key + '_full']['files'])
         self.assertEqual(packages['ltx25_text_int8']['files'][0]['filename'], 'gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors')
         self.assertTrue(packages['ltx25_clean_plate']['gated'])
         self.assertEqual({f['filename'] for f in packages['h3_head_adapters']['files']}, {'camera_motion_h3_lora_v1_1000_pruned.safetensors'})

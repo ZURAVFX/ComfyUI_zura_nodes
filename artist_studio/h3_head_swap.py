@@ -4,14 +4,15 @@ Builds native API graphs only. Studio exposes the approved short audio recipe.
 This route uses source-latent masking AND explicit crop compositing; it is not
 the qualified full-frame character pipeline or a promise of native inpainting.
 """
-from .omniref import CHECKPOINT, vsa
 from dataclasses import dataclass
 import math
 import re
 
+from .h3_quality import H3_REF2VA, H3_TURBO, h3_steps, h3_turbo_model
+
 
 MODELS = {
-    "base": ("UNETLoader", "unet_name", CHECKPOINT),
+    "base": ("UNETLoader", "unet_name", H3_REF2VA),
     "text": ("CLIPLoader", "clip_name", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
     "video_vae": ("VAELoader", "vae_name", "minimax_h3_video_vae_fp16.safetensors"),
     "audio_vae": ("VAELoader", "vae_name", "minimax_h3_audio_vae_fp32.safetensors"),
@@ -37,6 +38,7 @@ class HeadSwapRequest:
     prompt: str = ""
     reference_size: str = "max"
     use_original_length: bool = False
+    steps: int = 10
 
 
 def build_graph(request: HeadSwapRequest):
@@ -110,11 +112,12 @@ def build_graph(request: HeadSwapRequest):
                     mask=inverted, x=0, y=0, resize_source=True)
     model = node("model", "UNETLoader", unet_name=MODELS["base"][2], weight_dtype="default")
     model = node("attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention")
+    steps = h3_steps(request.steps)
+    model = h3_turbo_model(graph, model, steps)
     for key, filename, strength in LORAS:
         model = node(key, "LoraLoaderModelOnly", model=model, lora_name=filename, strength_model=strength)
     raw_model = model
     model = node("shift", "MiniMaxH3SigmaShift", model=model, shift_video=12., shift_audio=3.)
-    model = vsa(node, model)
     clip = node("text", "CLIPLoader", clip_name=MODELS["text"][2], type="minimax", device="default")
     vae = node("video_vae", "VAELoader", vae_name=MODELS["video_vae"][2])
     audio_vae = node("audio_vae", "VAELoader", vae_name=MODELS["audio_vae"][2])
@@ -139,7 +142,7 @@ def build_graph(request: HeadSwapRequest):
     guider = node("guider", "BasicGuider", model=model, conditioning=conditioning)
     noise = node("noise", "RandomNoise", noise_seed=request.seed)
     sampler = node("sampler", "KSamplerSelect", sampler_name="euler")
-    sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=8, denoise=1.)
+    sigmas = node("sigmas", "BasicScheduler", model=model, scheduler="simple", steps=steps, denoise=1.)
     samples = node("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler,
                    sigmas=sigmas, latent_image=latent)
     decoded = node("decode", "VAEDecode", samples=samples, vae=vae)
@@ -199,19 +202,23 @@ def build_studio_graph(project, check_asset):
     config = project["config"]
     return build_graph(HeadSwapRequest(source_video=project["source"]["file"], portrait_image=refs[0]["file"],
         source_has_audio=True, start_seconds=start, duration_seconds=duration, use_original_length=config.get("length_mode") == "original", seed=config["seed"],
-        prompt=config.get("prompt", ""), take_name="studio_" + project["id"][:8] + "_h3_head_face"))
+        prompt=config.get("prompt", ""), steps=h3_steps(config.get("h3_steps")),
+        take_name="studio_" + project["id"][:8] + "_h3_head_face"))
 
 
-def readiness(node_mappings, get_full_path):
+def readiness(node_mappings, get_full_path, steps=10):
+    steps = h3_steps(steps)
     folders = {"base":"diffusion_models", "text":"text_encoders", "video_vae":"vae",
                "audio_vae":"vae", "sam":"checkpoints", "background":"background_removal"}
     files = [{"folder":folders[key], "filename":value[2]} for key,value in MODELS.items()]
     files += [{"folder":"loras", "filename":filename} for _,filename,_ in LORAS]
+    if steps != 40:
+        files.append({"folder":"loras", "filename":H3_TURBO})
     for item in files:
         try:
             item["ready"] = bool(get_full_path(item["folder"], item["filename"]))
         except KeyError:
             item["ready"] = False
-    required = {n["class_type"] for n in build_graph(HeadSwapRequest("source.mp4", "portrait.png", True)).values()}
+    required = {n["class_type"] for n in build_graph(HeadSwapRequest("source.mp4", "portrait.png", True, steps=steps)).values()}
     missing = sorted(required - set(node_mappings))
     return {"ready":not missing and all(f["ready"] for f in files), "missing_nodes":missing, "model_files":files}

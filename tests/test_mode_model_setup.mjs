@@ -15,6 +15,8 @@ const h3={folder:'diffusion_models',filename:'minimax_h3_ref2va_pruned_int8_conv
 const packs=[{id:'panorama_geometry',name:'MoGe 3',files:[geometry]},{id:'h3_reference_core',name:'H3',files:[h3]}];
 let missingNodes=['PanoramaStudio','LoadMoGeModel'],posts=[];
 const fetch=async(path,body)=>{
+  if(path==='/zura/studio/panorama/status?product=1')return {ready:true,route:'panorama',files:[{...geometry,ready:true}],missingNodes:[],errors:[]};
+  if(path==='/zura/studio/panorama/graph')return body;
   if(path==='/zura/studio/panorama/status')return {ready:!missingNodes.length&&geometry.installed&&h3.installed,route:'panorama',files:[geometry,h3].map(f=>({...f,ready:f.installed})),missingNodes,errors:[]};
   if(path==='/zura/studio/model-downloads'&&!body)return {models:packs};
   if(path==='/zura/studio/model-downloads'&&body){posts.push(body);return {id:'camera-install'};}
@@ -53,6 +55,29 @@ missingNodes=[];camera.state.source={duration:2};
 await camera.modelDownloads.quick.querySelector('[data-quick-refresh]').onclick();
 assert.equal(camera.status.ready,true);assert.equal(camera.$('generate').disabled,false);
 assert.equal(camera.modelDownloads.quick.hidden,true,'Setup clears after the complete mode is ready');
+Object.assign(camera.state,{source:{id:'clip',duration:2,preview_url:'/clip.mp4'},warp:{filename:'view.mp4'},look:{id:'still'}});
+camera.$('result').pause=()=>{};
+camera.$('method').value='product';await camera.$('method').onchange();
+assert.equal(camera.$('generate').textContent,'Render orbit');
+assert.equal(camera.$('generate').disabled,false);
+assert.equal(camera.$('prompt').hidden,true);
+assert.equal(camera.$('look').hidden,true);
+assert.equal(camera.status.files.length,1,'Product orbit only checks the DA3 model');
+camera.$('direction').value='-1';camera.$('direction').onchange();
+camera.$('arc').value='4';camera.$('arc').oninput();
+const orbit=await camera.requestGraph(camera.cameraStage());
+assert.equal(orbit.config.orbit_arc,-4);
+assert.equal(orbit.config.two_stage,false);
+assert.equal(orbit.look_id,undefined);
+assert.equal(orbit.warp,undefined);
+assert.equal(orbit.stage,'render');
+camera.$('method').value='ltx';await camera.$('method').onchange();
+assert.equal(camera.config().product_orbit,undefined);
+assert.equal(camera.config().two_stage,true);
+assert.equal(camera.$('prompt').hidden,false);
+assert.equal(camera.$('look').hidden,false);
+assert.equal(camera.state.warp.filename,'view.mp4','LTX guide was retained');
+assert.equal(camera.state.look.id,'still');
 camera.close();
 
 const panel=document.createElement('details');document.body.append(panel);

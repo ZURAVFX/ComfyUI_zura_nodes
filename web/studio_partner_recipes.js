@@ -3,13 +3,14 @@ import {checkGraph} from './studio_core_setup.js';
 
 const h3='MiniMax H3 Max';
 const common=['768P','1080P','480P'];
-const viggleSwap={node:'ViggleVideoRemixNode',publisher:'viggle',title:'Viggle Remix V4',
-  image:'Character photo',hint:'Drafts only. Use one photo and the original background. Motion can jitter, especially around hair. For a finished shot, try MAGI-2 or Recast.'};
 const magiSwap={node:'Magi2ReferenceToVideoApi',publisher:'magi',title:'MAGI-2 Reference to Video',
   image:'Character photo',multiple:true,hint:'4–30 whole seconds at 1080p. Use one photo per person, left to right. Check wardrobe, performance and framing before tracking.'};
-export function partnerRecipe(mode,engine){
-  if(mode==='swap'&&engine==='viggle')return viggleSwap;
-  return mode==='swap'&&engine==='magi2'?magiSwap:PARTNER_MODES[mode];
+export function partnerRecipe(mode,engine='recast'){
+  if(mode!=='swap')return PARTNER_MODES[mode];
+  if(engine==='magi2')return magiSwap;
+  if(engine==='recast')return PARTNER_MODES.swap;
+  // Never price or send a saved selection through a different paid model.
+  throw Error('This character model is no longer available. Choose MiniMax H3 Recast or MAGI-2 and review the cost.');
 }
 const switchX={node:'BeebleSwitchXVideoEdit',publisher:'beeble',sizes:['1080p','720p'],image:'Look image',optional:true,
   hint:'Up to 240 frames. Automatic subject selection. Local masks, pinned frames and detail passes stay in Local.'};
@@ -36,7 +37,6 @@ export const PARTNER_MODES=Object.freeze({
 
 // Exact native pricing expressions reviewed with the formulas below. Never execute a node's JSONata.
 const badges={
-  viggle:'81f6713ed5e9b70254c15bb411e4f228d9a841875289d212a23ed75c6fe3e4c8',
   magi2:'014d5bbc84b8a29c6fb61d33947454ddf79b6ab7bc50ced6b482de99f5294187',
   camera:'5223ee6cbcddf8482690406e1cafc14059a06e445a7084db5c1f20ed4a382fd4',
   swap:'f521a045fffb57d171f374275cdf26f9b743fcd406775a66ecc2dbe73bcb0836',
@@ -58,7 +58,7 @@ export async function verifyPartner(mode,info,engine){
   const badge=spec.price_badge;
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(badge?.expr).replace(/\s/g,'')));
   ensure(badge?.engine==='jsonata'&&Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')===
-    badges[recipe===magiSwap?'magi2':recipe===viggleSwap?'viggle':mode==='environment_swap'?'switch_x':mode],'Comfy pricing has changed. Check for a Zura update before rendering.');
+    badges[recipe===magiSwap?'magi2':mode==='environment_swap'?'switch_x':mode],'Comfy pricing has changed. Check for a Zura update before rendering.');
   return recipe;
 }
 
@@ -91,12 +91,7 @@ export function partnerPlan(c,info){
   const source=camera?null:clip('source',s,mode==='extend_length');
   const model=values=>({model:h3,...Object.fromEntries(Object.entries(values).map(([k,v])=>['model.'+k,v]))});
   const range=seconds>=.5&&aspect>=.4&&aspect<=2.5;
-  if(recipe===viggleSwap){
-    ensure(seconds>=.5,'Select at least half a second.');
-    ensure(!prompt,'Viggle uses one image and the original performance. Clear the prompt or use another model.');
-    inputs={video:source,image:still(refs[0],0),model:'V4',background:'original',seed};
-    min=seconds*.0143;
-  }else if(mode==='swap'){
+  if(mode==='swap'){
     graph.source.inputs.recast=true;
     ensure(refs.every(r=>Math.min(r.width,r.height)>=256),'Use photos at least 256 pixels on both sides.');
     ensure(![...prompt.matchAll(/@Image(\d+)/gi)].some(m=>!number(Number(m[1]),1,refs.length)),'Refer only to the attached photos.');
@@ -185,7 +180,7 @@ export function partnerPlan(c,info){
   node('save','ZuraPartnerDelivery',{video,mode:delivery,...conform},'Save master and preview');
   const check=checkGraph(graph,info);
   ensure(!check.errors.length,check.errors[0]);
-  const details=[recipe===magiSwap?'1080p · '+inputs.aspect_ratio:recipe===viggleSwap?'Original background':size,ratio&&mode==='outpaint'?ratio:null,mode==='swap'&&recipe!==viggleSwap?'Pad to a standard aspect ratio and restore source framing locally':null,camera?'Orbit '+azimuth+'° · Elevation '+elevation+'° · Distance '+distance+'× · '+duration+'s':null,
+  const details=[recipe===magiSwap?'1080p · '+inputs.aspect_ratio:size,ratio&&mode==='outpaint'?ratio:null,mode==='swap'?'Pad to a standard aspect ratio and restore source framing locally':null,camera?'Orbit '+azimuth+'° · Elevation '+elevation+'° · Distance '+distance+'× · '+duration+'s':null,
     mode==='extend_length'?'Add '+duration+'s':null,holdNotice,
     graph.source?.inputs.protect_face_plate?'Protect surrounding plate · Check the face track locally before sending the full clip · Keep the original HitPaw download':null,
     delivery==='hdr'?'10-bit HLG':'ProRes 4444',

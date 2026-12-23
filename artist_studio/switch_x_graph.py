@@ -3,9 +3,9 @@
 from math import ceil, isfinite
 
 from .resolution import resolution_size
-from .omniref import CHECKPOINT, vsa
+from .h3_quality import H3_REF2VA, h3_quality_model, h3_steps
 
-DIFFUSION = CHECKPOINT
+DIFFUSION = H3_REF2VA
 TEXT = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
 VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
 AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
@@ -56,7 +56,7 @@ def context_windows(total, rate, seconds, *, reduce_padding=False):
         prefix = OVERLAP_FRAMES
 
 
-def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guidance=1.0, *, masked=True):
+def generation_graph(refs, prompt, width, height, count, seed=42, steps=10, guidance=1.0, *, masked=True):
     """Source and matte are frame-indexed, aspect-fitted model guides."""
     if refs and not prompt.strip():
         prompt = "Transform the surrounding scene and its light using the supplied reference images. Preserve the original performance and camera motion."
@@ -74,8 +74,8 @@ def generation_graph(refs, prompt, width, height, count, seed=42, steps=8, guida
     model = add(
         "attention", "ModelAttentionBackend", model=model, attention="comfy kitchen attention"
     )
-    model = add("omni_shift", "MiniMaxH3SigmaShift", model=model, shift_video=12.0, shift_audio=3.0)
-    model = vsa(add, model, "shift")
+    steps = h3_steps(steps)
+    model = h3_quality_model(graph, model, steps)
     vae = add("vae", "VAELoader", vae_name=VIDEO_VAE)
     if masked:
         source_latent = add("source_latent", "VAEEncode", pixels=["plates", 0], vae=vae)

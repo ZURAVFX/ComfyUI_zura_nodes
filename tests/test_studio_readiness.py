@@ -110,7 +110,7 @@ class StudioReadinessTests(unittest.TestCase):
         unavailable = {"sam3.1_multiplex_fp16.safetensors", "flux-2-klein-9b-fp8.safetensors",
                        "qwen_3_8b_fp8mixed.safetensors", "full_encoder_small_decoder.safetensors"}
         def lookup(folder, name):
-            return None if name in unavailable else "installed"
+            return None if name in unavailable or name == h3.H3_TURBO else "installed"
         with patch.dict(sys.modules, {"server": module}), patch.object(studio, "Studio"), \
                 patch.object(nodes, "NODE_CLASS_MAPPINGS", InstalledNodes()), \
                 patch.object(studio.folder_paths, "get_full_path", side_effect=lookup), \
@@ -123,6 +123,13 @@ class StudioReadinessTests(unittest.TestCase):
             request = types.SimpleNamespace(headers={}, host="local")
             result = json.loads(asyncio.run(route.handler(request)).text)
         self.assertTrue(result["engine_ready"]["local_scene"])
+        for route in ("h3", "h3_viewport", "h3_viewport_union"):
+            self.assertFalse(result["engine_ready"][route])
+            self.assertTrue(result["h3_full"]["engine_ready"][route])
+            self.assertNotIn(h3.H3_TURBO, {f["filename"] for f in result["h3_full"]["model_files"][route]})
+        for route in ("h3_camera", "h3_head_swap"):
+            self.assertIn(h3.H3_TURBO, {f["filename"] for f in result[route]["model_files"]})
+            self.assertNotIn(h3.H3_TURBO, {f["filename"] for f in result["h3_full"][route]["model_files"]})
         scene_files = {item.get("filename") for item in result["model_files"]["local_scene"]}
         self.assertFalse(scene_files & unavailable)
         self.assertIn(ltx25.QUALIFIED_MODELS["model"], scene_files)

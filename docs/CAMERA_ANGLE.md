@@ -1,20 +1,21 @@
 # Change camera angle
 
-Choose **Change camera angle** in Zura Studio to reframe a short performance with MiniMax H3 CrossView.
+Choose a continuous shot and start with a two-second trim. Check the first, middle and last frames against the source before committing a take.
 
-1. Upload your source video and drag the source timeline's start and end handles to choose the clip interval. Start with two seconds. Use **Precise timing** for numeric adjustments. This route currently requires the original audio track.
-2. Choose a camera angle and optionally describe the framing. Identity and room references are optional. You can also choose **Use camera still** to upload an image already composed from the desired viewpoint.
-3. Select **Create camera still**. The changed angle opens in the main preview. Select **Fullscreen** to inspect the full image and press Escape to return. **Regenerate camera still** makes another version. The camera prompt remains visible in the bottom composer, including when using an uploaded still. Changing the camera direction requires an updated still before video generation.
-4. Select **Use this angle & generate** to approve the still and render the original performance from the new view. Compare the result with the source and download a take.
+## Local camera for people and scene changes
 
-The camera still and video are separate runs, so regenerating an image never queues a video. The approved still is saved and reused during animation. Graph view opens an editable copy of the current stage, with native processing nodes.
+**LTX 2.5 · Camera** builds a scene from your clip using Depth Anything 3. Set up the view, add camera keyframes and review the camera preview before rendering. If the subject jumps or the guide has large gaps, reduce the move. LTX can invent details and may follow a subtle camera move loosely. Check faces, text and edges in the rendered take.
 
-## Tested recipe
+## Local product orbit
 
-The local recipe uses the INT8 Ref2VA H3 model, its matching 8-step Turbo adapter at 1.0, CrossView Warp LoRA at 0.8, video/audio sigma shifts of 12/3, Comfy Kitchen attention and `res_multistep` / simple sampling. `crossview.` precedes the camera direction and reference roles in the video prompt.
+Choose **Product orbit** for a steady shot of a centred bottle, watch or other rigid subject. Select left or right and a total arc from 1° to 8°. Start at 6° and reduce the angle if the silhouette stretches. The move eases between two positions either side of the source view.
 
-The approved camera image is Picture 1, the image guide and the locked first video latent. The source clip supplies performance and original audio separately. No geometry warp, segmentation or edit mask is used. Optional identity and room references keep distinct prompt roles.
+This method uses up to five depth samples from the trim and reprojects each original frame. The centre of the picture anchors the move. A fixed crop keeps the edges filled. The arc is approximate. It cannot reveal the back of a product or reconstruct a hidden background. Inspect glass, reflections, fine edges and lettering, especially if the product moves across the frame.
 
-The approved test was two seconds at 768 × 448 and 24 fps. The route permits up to five seconds; longer takes and other angles still need review for drift, expression changes and invented hidden details. Timing depends on model residency and system memory; the measured test speed is not a guaranteed render time.
+The output keeps the selected frame count, frame rate and audio when present. Silent clips work too. Local camera trims allow up to five seconds and 361 frames. Product orbit also limits the total output to 260 megapixels across all frames. Shorten the trim or lower the resolution to stay within that limit.
 
-The setup checklist checks the image and video stages independently, including the CrossView adapter. An uploaded camera still bypasses image generation and its model requirements. Private test media and prompts are not included in the release.
+## Cloud camera
+
+**MiniMax H3 Max Camera** animates one source frame. Switching from Product orbit carries over the direction and angle. The cloud model generates the path and performance and may change the product or its lettering. Use Local when you need the original movement.
+
+The separate [H3 CrossView workflow](H3_CAMERA.md) uses an approved camera still and a source performance.

@@ -8,12 +8,14 @@ export function h3Packages(mode, c = {}) {
     if (mode === 'director'||mode === 'frames') return [];
     throw Error('Use Local for this H3 workflow.');
   }
-  const ref = ['h3_reference_core'];
+  const full = Number(mode==='viewport' ? c.h3_steps ?? c.steps : c.steps ?? c.h3_steps) === 40;
+  const ref = [full?'h3_reference_core_full':'h3_reference_core'];
+  const endpoints = [full?'h3_first_last_full':'h3_first_last'];
   switch (mode) {
     case 'director':
-      if (c.timedGuides === true) return ['h3_first_last'];
+      if (c.timedGuides === true) return endpoints;
       break;
-    case 'frames': return ['h3_first_last'];
+    case 'frames': return endpoints;
     case 'viewport': {
       const guide = c.h3_viewport_guide ?? 'reference';
       if (!['reference','clay','depth'].includes(guide) ||
@@ -27,9 +29,7 @@ export function h3Packages(mode, c = {}) {
     case 'references':
       if (c.model === 'viggle') throw Error('Viggle needs a separate verified checkpoint. Do not install the default H3 model instead.');
       if (c.model !== 'ref2va') break;
-      if (c.speedup === 'progressive') return ['fasth3_draft'];
-      if (c.speedup === 'quality') return ref;
-      if (c.speedup === 'turbo') return ref;
+      if (['quality','turbo'].includes(c.speedup)) return ref;
       break;
     case 'extend_length':
       if (['h3_extend_turbo','h3_extend_quality'].includes(c.model)) return [c.model];
@@ -124,10 +124,10 @@ export function getH3Setup(creative) {
     }
   }
   if(mode === 'frames' && frames?.recipe().id === 'h3')
-    return setup('First and last frame','h3_frames',h3Packages(mode),frames.modelError?null:frames.availability,()=>frames.refreshSetup());
+    return setup('First and last frame',frames.h3Steps===40?'h3_first_last_full':'h3_frames',h3Packages(mode,{steps:frames.h3Steps}),frames.modelError?null:frames.availability,()=>frames.refreshSetup());
   if(mode === 'references' && ref) {
-    const config = {model:ref.$('model').value,speedup:ref.$('speedup').value};
-    if(config.model!=='ref2va' || !['turbo','quality','progressive'].includes(config.speedup))return null;
+    const config = ref.config();
+    if(config.model!=='ref2va' || !['turbo','quality'].includes(config.speedup))return null;
     const ids = h3Packages(mode,config);
     return setup('Reference video',ids.length===1?ids[0]:'h3_reference_fast',ids,ref.modelError?null:ref.availability,()=>ref.loadModels());
   }
@@ -152,13 +152,13 @@ export function getH3Setup(creative) {
   if(c.workflow_mode==='camera') {
     if(opening && studio.openingModelStatus()?.provider)return null;
     const stage = opening?'still':'video';
-    return setup('Camera / '+stage,'h3_camera_'+stage,h3Packages('camera',{stage}),status?.h3_camera?.[stage],refresh);
+    return setup('Camera / '+stage,'h3_camera_'+stage+(stage==='video'&&Number(c.h3_steps)===40?'_full':''),h3Packages('camera',{stage,steps:c.h3_steps}),status?.h3_camera?.[stage],refresh);
   }
   if(c.workflow_mode!=='viewport' || c.delivery_mode==='enhanced1080' || (opening && !studio.directViewport()))return null;
   const union=studio.usesViewportUnion(), fast=c.h3_preset?.endsWith('_fast');
   if(!['reference','depth','clay'].includes(c.h3_viewport_guide??'reference') || !/^(take|preview)_(quality|fast)$/.test(c.h3_preset??'take_quality')) return null;
   const ids=h3Packages('viewport',{...c,still:!!studio.viewportStillAsset()});
-  const id=union?(fast?'h3_viewport_union_fast':'h3_viewport_union_quality'):(fast?'h3_reference_fast':'h3_reference_core');
+  const id=Number(c.h3_steps)===40?(union?'h3_viewport_union_full':'h3_reference_core_full'):union?(fast?'h3_viewport_union_fast':'h3_viewport_union_quality'):(fast?'h3_reference_fast':'h3_reference_core');
   return setup(union?'Viewport / Follow camera':'Viewport / Flexible camera',id,ids,
     status && viewportRequirements(status,c,union),refresh);
 }

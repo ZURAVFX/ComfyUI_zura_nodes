@@ -62,7 +62,8 @@ for(const engine of ['h3','wan','ltx']){
   if(engine==='wan')assert.equal(graph.endpoints.inputs.length,361);
   if(engine==='ltx')assert.equal(graph.guide_last.inputs.frame_idx,360);
 }
-change('h3');ui.$('steps').value='12';ui.$('length').value='158';ui.$('length').dispatchEvent(new window.Event('change'));
+change('h3');assert.equal(ui.qualityPopup.hidden,false);
+const h3Slider=ui.h3Quality.querySelector('input');h3Slider.value='12';h3Slider.onchange();ui.$('length').value='158';ui.$('length').dispatchEvent(new window.Event('change'));
 change('wan');assert.equal(ui.config().frames,157);assert.equal(ui.config().steps,4);
 change('ltx');assert.equal(ui.config().frames,161);
 change('h3');assert.equal(ui.config().frames,158);assert.equal(ui.config().steps,12);

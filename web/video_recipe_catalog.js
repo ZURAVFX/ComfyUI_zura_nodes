@@ -4,11 +4,11 @@ import {buildWanFrameVideoGraph,wanFrameVideoAvailability,WAN_FRAME_VIDEO_CAPABI
 import {buildLtxFrameVideoGraph,ltxFrameVideoAvailability,LTX_FRAME_VIDEO_CAPABILITIES} from './ltx_frame_video_recipes.js';
 
 const h3={id:'h3',label:'MiniMax H3',fps:24,dimensionStep:32,...VIDEO_CANVAS_LIMITS,
-  minFrames:22,maxFrames:362,frameStep:17,frameOffset:5,defaultFrames:73,defaultSteps:8,minSteps:4,maxSteps:40,
+  minFrames:22,maxFrames:362,frameStep:17,frameOffset:5,defaultFrames:73,defaultSteps:10,minSteps:10,maxSteps:40,
   supportsAudioReference:true,generatesAudio:true,precision:'INT8',
-  nodeTypes:['UNETLoader','CLIPLoader','VAELoader','BlockSparseAttention','MiniMaxH3SigmaShift','ModelAttentionBackend','MiniMaxH3ImageToVideo','MiniMaxH3AddGuide','LoadAudio','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444']};
+  nodeTypes:['UNETLoader','CLIPLoader','VAELoader','LoraLoaderModelOnly','MiniMaxH3SigmaShift','ModelAttentionBackend','MiniMaxH3ImageToVideo','MiniMaxH3AddGuide','LoadAudio','LoadImage','ImageScale','BasicGuider','BasicScheduler','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','VAEDecodeAudio','CreateVideo','ZuraSaveProRes4444']};
 export const ENDPOINT_RECIPES=[
-  {...h3,build:buildFrameVideoGraph,availability:frameVideoAvailability,hint:'OmniRef INT8 · 8 steps'},
+  {...h3,build:buildFrameVideoGraph,availability:frameVideoAvailability,hint:'FL2VA INT8'},
   {...WAN_FRAME_VIDEO_CAPABILITIES,build:buildWanFrameVideoGraph,availability:wanFrameVideoAvailability,hint:'FP8 · Lightx2v 4-step · Silent video'},
   {...LTX_FRAME_VIDEO_CAPABILITIES,build:buildLtxFrameVideoGraph,availability:ltxFrameVideoAvailability,hint:'INT8 · Distilled 8-step · Native audio'},
 ];

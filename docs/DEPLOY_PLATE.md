@@ -5,10 +5,16 @@ Use a private Plate worker when a shot needs Studio’s own guide processing or 
 | Worker profile | Supported SDR workflows | Pinned model files | Model storage |
 |---|---|---:|---:|
 | `ltx` | LTX 2.5 first-frame Add and Replace, targeted Remove with clean frames, full clean plate | 7 | 40.00 GB |
-| `h3` | H3 timed Add and Replace, masked Add and Replace | 7 | 51.35 GB |
-| `both` | All of the above | 14 | 91.36 GB |
+| `h3` | H3 timed Add and Replace, masked Add and Replace | 9 | 73.04 GB |
+| `both` | All of the above | 16 | 113.04 GB |
 
-The figures count model bytes only. Compute and storage may both incur charges. The validation described below was run offline. A live private worker, model access and paid renders remain unverified.
+H3 workers use LightX2V Turbo at 10 steps. Rebuild the H3 or combined worker and verify its new inventory before accepting H3 jobs. The previous inventory is incompatible. LTX-only workers are unchanged.
+
+The figures count model bytes only. Compute and storage may both incur charges.
+
+The H3 and LTX single-engine profiles each passed a four-frame export check and rendered synthetic 320 × 192 plates on temporary private Comfy deployments. H3 ran timed replacement with two edits, masked Add and masked Replace over 22 frames each. LTX used a first-frame edit, targeted removal and full clean plate over 17 frames each. The combined profile was checked offline only. These tests do not provide a permanent endpoint or verify your deployment.
+
+For tracking, use the master delivered by Studio. The native worker export can round 24000/1001 to 23.976 fps. Studio uses the source clock when it writes the master and preview.
 
 ## Prepare a local candidate
 

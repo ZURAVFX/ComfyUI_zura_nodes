@@ -33,6 +33,29 @@ class StructureGuidance(unittest.TestCase):
         self.replace = torch.zeros(5, 96, 192)
         self.replace[:, :, 96:] = 1
 
+    def test_relight_protects_moving_detail_in_its_own_temporal_bin(self):
+        # A chin crosses the patch for frames 5–8 only. The edit union used
+        # by ordinary replacement opens the entire patch for all 17 frames.
+        edit = torch.ones(17, 32, 32)
+        edit[5:9, :16, :16] = 0
+        union = torch.ones(1, 24, 5, 2, 2)
+        coverage = module.latent_coverage(edit, union.shape)
+        mask = module.relight_mask(union, coverage)
+        expected = union.clone()
+        expected[:, :, 2, 0, 0] = .45
+        torch.testing.assert_close(mask, expected)
+        self.assertTrue(union.eq(1).all())
+
+    def test_relight_retains_soft_edges_and_skips_clear_background(self):
+        coverage = torch.tensor([0., .5, .7, .8, .9, 1.]).reshape(1, 1, 1, 1, -1)
+        union = torch.ones(1, 24, 1, 1, 6)
+        values = module.relight_mask(union, coverage)[0, 0, 0, 0]
+        torch.testing.assert_close(values[:2], torch.ones(2))
+        self.assertTrue((values[1:-1] > values[2:]).all())
+        self.assertAlmostEqual(values[-1].item(), .45, places=6)
+        locked = module.relight_mask(torch.zeros_like(union), coverage)
+        torch.testing.assert_close(locked, torch.full_like(union, .45))
+
     def test_constant_light_is_allowed_and_audio_is_untouched(self):
         original = Model()
         (guided,) = module.ZuraH3SourceStructure().patch(

@@ -1,3 +1,4 @@
+import {h3Steps,h3QualitySlider,h3QualityPopup} from './studio_h3_quality.js';
 import {bindVideoCredits,renderVideoCredits,submitVideoCredits,recoverVideoCredits} from './studio_video_credits.js';
 import {removableAttachment,setAttachmentVideoThumbnail} from './studio_composer_patterns.js';
 import {openStudioGraph,studioGraphReceipt} from './studio_graph_view.js';
@@ -60,6 +61,10 @@ export class UpscaleWorkspace{
     this.refineOutput=saved.refineOutput==='sdr'?'sdr':'hdr';
     this.model=Object.hasOwn(this.models,saved.model)?saved.model:extending?EXTEND_DEFAULT:DEFAULT_UPSCALE_MODEL;
     this.extension=extending?{...EXTEND_SETTINGS,...saved.extension}:null;
+    if(extending){
+      this.extension.steps=h3Steps(this.extension.steps);
+      this.model=this.extension.steps===40?'h3_extend_quality':EXTEND_DEFAULT;
+    }
     this.extendOutput=extending?{...EXTEND_OUTPUT_DEFAULT,...saved.extendOutput}:null;
     this.result=saved.result||null;
     this.job=saved.job||null;
@@ -89,7 +94,7 @@ export class UpscaleWorkspace{
         <div class="zalpha-attachments"><button type="button" class="zc-attachment" data-source hidden>Replace video</button><input type="file" data-file accept=".mp4,.mov,.mkv,.webm,video/*" hidden><span data-source-meta></span></div>
         <details data-trim class="zalpha-trim" hidden><summary><span>Trim clip</span><span data-range></span></summary><div data-trimmer></div><div class="zalpha-trim-fields"><label>In frame <input type="number" min="1" step="1" data-in></label><label>Out frame <input type="number" min="1" step="1" data-out></label><button type="button" data-full>Use full clip</button></div></details>
         <label data-prompt-control class="zup-prompt" hidden><span>${extending?'Extension prompt':'Refinement prompt'} <small>Optional</small></span><textarea data-prompt class="zc-shared-prompt" aria-label="${extending?'Extension prompt':'Refinement prompt'}" placeholder="Describe how the refinement should look" maxlength="1000"></textarea></label>
-        ${extending?'<div class="zup-extension-controls"><label>Add seconds <input type="number" data-seconds min="0.25" max="10" step="0.25"></label><label>Ending context (s) <input type="number" data-context min="0.25" max="4.25" step="0.25"></label><details class="zc-tool-popup zup-extend-settings"><summary>Settings</summary><div><label>H3 processing (MP) <input type="number" data-megapixels min="0.16" max="1.05" step="0.01"></label><label>Steps <input type="number" data-steps min="4" max="50"></label><label>Seed <input type="number" data-seed min="0" max="9007199254740991"></label><label><input type="checkbox" data-audio> Generate audio for the extension</label></div></details></div>':''}
+        ${extending?'<div class="zup-extension-controls"><label>Add seconds <input type="number" data-seconds min="0.25" max="10" step="0.25"></label><label>Ending context (s) <input type="number" data-context min="0.25" max="4.25" step="0.25"></label><details class="zc-tool-popup zup-extend-settings"><summary>Settings</summary><div><label>H3 processing (MP) <input type="number" data-megapixels min="0.16" max="1.05" step="0.01"></label><label>Seed <input type="number" data-seed min="0" max="9007199254740991"></label><label><input type="checkbox" data-audio> Generate audio for the extension</label></div></details></div>':''}
         <details class="zup-negative" data-negative-control hidden><summary>Avoid… <span data-negative-status hidden>Added</span></summary><textarea data-negative class="zc-shared-prompt" aria-label="Negative prompt" placeholder="Describe changes to avoid, such as halos, smearing or altered lettering" maxlength="1000"></textarea></details>
         <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><label class="zup-model">Model <select data-model aria-label="Video model"></select></label><span class="zc-tool" data-resolution>2×</span>${extending?'<details class="zc-tool-popup" data-extend-size><summary aria-label="Output resolution">Resolution</summary><div class="zc-tool-panel"></div></details>':''}<label data-rtx-scale-control hidden>Scale <select data-rtx-scale aria-label="RTX upscale factor"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label><label data-rtx-quality-control hidden>Quality <select data-rtx-quality aria-label="RTX quality"></select></label><label class="zup-detail" data-rtx-strength-control hidden>Strength <input data-rtx-strength type="range" min="0" max="1" step="0.05" aria-label="RTX effect strength"><output data-rtx-strength-value></output></label><label data-h3-size-control hidden>Size <select data-h3-size aria-label="H3 refinement resolution"><option value="2">1080p class</option><option value="3.5">2K class</option></select></label><label data-refine-scale-control hidden>Size <select data-refine-scale aria-label="Refine output size"><option value="1">Original size</option><option value="2">2×</option></select></label><label class="zup-detail" data-detail-control title="0% uses the bicubic base. 100% keeps all detail added by the Flash decoder.">Flash detail <input data-detail type="range" min="0" max="1" step="0.05" aria-label="Detail enhancement"><output data-detail-value></output></label><details class="zc-tool-popup gs-model-help" data-models hidden></details><label class="zc-output-choice">Output:<select data-refine-output aria-label="Output range"><option value="sdr">SDR</option><option value="hdr">HDR</option></select></label></div><div class="zalpha-actions"><button type="button" data-frame-preview hidden title="Preview the current frame with the selected model">Preview frame</button><button type="button" class="gs-primary" data-generate>Upscale video</button></div></div>
         <p class="zalpha-status" data-range-hint hidden></p>
@@ -142,7 +147,7 @@ export class UpscaleWorkspace{
     select.onchange=()=>{
       if(this.busy()||!Object.hasOwn(this.models,select.value))return;
       this.model=select.value;
-      if(this.extension)this.$('steps').value=this.extension.steps=this.models[this.model].steps;
+      if(this.extension)this.h3Quality.value=this.extension.steps=this.models[this.model].steps;
       this.message('');
       this.updateAvailability();
       this.save();
@@ -150,6 +155,15 @@ export class UpscaleWorkspace{
       if(!this.modelInfo)void this.checkModels();
     };
     if(extending){
+      const modelLabel=select.closest('label');
+      modelLabel.hidden=true;
+      this.h3Quality=h3QualitySlider(this.extension.steps,steps=>{
+        this.extension.steps=steps;
+        select.value=this.model=steps===40?'h3_extend_quality':EXTEND_DEFAULT;
+        this.message('');this.updateAvailability();this.save();this.render();
+      },doc);
+      this.qualityPopup=h3QualityPopup(this.h3Quality);
+      modelLabel.after(this.qualityPopup);
       this.extendSizePicker=new ResolutionPicker(this.$('extend-size'),{
         prefix:'zup-extend-size',cap:EXTEND_OUTPUT_LIMITS,change:patch=>{
           if(this.busy())return;
@@ -162,7 +176,7 @@ export class UpscaleWorkspace{
         },
       });
       this.$('prompt').placeholder='Describe what should happen after the last frame';
-      for(const [field,key] of Object.entries({seconds:'seconds',context:'context',megapixels:'megapixels',steps:'steps',seed:'seed'})){
+      for(const [field,key] of Object.entries({seconds:'seconds',context:'context',megapixels:'megapixels',seed:'seed'})){
         const control=this.$(field);
         control.value=String(this.extension[key]);
         control.onchange=()=>{
@@ -383,7 +397,9 @@ export class UpscaleWorkspace{
     this.$('refine-scale-control').hidden=!refine||h3IC;
     this.$('negative-status').hidden=!this.negativePrompt.trim();
     if(this.extending){
-      for(const field of ['seconds','context','megapixels','steps','seed','audio'])this.$(field).disabled=busy;
+      this.h3Quality.disabled=busy;
+      this.qualityPopup.sync(this.extension.steps);
+      for(const field of ['seconds','context','megapixels','seed','audio'])this.$(field).disabled=busy;
       const outputSize=plan?.output??extendOutputSize(source?.width,source?.height,this.extendOutput);
       const locked=!!this.modelInfo&&!supportsExtendOutput(this.modelInfo);
       const hint=locked?'Restart ComfyUI to change the output size.':plan

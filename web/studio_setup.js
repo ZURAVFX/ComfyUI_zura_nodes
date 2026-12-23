@@ -127,10 +127,10 @@ function extraSetup(creative){
     return local(upscale.models[upscale.model].label,upscale.model,upscale);
   if (mode === 'ripple' && ['h3','ltx'].includes(creative.ripple?.state?.engine))
     return local('Relight · '+(creative.ripple.state.engine==='h3'?'H3':'LTX'),
-      creative.ripple.state.engine+'_ripple',creative.ripple);
+      creative.ripple.state.engine+'_ripple'+(creative.ripple.state.engine==='h3'&&Number(creative.ripple.state.h3Steps)===40?'_full':''),creative.ripple);
   if (mode === 'paintout' && !plate?.inline && plate?.usesVideoRunner?.() &&
-      plate.runner?.availability?.route === 'h3_plate_fill' && plate.runner.state.engine === 'h3')
-    return local('Masked edit · H3','h3_plate_fill',plate.runner);
+      /^h3_(plate_fill|ripple_fill|ripple)(_full)?$/.test(plate.runner?.availability?.route) && plate.runner.state.engine === 'h3')
+    return local('Video edit · H3',plate.videoPackage?.()||plate.runner.availability.route,plate.runner);
   if (mode === 'frames' && frames?.recipe().id === 'ltx') {
     const c = frames.config();
     if (c.twoStage && c.hdrOutput==='sdr')

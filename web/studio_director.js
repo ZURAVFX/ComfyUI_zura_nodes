@@ -1,3 +1,4 @@
+import {h3Steps} from './studio_h3_quality.js';
 import {takeTiming} from './studio_take_timing.js';
 import {reviewDeployment,pollDeployment,cancelDeployment,isDeploymentJob} from './director_deployment.js';
 import {videoPreflight} from './studio_core_video.js';
@@ -60,7 +61,7 @@ export class DirectorWorkspace{
     this.draft=this.defaults(saved.config);
     this.savedDrafts=Array.isArray(saved.savedDrafts)?saved.savedDrafts:[];
     this.sharedQuality=saved.sharedQuality;
-    this.localTurboOff=saved.localTurboOff===true;
+    this.localH3Steps=h3Steps(saved.localH3Steps??(saved.localTurboOff===true?40:10));
     this.undoStack=[];this.redoStack=[];this.timelineBaseline=this.timelineSnapshot();
     this.items=Array.isArray(saved.items)?saved.items.slice(0,16):[];
     this.job=isDirectorCloudJob(saved.job)?null:saved.job||null;this.pendingSubmission=saved.pendingSubmission||null;
@@ -120,7 +121,7 @@ export class DirectorWorkspace{
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
     this.modelDownloads.mountQuick(this.$('quick'));
     this.enginePicker=this.modelDownloads.attachPicker?.(this.$('engine'),{
-      resolveOption:val=>({key:directorRoute(val),readyOverride:val===this.draft.engine?this.availability?.ready:undefined})
+      resolveOption:val=>({key:directorRoute(val),steps:this.localH3Steps,readyOverride:val===this.draft.engine?this.availability?.ready:undefined})
     });
     this.previewZoom=new PreviewZoom(this.$('stage'),()=>!this.$('result').hidden?this.$('result'):!this.$('source-video').hidden?this.$('source-video'):!this.$('preview').hidden?this.$('preview'):null);
     this.bind();this.disposeExecuting=installOwnedExecuting(this.api,event=>this.executing(event));this.installProgress();this.render();
@@ -140,20 +141,20 @@ export class DirectorWorkspace{
     if(sizePreset==='source'&&source?.width&&source?.height)return frameSourceResolution(source,CAP,sourceSize?null:megapixels);
     return resolutionSize(PRESETS[sizePreset]||16/9,megapixels,{step:CAP.dimensionStep,min:CAP.minDimension,max:CAP.maxDimension,maxPixels:CAP.maxPixels});
   }
-  config(){const size=this.dimensions(),quality=this.draft.engine==='h3'&&this.localTurboOff&&!this.deploymentMode&&!this.creditMode;return{engine:this.draft.engine,...(quality?{turbo:false}:{}),...(this.draft.engine==='h3'?{timedGuides:true}:{}),prompt:this.draft.prompt.trim(),globalPrompt:this.draft.prompt.trim(),width:size.width,height:size.height,...(size.outputWidth?{outputWidth:size.outputWidth,outputHeight:size.outputHeight}:{}),frames:this.draft.frames,steps:quality?20:this.draft.steps,seed:this.draft.seed,random:this.draft.random,clips:this.draft.clips.map(clip=>({...clip,asset:clip.asset?{...clip.asset}:undefined})),sizePreset:this.draft.sizePreset,megapixels:this.draft.megapixels,sourceSize:this.draft.sourceSize,startFrame:0,fps:this.draft.fps};}
+  config(){const size=this.dimensions(),localH3=this.draft.engine==='h3'&&!this.deploymentMode&&!this.creditMode;return{engine:this.draft.engine,...(localH3&&this.localH3Steps===40?{turbo:false}:{}),...(this.draft.engine==='h3'?{timedGuides:true}:{}),prompt:this.draft.prompt.trim(),globalPrompt:this.draft.prompt.trim(),width:size.width,height:size.height,...(size.outputWidth?{outputWidth:size.outputWidth,outputHeight:size.outputHeight}:{}),frames:this.draft.frames,steps:localH3?this.localH3Steps:this.draft.steps,seed:this.draft.seed,random:this.draft.random,clips:this.draft.clips.map(clip=>({...clip,asset:clip.asset?{...clip.asset}:undefined})),sizePreset:this.draft.sizePreset,megapixels:this.draft.megapixels,sourceSize:this.draft.sourceSize,startFrame:0,fps:this.draft.fps};}
   draftSignature(){
     if(this.draftUnreadable||this.storage.getItem(KEY)!==this.storedDraft)
       throw Error('Director has another saved draft. Reopen Studio before switching shots.');
-    return JSON.stringify([this.draft,this.sharedQuality,this.localTurboOff,this.savedDrafts,this.storedDraft]);
+    return JSON.stringify([this.draft,this.sharedQuality,this.localH3Steps,this.savedDrafts,this.storedDraft]);
   }
   hasDraftInputs(){
-    return !!(this.draft.prompt||this.draft.clips.length||this.undoStack.length||this.localTurboOff||
+    return !!(this.draft.prompt||this.draft.clips.length||this.undoStack.length||this.localH3Steps!==10||
       JSON.stringify(this.draft)!==JSON.stringify(this.defaults())||Object.keys(this.sharedQuality||{}).length);
   }
   acceptEndpointDraft(draft,source,restoreIndex=null){
     if(this.busy()||this.reviewing||this.timelineDrag)throw Error('Wait for the current Director shot to finish.');
     this.draftSignature();
-    const previous={draft:this.draft,sharedQuality:this.sharedQuality,sharedMode:this.sharedMode,localTurboOff:this.localTurboOff};
+    const previous={draft:this.draft,sharedQuality:this.sharedQuality,sharedMode:this.sharedMode,localH3Steps:this.localH3Steps};
     const savedDrafts=this.savedDrafts.slice();
     const restored=restoreIndex==null?null:savedDrafts.splice(restoreIndex,1)[0];
     if(this.hasDraftInputs())savedDrafts.unshift(previous);
@@ -165,7 +166,7 @@ export class DirectorWorkspace{
       if(source&&['width','height','outputWidth','outputHeight','frames','seed','random','engine'].some(k=>source[k]!==next[k]))
         throw Error('Director cannot preserve the selected size or timing. Choose a matching size first.');
       this.savedDrafts=savedDrafts;this.sharedQuality=restored?.sharedQuality||{};
-      this.localTurboOff=restored?.localTurboOff===true;
+      this.localH3Steps=h3Steps(restored?.localH3Steps??(restored?.localTurboOff===true?40:10));
       this.selectedClip=null;this.resultView=false;this.selectedResult=null;
       this.timelineBaseline=this.timelineSnapshot();
       if(!this.save())throw Error('Free browser storage before switching drafts. The original shot is still open.');
@@ -290,12 +291,12 @@ export class DirectorWorkspace{
   executing(event){const detail=event.detail;if(!this.job||isDirectorCloudJob(this.job)||this.job.cancelPending||detail?.prompt_id!==this.job.id||!detail.node)return;this.job.currentNode=detail.node;this.$('bar').removeAttribute('value');this.$('progress-title').textContent=this.job.stages?.[detail.node]||({director:'Building the shot timeline',prompt:'Loading direction',image:'Preparing image anchors',audio:'Preparing sound cues',sample:'Generating the directed shot',decode:'Decoding video',save:'Saving video'})[detail.node]||'Preparing video';}
   elapsed(){if(!this.job?.started)return'Waiting for ComfyUI';const seconds=Math.max(0,Math.floor((Date.now()-this.job.started)/1000));return`${Math.floor(seconds/60)}m ${seconds%60}s elapsed`;}
   async fetch(path,body){return this.owner.fetch(path,body);}
-  save(group){try{this.recordTimeline(group);const record=JSON.stringify({config:{...this.config(),playhead:this.draft.playhead},job:this.job,pendingSubmission:this.pendingSubmission,localTurboOff:this.localTurboOff,sharedQuality:this.sharedQuality,savedDrafts:this.savedDrafts,items:this.items,selectedResult:this.selectedResult,resultView:this.resultView});
+  save(group){try{this.recordTimeline(group);const record=JSON.stringify({config:{...this.config(),playhead:this.draft.playhead},job:this.job,pendingSubmission:this.pendingSubmission,localH3Steps:this.localH3Steps,sharedQuality:this.sharedQuality,savedDrafts:this.savedDrafts,items:this.items,selectedResult:this.selectedResult,resultView:this.resultView});
       this.storage.setItem(KEY,record);this.storedDraft=record;this.draftUnreadable=false;return true;
     }catch{this.message('Browser storage is full. Your current controls remain available.',true);return false;}}
   busy(){return!!(this.job||this.pendingSubmission||this.submitting||this.uploading);}
   message(text='',error=false){this.$('note').textContent=text;this.$('note').classList.toggle('is-error',error);}
-  setMissingContext(){const route=directorRoute(this.draft.engine);this.modelDownloads.setMissingContext(route,this.availability?.missing||[]);this.$('model-downloads').hidden=this.availability?.ready!==false;}
+  setMissingContext(){const route=directorRoute(this.draft.engine);this.modelDownloads.setMissingContext(route,this.availability?.missing||[],undefined,{steps:this.localH3Steps});this.$('model-downloads').hidden=this.availability?.ready!==false;}
   localAvailability(){
     const config=this.config(),base=directorAvailability(this.modelInfo,config);
     return config.engine==='h3'?directorLocalAvailability(base,this.modelDownloads,this.modelInfo):base;
@@ -821,6 +822,6 @@ export class DirectorWorkspace{
   async paste(event){const item=Array.from(event.clipboardData?.items||[]).find(value=>value.kind==='file'&&value.type.startsWith('image/'));if(!item)return;event.preventDefault();event.stopPropagation();const file=item.getAsFile();if(file)await this.upload('image',file);}
   open(){this.closed=false;this.page.hidden=false;attachWorkspaceSamplePreview(this,this.$('stage'));this.modelDownloads.resume();if(this.deploymentMode)void this.checkDeployment();if(this.creditMode&&!this.busy())void this.checkCreditSession();if(!this.modelInfo)void this.loadModels();if(this.job||this.pendingSubmission)this.startPolling();this.render();}
   close(){this.attachmentPreview?.close();this.toggleHistory(false);this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.stopTimeline();clearTimeout(this.previewRetry);this.previewRetry=null;this.endTimelineDrag(null,true);this.save();this.stopPolling();this.closed=true;this.page.hidden=true;this.$('result').pause?.();this.modelDownloads.close();}
-  reset(){if(this.busy())return false;this.stopTimeline();this.stopPolling();this.deploymentCheck=null;this.deploymentStatus=null;this.deploymentMode=false;this.sharedMode=false;this.sharedQuality={};this.localTurboOff=false;this.creditMode=false;this.creditSession=null;this.draft=this.defaults({engine:this.draft.engine});this.undoStack=[];this.redoStack=[];this.timelineBaseline=this.timelineSnapshot();this.selectedClip=null;this.selectedResult=null;this.resultView=false;this.toggleHistory(false);this.updateModelRequirements();this.message('');this.job=null;this.pendingSubmission=null;this.save();this.render();return true;}
+  reset(){if(this.busy())return false;this.stopTimeline();this.stopPolling();this.deploymentCheck=null;this.deploymentStatus=null;this.deploymentMode=false;this.sharedMode=false;this.sharedQuality={};this.localH3Steps=10;this.creditMode=false;this.creditSession=null;this.draft=this.defaults({engine:this.draft.engine});this.undoStack=[];this.redoStack=[];this.timelineBaseline=this.timelineSnapshot();this.selectedClip=null;this.selectedResult=null;this.resultView=false;this.toggleHistory(false);this.updateModelRequirements();this.message('');this.job=null;this.pendingSubmission=null;this.save();this.render();return true;}
   dispose(){this.attachmentPreview?.close();this.nativeSamplePreview?.dispose();this.nativeSamplePreview=null;this.closed=true;this.stopTimeline();clearTimeout(this.previewRetry);this.previewRetry=null;this.endTimelineDrag(null,true);this.stopPolling();this.api.removeEventListener?.('progress',this.onProgress);this.disposeExecuting?.();this.previewZoom?.dispose();this.modelDownloads.dispose();this.page.remove();}
 }

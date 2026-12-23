@@ -1,4 +1,4 @@
-import {OMNIREF,OMNI_NODES,omniModel} from './studio_omniref.js';
+import {H3_FL2VA,H3_REF2VA,h3Steps,h3QualityModel,h3QualityMissing} from './studio_h3_quality.js';
 import {applyPlateGuides,needsPlateGuides,usesH3MotionReferences} from './director_plate_guides.js';
 import {DIRECTOR_RATES,originalClip,retimeClips,assembleDirectorTimeline} from './director_timeline.js';
 import {applyAvailableAttention} from './studio_attention.js';
@@ -25,8 +25,8 @@ export const DIRECTOR_ENGINES=Object.freeze([
   Object.freeze({
     id:'h3',label:'MiniMax H3 Director',fps:24,dimensionStep:32,
     minFrames:FRAME_LENGTHS[0],maxFrames:FRAME_LENGTHS.at(-1),
-    frameStep:17,frameOffset:5,defaultFrames:73,defaultSteps:8,
-    minSteps:8,maxSteps:8,node:'MiniMaxH3DirectorCS',guideNode:null,
+    frameStep:17,frameOffset:5,defaultFrames:73,defaultSteps:10,
+    minSteps:10,maxSteps:40,node:'MiniMaxH3DirectorCS',guideNode:null,
     model:FRAME_VIDEO_MODELS.model,
   }),
 ]);
@@ -194,8 +194,8 @@ function encodeDirector(c,info,engine){
   if(!String(c.prompt??'').trim())throw new Error('Describe the sequence you want to direct.');
   const frames=directorFrameCount(engine.id,c.frames),startFrame=Number(c.startFrame??0);
   const canvas=directorCanvas(c,engine),output=frameOutputSize(c);
-  const steps=Number(c.steps??engine.defaultSteps),seed=Number(c.seed??42),fps=Number(c.fps??engine.fps);
-  if(!(engine.id==='h3'&&c.turbo===false&&steps===20)&&(!Number.isInteger(steps)||steps<engine.minSteps||steps>engine.maxSteps))throw new Error(`Sampling steps must be between ${engine.minSteps} and ${engine.maxSteps}.`);
+  const steps=engine.id==='h3'&&info!=null?h3Steps(c.steps):Number(c.steps??8),seed=Number(c.seed??42),fps=Number(c.fps??engine.fps);
+  if((engine.id!=='h3'||info==null)&&steps!==8&&!(engine.id==='h3'&&c.turbo===false&&steps===20))throw new Error('Sampling steps must match the selected preset.');
   if(!Number.isSafeInteger(seed)||seed<0)throw new Error('Seed must be a positive whole number or zero.');
   if(fps!==engine.fps)throw new Error(`${engine.label} renders at ${engine.fps} fps.`);
   return {frames,startFrame,canvas,output,steps,seed,fps,...timelineSegments(c,engine,frames,startFrame)};
@@ -229,16 +229,16 @@ function buildH3(c,info,engine){
   const g={},node=(id,class_type,inputs,title)=>{g[id]={class_type,inputs,_meta:{title:title||class_type}};};
   // The deployment compiler has a separately pinned, server-validated model set.
   const hosted=info==null;
-  const unet_name=hosted?(reference?'minimax_h3_ref2va_pruned_int8_convrot.safetensors':'minimax_h3_fl2va_pruned_int8_convrot.safetensors'):OMNIREF;
-  node('model','UNETLoader',{unet_name,weight_dtype:'default'},hosted?'Load hosted MiniMax H3':'Load FastH3 OmniRef');
-  if(c.turbo===false&&d.steps!==20)throw Error('H3 Director with Turbo off requires 20 steps.');
+  const unet_name=hosted?(reference?'minimax_h3_ref2va_pruned_int8_convrot.safetensors':'minimax_h3_fl2va_pruned_int8_convrot.safetensors'):(reference?H3_REF2VA:H3_FL2VA);
+  node('model','UNETLoader',{unet_name,weight_dtype:'default'},hosted?'Load hosted MiniMax H3':reference?'Load H3 Ref2VA':'Load H3 FL2VA');
+  if(hosted&&c.turbo===false&&d.steps!==20)throw Error('H3 Director with Turbo off requires 20 steps.');
   if(hosted&&c.turbo!==false)node('turbo','LoraLoaderModelOnly',{model:ref('model'),lora_name:reference?'minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors':'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',strength_model:1},'Apply H3 Turbo 8-step');
   if(hosted)node('attention','ModelAttentionBackend',{model:ref(c.turbo===false?'model':'turbo'),attention:'comfy kitchen attention'},'Comfy Kitchen attention');
   node('text','CLIPLoader',{clip_name:FRAME_VIDEO_MODELS.text,type:'minimax',device:'default'},'Load H3 text encoder');
   node('video_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.videoVae},'Load H3 video VAE');
   node('audio_vae','VAELoader',{vae_name:FRAME_VIDEO_MODELS.audioVae},'Load H3 audio VAE');
   node('director',engine.node,{
-    clip:ref('text'),vae:ref('video_vae'),[reference?'model_ref2va':'model']:hosted?ref('attention'):omniModel(g,ref('model'),info),
+    clip:ref('text'),vae:ref('video_vae'),[reference?'model_ref2va':'model']:hosted?ref('attention'):h3QualityModel(g,ref('model'),info,d.steps),
     start_second:d.startFrame/d.fps,end_second:d.endFrame/d.fps,duration_seconds:d.frames/d.fps,
     start_frame:d.startFrame,end_frame:d.endFrame,duration_frames:d.frames,
     timeline_data:JSON.stringify(d.timeline),local_prompts:d.localPrompts,
@@ -411,7 +411,7 @@ function nodeOptions(info,node,key){
 }
 
 const COMMON_NODES=['RandomNoise','SamplerCustomAdvanced','CreateVideo','ZuraSaveProRes4444'];
-const H3_NODES=[...OMNI_NODES,'UNETLoader','CLIPLoader','VAELoader','MiniMaxH3DirectorCS',
+const H3_NODES=['MiniMaxH3SigmaShift','UNETLoader','CLIPLoader','VAELoader','MiniMaxH3DirectorCS',
   'BasicGuider','BasicScheduler','KSamplerSelect','VAEDecode',...COMMON_NODES];
 const LTX_NODES=['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','LTXDirector',
   'LTXVConcatAVLatent','CFGGuider','ManualSigmas','KSamplerSelect','LTXVSeparateAVLatent',
@@ -446,8 +446,11 @@ export function directorAvailability(info={},c={}){
   const schemaIssue=!owner&&directorSchemaIssue(info,engine,c);
   if(schemaIssue)missingNodes.push(engine.node);
   if(engine.id==='h3'){
+    for(const item of h3QualityMissing(info,c.steps)){
+      (item==='LoraLoaderModelOnly'?missingNodes:missingFiles).push(item);
+    }
     for(const [node,key,file] of [
-      ['UNETLoader','unet_name',OMNIREF],
+      ['UNETLoader','unet_name',reference?H3_REF2VA:H3_FL2VA],
       ['CLIPLoader','clip_name',FRAME_VIDEO_MODELS.text],
     ])if(!modelPresent(nodeOptions(info,node,key),file))missingFiles.push(file);
     for(const file of [FRAME_VIDEO_MODELS.videoVae,FRAME_VIDEO_MODELS.audioVae]){

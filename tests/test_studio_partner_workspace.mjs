@@ -3,7 +3,7 @@ import {parseHTML} from '../../ui-check/node_modules/linkedom/esm/index.js';
 import {memoryStorage} from '../web/studio_storage.js';
 import {partnerSwitcher} from '../web/studio_partner_workspace.js';
 import {PARTNER_MODES,partnerPlan,verifyPartner} from '../web/studio_partner_recipes.js';
-import {studioRenderRoute} from '../web/studio_render_routes.js';
+import {studioRenderRoute,observedPartnerNodes} from '../web/studio_render_routes.js';
 
 const {document,window}=parseHTML('<html><body><main><header class="gs-top"></header></main></body></html>');
 Object.assign(globalThis,{document,window,localStorage:memoryStorage(),location:new URL('http://localhost:8188')});
@@ -172,10 +172,38 @@ assert.deepEqual(magi.graph.render.inputs['reference_images.image_1'],['still_0'
 assert.match(magi.price,/0\.572 /);
 assert.throws(()=>partnerPlan({...swapConfig,count:115},swapSpec),/whole seconds/);
 assert.throws(()=>partnerPlan({...swapConfig,prompt:'Use @Video2'},swapSpec),/Video1/);
-await verifyPartner('swap',swapSpec,'viggle');
-const viggle=partnerPlan({...swapConfig,swapEngine:'viggle'},swapSpec);
-assert.equal(viggle.graph.render.inputs.background,'original');
-assert.equal(viggle.graph.render.inputs.model,'V4');
-assert.equal(viggle.graph.source.inputs.recast,undefined);
-assert.match(viggle.price,/0\.0715 /);
+// Older Comfy installations may still advertise the retired paid node.
+assert.deepEqual(observedPartnerNodes('video:swap',swapSpec),['Magi2ReferenceToVideoApi']);
+for(const swapEngine of ['viggle','retired-model']){
+  await assert.rejects(verifyPartner('swap',swapSpec,swapEngine),/no longer available.*review the cost/);
+  assert.throws(()=>partnerPlan({...swapConfig,swapEngine},swapSpec),/no longer available.*review the cost/);
+}
+// Tracking a previously paid job only reads its receipt and output. It must
+// survive retirement of its model without resubmission or a price check on it.
+owner.partner.close();
+owner.mode='video';
+owner.studio.config.workflow_mode='swap';
+owner.studio.$=()=>null;
+const oldJob={id:'prior-remix',config:{mode:'swap'},stages:{render:'Viggle Remix V4'}};
+localStorage.setItem('zura-partner-v1:swap',JSON.stringify({job:oldJob}));
+const recovery=[];
+owner.api.fetchApi=async path=>{
+  recovery.push(path);
+  if(path==='/history/prior-remix')return data({'prior-remix':{
+    status:{completed:true,status_str:'success'},outputs:{save:{images:[{
+      type:'output',filename:'prior-remix.mov',preview:{type:'output',filename:'prior-remix.mp4'}
+    }]}}
+  }});
+  if(path.startsWith('/object_info/'))return data({});
+  throw Error(path);
+};
+owner.partner.sync();
+await new Promise(resolve=>setImmediate(resolve));
+const recovered=owner.partner.active;
+owner.partner.close();
+assert.equal(recovered.job,null);
+assert.equal(recovered.result.filename,'prior-remix.mov');
+assert.equal(JSON.parse(localStorage.getItem('zura-partner-v1:swap')).result.filename,'prior-remix.mov');
+assert.equal(recovery.filter(path=>path==='/history/prior-remix').length,1);
+assert.ok(!recovery.some(path=>path==='/prompt'||path.includes('Viggle')));
 console.log('Partner controls, media boundaries, price, changed review, cancellation and recovery passed.');

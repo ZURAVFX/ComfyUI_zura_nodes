@@ -7,6 +7,9 @@ import {durationLabel, installOwnedExecuting} from './studio_progress.js';
 import {captureResultExports} from './studio_result_exports.js';
 
 const elapsed=job=>`${durationLabel((Date.now()-(job?.started||Date.now()))/1000)} elapsed`;
+// The shared runner can retain a cloud selection from Add or Replace. Saved
+// H3 Remove drafts are always local, even when reopening one from another mode.
+const localRemoval=config=>config.plateAction==='remove'&&config.plateH3Fill;
 
 /** Select both the source-sized master and the browser playback proxy. */
 export function rippleOutput(entry, config) {
@@ -29,12 +32,15 @@ export function installRippleJobs(ui){
   const clear=()=>{ui.clearProgress();ui.render();};
 
   async function checkModels(engine=ui.state.engine,config=ui.config()){
-    if(ui.intent!=='relight'&&engine!=='ltx'&&!ui.job)ui.sharedMode=false;
-    if(ui.sharedMode||ui.privateMode||ui.partnerMode)return null;
+    if(!localRemoval(config)&&ui.intent!=='relight'&&engine!=='ltx'&&!ui.job)ui.sharedMode=false;
+    const cloud=()=>!localRemoval(config)&&(ui.sharedMode||ui.privateMode||ui.partnerMode);
+    if(cloud())return null;
     const isCurrent=()=>{
-      if(disposed||ui.sharedMode||ui.partnerMode||ui.privateMode||ui.state.engine!==engine)return false;
+      if(disposed||cloud()||ui.state.engine!==engine)return false;
       const current=ui.config();
-      return current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction&&
+      return current.steps===config.steps&&current.plateH3ReferenceFrame===config.plateH3ReferenceFrame&&
+        (!config.plateH3Fill||current.startFrame===config.startFrame&&current.frameCount===config.frameCount)&&
+        current.plateH3Fill===config.plateH3Fill&&current.plateH3Reference===config.plateH3Reference&&current.plateAction===config.plateAction&&
         current.plateReplaceMatte===config.plateReplaceMatte&&current.maskProject===config.maskProject;
     };
     if(!modelRequest){
@@ -121,7 +127,7 @@ export function installRippleJobs(ui){
 
   ui.onGenerate=async config=>{
     if(ui.job||ui.pendingSubmission||ui.submitting)return;
-    if(ui.sharedMode||ui.privateMode)return submitSharedRipple(ui,config);
+    if(!localRemoval(config)&&(ui.sharedMode||ui.privateMode))return submitSharedRipple(ui,config);
     const invalid=rippleStudioValidation(config);if(invalid)throw Error(invalid);
     ui.submitting=true;ui.message('');ui.setProgress({title:'Checking models',detail:'Preparing your Ripple run'});ui.render();
     try{

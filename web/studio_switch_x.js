@@ -1,11 +1,12 @@
 import {checkColab,submitColab,pollColab,cancelColab} from './studio_switch_x_colab.js';
 import {nativeSwitchGraph} from './switch_x_recipe.js';
+import {h3QualitySlider,h3Steps} from './studio_h3_quality.js';
 import {workspaceStorage} from './studio_storage.js';
 import {submitOwnedGraph,recoverOwnedSubmission,cancelOwnedJob} from './studio_owned_jobs.js';
 import {megapixelMaximum,resolutionSize,VIDEO_CANVAS_LIMITS} from './studio_resolution.js';
 
 const storageKey='zura-switch-x-native-v3';
-const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:8,segmented:false,fasterSegments:true,openingLook:true,refineSourceFace:false,segmentSeconds:2,depthGuide:false,lossless:false,mainMegapixels:.60,subjectDetail:false,detailMegapixels:.75,faceGuide:'',poseGuide:'',stabiliseFraming:true};
+const initial={source:'',matte:'',refs:[],prompt:'',method:'native',audioMode:'source',audioFile:'',whiteMeans:'keep',maskChannel:'luma',replacementMargin:8,structureStrength:.96,scale:'1',side:1024,steps:10,segmented:false,fasterSegments:true,openingLook:true,refineSourceFace:false,segmentSeconds:2,depthGuide:false,lossless:false,mainMegapixels:.60,subjectDetail:false,detailMegapixels:.75,faceGuide:'',poseGuide:'',stabiliseFraming:true};
 const videoAccept='video/*,.mov,.mkv,.mxf,.avi';
 const maxMP=megapixelMaximum(VIDEO_CANVAS_LIMITS);
 const detailLimits={step:32,min:VIDEO_CANVAS_LIMITS.minDimension,max:VIDEO_CANVAS_LIMITS.maxDimension,maxPixels:VIDEO_CANVAS_LIMITS.maxPixels};
@@ -21,7 +22,7 @@ export class SwitchXWorkspace {
       if(current)saved=JSON.parse(current);
       else{
         const previous=JSON.parse(this.storage.getItem('zura-switch-x-joint-v2')||this.storage.getItem('zura-switch-x-v1'));
-        if(previous?.config)saved={config:{...previous.config,method:'native',side:1024,steps:8}};
+        if(previous?.config)saved={config:{...previous.config,method:'native',side:1024}};
       }
       saved??={};
     }catch{}
@@ -30,7 +31,7 @@ export class SwitchXWorkspace {
     this.config.mainRatio=draft.mainRatio??(saved.config?'reference':'source');
     if(draft.scale==null && draft.side!=null)this.config.scale='legacy';
     this.config.pinnedFrames=draft.pinnedFrames||{};
-    this.autoMaskSteps=!!saved.autoMaskSteps;
+    this.config.steps=h3Steps(this.config.steps);
     this.job=saved.job;
     this.pendingSubmission=saved.pendingSubmission;
     this.results=saved.results||{};
@@ -44,7 +45,7 @@ export class SwitchXWorkspace {
       link.href=new URL('./studio_switch_x.css',import.meta.url).href;doc.head.append(link);
     }
     this.page.innerHTML=`<div class="zs-switch-shell">
-      <header class="zs-switch-heading"><h2 data-mode-title>Zura SwitchX</h2><span>FastH3 OmniRef</span></header>
+      <header class="zs-switch-heading"><h2 data-mode-title>Zura SwitchX</h2><span>MiniMax H3 Ref2VA</span></header>
       <section class="zs-switch-player" aria-label="Shot viewer">
         <div class="zs-switch-monitor"><video controls playsinline data-preview hidden></video>
           <svg data-crop-overlay hidden aria-hidden="true" preserveAspectRatio="xMidYMid meet"><rect data-crop-outline fill="none" vector-effect="non-scaling-stroke"/></svg>
@@ -95,8 +96,8 @@ export class SwitchXWorkspace {
           </details>
           <output data-crop-size class="zs-switch-size" aria-live="polite" hidden></output>
         </section>
+        <div data-quality></div>
         <details class="zs-switch-advanced"><summary>Render settings</summary><div class="zs-switch-settings">
-          <label>Sampling<select data-steps><option value="8">8 steps · OmniRef</option><option value="10">10 steps · OmniRef</option><option value="40">40 steps · custom</option></select></label>
           <label data-framing-setting hidden title="Corrects small framing drift in locked shots. Turn off for deliberate camera movement."><input type="checkbox" data-stabiliseframing> Stabilise framing</label>
           <label data-edit-margin>Replacement margin (px)<input data-replacementmargin type="number" min="0" max="128" step="1"></label><label data-mask-only>Source detail<input data-structurestrength type="range" min="0" max="1" step=".01"></label>
           <label data-mask-only><input type="checkbox" data-depthguide> Source depth guidance</label>
@@ -106,12 +107,15 @@ export class SwitchXWorkspace {
           <div class="zs-switch-actions"><a download data-master hidden>Save master</a><button type="button" data-cancel hidden>Cancel run</button><button type="button" class="gs-primary" data-subject-run hidden>Find subject crop</button><button type="button" data-colab-run title="Send the shot and its references to your Google Colab GPU">Render on Colab</button><button type="button" class="gs-primary" data-run>Generate shot</button></div></footer>
       </div></div>`;
     owner.root.append(this.page);
-    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','steps','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds','subjectDetail','stabiliseFraming']){
+    this.quality=h3QualitySlider(this.config.steps,steps=>{
+      this.config.steps=steps;this.save();this.render();
+    },doc);
+    this.$('quality').append(this.quality);
+    for(const key of ['method','prompt','audioMode','whiteMeans','maskChannel','replacementMargin','structureStrength','depthGuide','lossless','segmented','fasterSegments','openingLook','refineSourceFace','segmentSeconds','subjectDetail','stabiliseFraming']){
       const el=this.$(key);
       if(el.type==='checkbox')el.checked=this.config[key];else el.value=this.config[key];
       el.oninput=()=>{
         if(key==='method'){this.selectMethod(el.value);return;}
-        if(key==='steps')this.autoMaskSteps=false;
         this.config[key]=el.type==='checkbox'?el.checked:el.value;
         this.save();if(['audioMode','whiteMeans','maskChannel','segmented','fasterSegments','subjectDetail'].includes(key))this.render();
       };
@@ -188,11 +192,6 @@ export class SwitchXWorkspace {
   get environment(){return this.config.method==='environment';}
   keepPerformance(){
     if(this.busy())return;
-    // The steps selector stores manual choices as strings, including an explicit "8".
-    if(this.config.steps===initial.steps){
-      this.autoMaskSteps=true;
-      this.config.steps=10;this.$('steps').value=10;
-    }
     this.config.structureStrength=1;this.$('structureStrength').value=1;
     if(!this.config.matte)this.config.whiteMeans='keep';
     this.selectMethod('masked');
@@ -203,18 +202,15 @@ export class SwitchXWorkspace {
   selectMethod(method){
     if(this.busy()){this.$('method').value=this.config.method;return false;}
     if(!['native','masked','environment'].includes(method))return false;
-    if(method!=='masked'&&this.autoMaskSteps){
-      this.config.steps=initial.steps;this.$('steps').value=initial.steps;this.autoMaskSteps=false;
-    }
     this.config.method=method;this.$('method').value=method;
     this.result=this.results[method]||null;this.view=this.result?'result':'source';
     this.save();this.render();this.owner.videoComposer?.syncWorkflow();return true;
   }
-  save(){try{if(this.result)this.results[this.config.method]=this.result;this.storage.setItem(storageKey,JSON.stringify({config:this.config,autoMaskSteps:this.autoMaskSteps,job:this.job,pendingSubmission:this.pendingSubmission,results:this.results}));return true;}catch{return false;}}
+  save(){try{if(this.result)this.results[this.config.method]=this.result;this.storage.setItem(storageKey,JSON.stringify({config:this.config,job:this.job,pendingSubmission:this.pendingSubmission,results:this.results}));return true;}catch{return false;}}
   reset(){
     if(this.busy())return false;
     this.config={...initial,method:this.config.method,refs:[],pinnedFrames:{}};
-    this.autoMaskSteps=false;
+    this.quality.value=this.config.steps;
     this.config.mainRatio='source';
     this.results={};this.result=null;this.view='source';this.sourceMeta=null;this.metaSource='';this.sizeError='';this.compareTime=0;
     for(const [key,value] of Object.entries(this.config)){
@@ -232,6 +228,7 @@ export class SwitchXWorkspace {
   render(){
     const busy=this.busy();
     const environment=this.environment;
+    this.quality.disabled=busy;
     this.$('mode-title').textContent=environment?'Environment Swap':'Zura SwitchX';
     this.$('cancel').hidden=!this.job;
     this.$('bar').hidden=!busy;
@@ -523,7 +520,7 @@ export class SwitchXWorkspace {
   subjectRequest(stage,config=this.config){
     const plate=this.result?.wide?.master;
     if(!plate||plate.type!=='output'||plate.subfolder!=='Zura SwitchX')throw Error('Generate the Environment Swap wide pass first.');
-    return stage==='track'?{plate:plate.filename}:{review:this.result.cropReview,megapixels:config.detailMegapixels,
+    return stage==='track'?{plate:plate.filename}:{review:this.result.cropReview,megapixels:config.detailMegapixels,steps:h3Steps(config.steps),
       performance:this.result.performance||undefined,
       ...(config.faceGuide?{face:config.faceGuide}:{}),...(config.poseGuide?{pose:config.poseGuide}:{}),
       ...(this.result.dialogue?{dialogue:this.result.dialogue}:{})};

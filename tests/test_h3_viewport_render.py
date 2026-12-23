@@ -65,13 +65,19 @@ class H3ViewportRenderTests(unittest.TestCase):
         return Container()
 
     def test_custom_steps_reach_viewport_sampler_in_both_modes(self):
-        for quality, steps in (("fast", 12), ("detailed", 16)):
+        for quality, steps, expected in (("fast", 8, 10), ("fast", 12, 12), ("detailed", 16, 15), ("detailed", 40, 40)):
             project = self.project()
             project["config"] = studio.clean_config({**project["config"], "quality": quality, "h3_steps": steps})
             with patch.object(studio, "assert_approved"), patch.object(studio, "check_asset"), \
                     patch("av.open", return_value=self.media_container(15)):
                 graph = h3.build_h3_graph(project, use_cache=False)
-            self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], steps)
+            self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], expected)
+            self.assertEqual(graph["h3_model"]["inputs"]["unet_name"], h3.H3_REF2VA)
+            self.assertEqual("turbo" in graph, expected != 40)
+            self.assertNotIn("h3_sparse", graph)
+            if expected != 40:
+                self.assertEqual(graph["turbo"]["inputs"]["lora_name"], h3.H3_TURBO)
+            self.assertEqual(graph["h3_schedule"]["inputs"]["model"],graph["h3_guider"]["inputs"]["model"])
             self.assertEqual(graph["h3_references"]["inputs"]["ref_image_size"], "match")
 
     def test_staged_camera_guidance_can_use_a_footage_opening(self):
@@ -151,8 +157,7 @@ class H3ViewportRenderTests(unittest.TestCase):
                     self.assertAlmostEqual(graph["h3_original_clip"]["inputs"]["duration_seconds"], 176 / 24)
 
     def test_step_defaults_and_validation(self):
-        self.assertEqual(h3.sampling_steps({}, True), 8)
-        self.assertEqual(h3.sampling_steps({}, False), 10)
+        self.assertEqual(h3.h3_steps(), 10)
         for bad in (True, 3, 81, 12.5, "bad"):
             with self.subTest(value=bad), self.assertRaises(ValueError):
                 studio.clean_config({"h3_steps": bad})
@@ -214,9 +219,9 @@ class H3ViewportRenderTests(unittest.TestCase):
         self.assertIn("<Picture 4> is the environment and scene design", inputs["prompt"])
         self.assertIn("<Picture 5> is a close-up detail to reproduce accurately", inputs["prompt"])
         self.assertIn("Golden-hour anime train scene.", inputs["prompt"])
-        self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], 8)
-        self.assertNotIn("h3_turbo", graph)
-        self.assertEqual(graph["h3_sparse"]["inputs"]["selection"], "vsa")
+        self.assertEqual(graph["h3_schedule"]["inputs"]["steps"], 10)
+        self.assertEqual(graph["turbo"]["inputs"]["lora_name"], h3.H3_TURBO)
+        self.assertNotIn("h3_sparse", graph)
         self.assertEqual(graph["h3_sampler"]["inputs"]["sampler_name"], "euler")
         self.assertNotIn("GenjLoadReviewedShot", [node["class_type"] for node in graph.values()])
         self.assertNotIn("MinimaxHailuo03ReferenceNode", [node["class_type"] for node in graph.values()])
