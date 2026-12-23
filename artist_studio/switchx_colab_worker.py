@@ -44,8 +44,8 @@ NODES = {
 MEDIA_FIELDS = {
     "LoadAudio": ("audio",), "LoadImage": ("image",), "LoadVideo": ("file",),
     "ZuraSwitchXNativeReference": ("source",), "ZuraSwitchXGuide": ("source", "matte"),
-    "ZuraSwitchXLookFrame": ("source",), "ZuraSwitchXDeliver": ("source", "audio_file"),
-    "ZuraSwitchXDeliverSegments": ("source", "audio_file"),
+    "ZuraSwitchXLookFrame": ("source",), "ZuraSwitchXDeliver": ("source", "audio_file", "keep_matte"),
+    "ZuraSwitchXDeliverSegments": ("source", "audio_file", "keep_matte"),
 }
 MODEL_FIELDS = {
     "UNETLoader": ("diffusion_models", "unet_name"), "CLIPLoader": ("text_encoders", "clip_name"),
@@ -90,6 +90,25 @@ def validate_h3_stack(graph):
                 raise ValueError("Rebuild SwitchX with the matching LightX2V Turbo setting.")
 
 
+def needs_overlay(graph):
+    guides = [n["inputs"] for n in graph.values() if n["class_type"] == "ZuraSwitchXGuide"]
+    for node in graph.values():
+        if node["class_type"] not in ("ZuraSwitchXDeliver", "ZuraSwitchXDeliverSegments"):
+            continue
+        fields = node["inputs"]
+        matte = fields.get("keep_matte")
+        if not matte and "keep_channel" not in fields:
+            continue
+        channel = fields.get("keep_channel", "luma")
+        if (not matte or channel not in ("luma", "alpha") or not guides
+                or any(g.get("white_means", "keep") != "keep" or g.get("matte") != matte
+                       or g.get("mask_channel", "luma") != channel for g in guides)):
+            raise ValueError("Match the SwitchX delivery matte and channel to Keep and relight.")
+        return True
+    return any(node["class_type"] == "ZuraSwitchXProtectedLatent"
+               and node["inputs"].get("allow_relight", True) for node in graph.values())
+
+
 def validate_graph(graph):
     if not isinstance(graph, dict) or not graph:
         raise ValueError("The SwitchX prompt is empty.")
@@ -113,6 +132,7 @@ def validate_graph(graph):
     if len(terminals) != 1 or not media:
         raise ValueError("SwitchX requires one video export and shot media.")
     validate_h3_stack(graph)
+    needs_overlay(graph)
     return terminals[0], media
 
 
@@ -163,39 +183,32 @@ def prepared_runtime(work, depth):
     return comfy, zura, python
 
 
-# The single-use VM must use the same protected-edge logic as Studio. Remove
-# this compatibility patch once the pinned public runtime contains the fix.
-STRUCTURE_BEFORE = "3f9ab3332476f90f15ecf8538f99fc96c7a0db017bd23d371503b94b6c79e9ed"
-STRUCTURE_AFTER = "1687254de37c2f93b0fd724493db24c57a9dcf0c0e9b31a412579af1f643c7a8"
+# These are the only code files that may override the archived public runtime.
+# The workstation inserts their reviewed source in this script, never input.zip.
+RUNTIME_MODULES = {
+    "switch_x_structure.py": "3f9ab3332476f90f15ecf8538f99fc96c7a0db017bd23d371503b94b6c79e9ed",
+    "switch_x_nodes.py": "d39ab8d74c77d800e30b495980f9ab9cf74e4e25b65f3948296e52601e4c68f0",
+    "switch_x_edges.py": None,
+}
+STUDIO_OVERLAY = {}
 
 
-def _update_structure(path):
-    source = path.read_text(encoding="utf-8")
-    if hashlib.sha256(source.encode()).hexdigest() != STRUCTURE_BEFORE:
-        raise RuntimeError("The SwitchX node does not match the pinned Colab runtime.")
-    original = '''            # A zero edit mask fixes the original illumination. Allow the joint
-            # prediction to relight protected interiors while retaining their structure.
-            result = {**result, "noise_mask": NestedTensor((video.clamp_min(0.45), audio))}
-'''
-    replacement = '''            coverage = latent_coverage(replace, video.shape)
-            result = {**result, "noise_mask": NestedTensor((relight_mask(video, coverage), audio))}
-'''
-    helper = '''def relight_mask(video, coverage):
-    """Keep moving foreground detail editable for light, without reopening the whole silhouette."""
-    # The replacement mask opens an entire 32 px patch for a 17-frame chunk if
-    # any pixel needs an edit. Restore predominantly kept 16 px cells in their
-    # actual one/four-frame VAE bins. Leave mixed contours free to shed the
-    # old background, and keep the existing 45% relighting allowance inside.
-    support = ((coverage.to(video) - .65) / .33).clamp(0, 1)
-    support = support.square() * (3 - 2 * support)
-    return torch.minimum(video[:, :1], 1 - .55 * support).clamp_min(.45).expand_as(video)
+def _digest(path):
+    return hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest()
 
 
-'''
-    updated = source.replace(original, replacement).replace("def mask_weights(", helper + "def mask_weights(")
-    if hashlib.sha256(updated.encode()).hexdigest() != STRUCTURE_AFTER:
-        raise RuntimeError("The SwitchX moving-edge update did not match Studio.")
-    path.write_bytes(updated.encode())
+def _apply_overlay(directory):
+    if set(STUDIO_OVERLAY) != set(RUNTIME_MODULES):
+        raise RuntimeError("Rebuild the SwitchX worker with the current Studio modules.")
+    for name, expected in RUNTIME_MODULES.items():
+        path = directory / name
+        if (_digest(path) if path.is_file() else None) != expected:
+            raise RuntimeError(f"Unexpected {name} in the pinned Colab runtime.")
+        digest, source = STUDIO_OVERLAY[name]
+        if hashlib.sha256(source.encode()).hexdigest() != digest:
+            raise RuntimeError(f"SwitchX worker source mismatch for {name}.")
+    for name, (_, source) in STUDIO_OVERLAY.items():
+        (directory / name).write_bytes(source.encode())
 
 
 def stage_runtime(comfy, zura, work, depth):
@@ -207,7 +220,7 @@ def stage_runtime(comfy, zura, work, depth):
                    timeout=60, check=True)
     with ZipFile(archive) as files:
         files.extractall(staged)
-    _update_structure(staged / "artist_studio" / "switch_x_structure.py")
+    _apply_overlay(staged / "artist_studio")
     if depth:
         aux = "comfyui_controlnet_aux"
         (nodes / aux).symlink_to(comfy / "custom_nodes" / aux, target_is_directory=True)
@@ -484,8 +497,7 @@ def main(root=Path("/content")):
         kinds = {node["class_type"] for node in graph.values()}
         depth = "DepthAnythingV2Preprocessor" in kinds
         comfy, zura, python = prepared_runtime(root / "switchx-runtime", depth)
-        relight = any(node["class_type"] == "ZuraSwitchXProtectedLatent"
-                      and node["inputs"].get("allow_relight", True) for node in graph.values())
+        relight = needs_overlay(graph)
         if relight:
             zura = stage_runtime(comfy, zura, job, depth)
         progress("Starting ComfyUI on the runtime")

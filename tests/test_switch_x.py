@@ -123,9 +123,22 @@ class OneGeneration(unittest.TestCase):
                 self.assertEqual(g["structure"]["inputs"]["replace"], ["plates", 1])
                 self.assertEqual(g["finish"]["inputs"]["images"], ["decode", 0])
                 self.assertEqual(g["finish"]["class_type"], "ZuraSwitchXDeliver")
-                self.assertNotIn("matte", g["finish"]["inputs"])
+                self.assertEqual(g["finish"]["inputs"]["keep_matte"], "keep.mov")
+                self.assertEqual(g["finish"]["inputs"]["keep_channel"], "luma")
                 length = g["scene"]["inputs"]["length"]
                 self.assertTrue(count <= length < count + 17 and (length - 5) % 17 == 0)
+
+    def test_contour_lock_is_applied_once_only_for_keep(self):
+        for segmented in (False, True):
+            for role in ("keep", "replace"):
+                graph = self.graph(96, segmented=segmented, whiteMeans=role, maskChannel="alpha")
+                uses = [k for k, v in graph.items() if "keep_matte" in v["inputs"]]
+                self.assertEqual(uses, ["finish"] if role == "keep" else [])
+                if role == "keep":
+                    self.assertEqual(graph["finish"]["inputs"]["keep_channel"], "alpha")
+        for method in ("native", "environment"):
+            finish = self.graph(96, method=method, segmented=True, refs=[])["finish"]["inputs"]
+            self.assertNotIn("keep_matte", finish)
 
     def test_timed_requests_and_pinned_stills_share_the_same_generation(self):
         g = self.graph(

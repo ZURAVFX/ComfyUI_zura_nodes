@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
-from contextlib import closing
+from contextlib import closing, ExitStack
 from fractions import Fraction
 from itertools import repeat
 
@@ -160,7 +160,7 @@ class SwitchLookFrame:
 
 def render_master(source, frames, side, directory, lossless, audio_file=None, mute=False, *,
                   native=False, source_resolution=False, lock_opening_geometry=False,
-                  face_model=None, generated_canvas=None):
+                  face_model=None, generated_canvas=None, keep_matte=None, keep_channel="luma"):
     """Write one continuous video stream and mux the original soundtrack once."""
     w, h, source_count, source_rate = source_info(source)
     n, rate = source_count, source_rate
@@ -181,7 +181,7 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
     directory.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         silent = Path(tmp) / ("video" + master.suffix)
-        with av.open(str(silent), "w") as dst, opened(source) as original:
+        with av.open(str(silent), "w") as dst, ExitStack() as inputs:
             stream = dst.add_stream("ffv1" if lossless else "prores_ks", rate=rate)
             stream.width, stream.height = w, h
             stream.pix_fmt = "gbrp16le" if lossless else "yuv444p10le"
@@ -191,10 +191,17 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                 stream.codec_context.color_primaries = 1
                 stream.codec_context.color_trc = 1
 
-            original_frames = original.decode(video=0)
-            timing = repeat(None, n) if native and not refine else original_frames
+            if keep_matte:
+                if native:
+                    raise ValueError("Keep matte delivery requires a mask-guided shot.")
+                from .switch_x_edges import keep_contour
+                timing = inputs.enter_context(paired_frames(source, keep_matte))
+            else:
+                original = inputs.enter_context(opened(source))
+                original_frames = repeat(None, n) if native and not refine else original.decode(video=0)
+                timing = ((frame, None) for frame in original_frames)
             written = 0
-            for index, plate in enumerate(timing):
+            for index, (plate, matte) in enumerate(timing):
                 from comfy.model_management import throw_exception_if_processing_interrupted
 
                 throw_exception_if_processing_interrupted()
@@ -204,6 +211,10 @@ def render_master(source, frames, side, directory, lossless, audio_file=None, mu
                 frame = frame[y : y + fh, x : x + fw]
                 if (fw, fh) != (w, h):
                     frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_LANCZOS4)
+                if matte is not None:
+                    if frame.dtype == np.uint16:
+                        frame = frame.astype(np.float32) / 65535
+                    frame = keep_contour(rgb(plate), frame.clip(0, 1), alpha_image(matte, keep_channel))
                 if frame.dtype != np.uint16:
                     frame = (frame.clip(0, 1) * 65535.0).round().astype(np.uint16)
                 if geometry:
@@ -338,12 +349,14 @@ class SwitchDeliver:
                          "generated_canvas": ("BOOLEAN", {"default": False}),
                          "lock_opening_geometry": ("BOOLEAN", {"default": False}),
                          "stabilise_framing": ("BOOLEAN", {"default": False}),
-                         "refine_source_face": ("BOOLEAN", {"default": False})},
+                         "refine_source_face": ("BOOLEAN", {"default": False}),
+                         "keep_matte": ("STRING", {"default": ""}),
+                         "keep_channel": (["luma", "alpha"],)},
         }
 
     def finish(self, images, source, side, lossless, audio_file="", mute=False, native=False,
                source_resolution=False, lock_opening_geometry=False, refine_source_face=False, generated_canvas=False,
-               stabilise_framing=False):
+               stabilise_framing=False, keep_matte="", keep_channel="luma"):
         import folder_paths
 
         path = input_path(source)
@@ -368,6 +381,7 @@ class SwitchDeliver:
             lock_opening_geometry=lock_opening_geometry,
             face_model=face_model_path() if refine_source_face else None,
             generated_canvas=(images.shape[2], images.shape[1]) if generated_canvas else None,
+            keep_matte=input_path(keep_matte) if keep_matte else None, keep_channel=keep_channel,
         )
 
         return {"ui": switch_assets(master, preview)}
@@ -580,12 +594,15 @@ class SwitchDeliverSegments(io.ComfyNode):
             node_id="ZuraSwitchXDeliverSegments", category=SwitchGuide.CATEGORY, is_output_node=True,
             inputs=[SEGMENTS.Input("segments"), io.String.Input("source"), io.Int.Input("side", min=32),
                     io.Boolean.Input("native"), io.Boolean.Input("lossless"), io.String.Input("audio_file"),
-                    io.Boolean.Input("source_resolution", default=False, optional=True)],
+                    io.Boolean.Input("source_resolution", default=False, optional=True),
+                    io.String.Input("keep_matte", default="", optional=True),
+                    io.Combo.Input("keep_channel", options=["luma", "alpha"], optional=True)],
             outputs=[],
         )
 
     @classmethod
-    def execute(cls, segments, source, side, native, lossless, audio_file, source_resolution=False):
+    def execute(cls, segments, source, side, native, lossless, audio_file, source_resolution=False,
+                keep_matte="", keep_channel="luma"):
         import folder_paths
 
         with closing(stored_frames(segments)) as frames:
@@ -593,6 +610,7 @@ class SwitchDeliverSegments(io.ComfyNode):
                 input_path(source), frames, side, Path(folder_paths.get_output_directory()) / "Zura SwitchX",
                 lossless, input_path(audio_file) if audio_file else None, not audio_file,
                 native=native, source_resolution=source_resolution,
+                keep_matte=input_path(keep_matte) if keep_matte else None, keep_channel=keep_channel,
             )
         return io.NodeOutput(ui=switch_assets(master, preview))
 

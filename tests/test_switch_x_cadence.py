@@ -22,6 +22,36 @@ routes = importlib.import_module(package.__name__ + ".switch_x_routes")
 
 
 class SwitchTimingTests(unittest.TestCase):
+    def test_keep_contour_tracks_source_instead_of_generated_jitter(self):
+        keep = importlib.import_module(package.__name__ + ".switch_x_edges").keep_contour
+        for frame, drift in enumerate((-2, 2, -1, 2, -2, 1)):
+            # The matte moves across a processing tile boundary. The model's
+            # darker relit background must replace every trace of the old one.
+            x = 381 + frame
+            alpha = np.zeros((112, 640), np.float32)
+            alpha[:, x:] = 1
+            alpha[:, x] = .5
+            source = np.full((*alpha.shape, 3), .4, np.float32)
+            source[:, :x] = .9
+            source[:, x] = .65
+            source[:, x+6:x+8] = .25
+            render = np.full_like(source, .1)
+            render[:, x+drift:] = .5
+            result = keep(source, render, alpha)
+            self.assertEqual(np.argmax(result[60, :, 0] > .4), x + 1)
+            self.assertAlmostEqual(float(result[60, x, 0]), .30, delta=.01)
+            self.assertAlmostEqual(float(result[60, x+6, 0]), .35, delta=.01)
+            self.assertTrue(np.array_equal(result[:, :x-10], render[:, :x-10]))
+            self.assertTrue(np.array_equal(result[:, x+30:], render[:, x+30:]))
+
+    def test_no_contour_keeps_generated_frame(self):
+        keep = importlib.import_module(package.__name__ + ".switch_x_edges").keep_contour
+        rgb = np.zeros((64, 96, 3), np.float32)
+        for level in (0, 1):
+            self.assertIs(keep(1-rgb, rgb, np.full(rgb.shape[:2], level, np.float32)), rgb)
+        with self.assertRaisesRegex(ValueError, "raster"):
+            keep(rgb, rgb, rgb[:, :-1, 0])
+
     def test_h3_padding_excluded_and_nearest_real_endpoints(self):
         for count, rate in [(48, 24), (50, 25), (60, Fraction(30000, 1001)),
                             (48, Fraction(24000, 1001)), (120, 60), (24, 12)]:

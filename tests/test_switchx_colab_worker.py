@@ -70,15 +70,13 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(probe.call_count, 2)
             launch.assert_not_called()
 
-    def test_relight_overlay_hash_tracks_the_local_node(self):
-        path = ROOT / "artist_studio/switch_x_structure.py"
-        self.assertEqual(hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest(),
-                         worker.STRUCTURE_AFTER)
+    def test_relight_overlay_hashes_track_the_local_nodes(self):
+        self.assertEqual(set(worker.RUNTIME_MODULES), {"switch_x_structure.py", "switch_x_nodes.py", "switch_x_edges.py"})
         with tempfile.TemporaryDirectory() as tmp:
             wrong = Path(tmp) / "switch_x_structure.py"
             wrong.write_bytes(b"unexpected revision")
-            with self.assertRaisesRegex(RuntimeError, "pinned Colab"):
-                worker._update_structure(wrong)
+            with self.assertRaisesRegex(RuntimeError, "Rebuild"):
+                worker._apply_overlay(Path(tmp))
             self.assertEqual(wrong.read_bytes(), b"unexpected revision")
 
     def test_relight_uses_staged_nodes_and_prepared_weights(self):
@@ -104,9 +102,18 @@ class WorkerTests(unittest.TestCase):
             self.skipTest("Pinned Zura checkout unavailable in this shallow clone")
         with tempfile.TemporaryDirectory() as temp:
             job = Path(temp)
-            staged = worker.stage_runtime(job / "ComfyUI", ROOT, job, False)
-            name = "artist_studio/switch_x_structure.py"
-            self.assertEqual((staged / name).read_text(encoding="utf-8"), (ROOT / name).read_text(encoding="utf-8"))
+            from unittest.mock import patch
+            sources = {name: (ROOT / "artist_studio" / name).read_text(encoding="utf-8")
+                       for name in worker.RUNTIME_MODULES}
+            overlay = {name: (hashlib.sha256(text.encode()).hexdigest(), text) for name, text in sources.items()}
+            with patch.object(worker, "STUDIO_OVERLAY", overlay):
+                staged = worker.stage_runtime(job / "ComfyUI", ROOT, job, False)
+            for name, source in sources.items():
+                self.assertEqual((staged / "artist_studio" / name).read_text(encoding="utf-8"), source)
+            with patch.object(worker, "STUDIO_OVERLAY", {**overlay, "switch_x_edges.py": ("0" * 64, "bad")}):
+                with self.assertRaisesRegex(RuntimeError, "source mismatch"):
+                    (job / "tampered").mkdir()
+                    worker.stage_runtime(job / "ComfyUI", ROOT, job / "tampered", False)
             self.assertIn("native_frames(frames, n, rate)", (staged / "artist_studio/switch_x_nodes.py")
                           .read_text(encoding="utf-8"))
             current = worker.load_catalog(ROOT).CATALOG

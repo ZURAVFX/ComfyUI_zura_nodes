@@ -108,6 +108,8 @@ def build(config):
                     "upscale_method": "bicubic", "crop": "disabled"}}
                 graph["finish"]["inputs"].update(images=["restore_size", 0], generated_canvas=True)
         return graph
+    keep = ({"keep_matte": config["matte"], "keep_channel": config.get("maskChannel", "luma")}
+            if config.get("whiteMeans", "keep") == "keep" else {})
     if segmented:
         faster_segments = config.get("fasterSegments", False)
         windows = list(context_windows(
@@ -154,6 +156,7 @@ def build(config):
             "segments": [previous, 0], "source": source, "side": side, "native": not masked,
             "lossless": bool(config.get("lossless", False)), "audio_file": audio_file or "",
             "source_resolution": bool(faster_segments),
+            **keep,
         }}
         return graph
 
@@ -162,7 +165,7 @@ def build(config):
     graph["finish"] = {
         "class_type": "ZuraSwitchXDeliver",
         "inputs": {"images": ["decode", 0], "source": source, "side": side,
-                   "lossless": bool(config.get("lossless", False))},
+                   "lossless": bool(config.get("lossless", False)), **keep},
     }
     if "selectedAudio" in config:
         graph["finish"]["inputs"]["audio_file"] = audio_file or ""

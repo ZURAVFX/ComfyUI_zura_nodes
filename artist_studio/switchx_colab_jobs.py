@@ -7,19 +7,14 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import tempfile
 from threading import RLock
 from time import time
 import uuid
 from zipfile import ZIP_STORED, ZipFile
 
-from .switchx_colab_worker import ZURA_COMMIT, validate_h3_stack
+from .switchx_colab_worker import MEDIA_FIELDS, RUNTIME_MODULES, ZURA_COMMIT, needs_overlay, validate_h3_stack
 
-MEDIA_FIELDS = {
-    "LoadImage": ("image",), "LoadAudio": ("audio",), "LoadVideo": ("file",),
-    "ZuraSwitchXNativeReference": ("source",), "ZuraSwitchXGuide": ("source", "matte"),
-    "ZuraSwitchXLookFrame": ("source",), "ZuraSwitchXDeliver": ("source", "audio_file"),
-    "ZuraSwitchXDeliverSegments": ("source", "audio_file"),
-}
 CLASSES = set(MEDIA_FIELDS) | set("""
 UNETLoader LoraLoaderModelOnly ModelAttentionBackend MiniMaxH3SigmaShift CLIPLoader VAELoader
 MiniMaxH3ReferenceToVideo MiniMaxH3AddGuide ImageScale H3ReferenceAudio H3ReferenceVideo
@@ -94,6 +89,7 @@ def validate(prompt, input_root):
             not media or not ({"ZuraSwitchXGuide", "ZuraSwitchXNativeReference", "LoadVideo"} & kinds)):
         raise ValueError("Choose a native or mask-guided SwitchX render.")
     validate_h3_stack(prompt)
+    needs_overlay(prompt)
     return media
 
 
@@ -101,6 +97,29 @@ def write_atomic(path, data):
     tmp = path.with_suffix(".part")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def prepare_worker(directory, prompt):
+    """Package only reviewed, installed code for the CLI's trusted worker script."""
+    template = Path(__file__).with_name("switchx_colab_worker.py")
+    if not needs_overlay(prompt):
+        return template
+    sources = {}
+    for name in RUNTIME_MODULES:
+        path = template.with_name(name)
+        if not path.is_file() or path.is_symlink() or path.resolve().parent != template.resolve().parent:
+            raise ValueError(f"Update or reinstall Zura Nodes before sending SwitchX to Colab. Unexpected {name}.")
+        source = path.read_text(encoding="utf-8")
+        compile(source, name, "exec")
+        sources[name] = (hashlib.sha256(source.encode()).hexdigest(), source)
+    script = template.read_text(encoding="utf-8")
+    marker = "STUDIO_OVERLAY = {}"
+    if script.count(marker) != 1:
+        raise ValueError("Update the SwitchX Colab worker before submitting.")
+    worker = directory / "worker.py"
+    with worker.open("x", encoding="utf-8", newline="\n") as output:
+        output.write(script.replace(marker, "STUDIO_OVERLAY = " + repr(sources)))
+    return worker
 
 
 def prepare(folder, prompt, media, cancelled):
@@ -237,8 +256,9 @@ class Jobs:
         try:
             self.update(identity, state="running", message="Packaging shot inputs.")
             prepare(folder, prompt, media, cancel.is_set)
-            archive = render_switchx(folder, Path(__file__).with_name("switchx_colab_worker.py"),
-                                     lambda text: self.update(identity, message=text), cancel.is_set)
+            with tempfile.TemporaryDirectory(prefix="switchx-worker-") as stage:
+                worker = prepare_worker(Path(stage), prompt)
+                archive = render_switchx(folder, worker, lambda text: self.update(identity, message=text), cancel.is_set)
             if cancel.is_set():
                 raise RuntimeError("Render cancelled.")
             output = import_result(archive, self.outputs, identity, cancel, folder / "receipt.json")

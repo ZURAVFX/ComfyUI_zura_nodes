@@ -70,6 +70,46 @@ class StudioGraphContract(unittest.TestCase):
             if any(node["inputs"].get("refine_source_face") for node in graph.values()):
                 self.assertIn("face_detection_yunet_2023mar.onnx", [model["filename"] for model in selected])
 
+    def test_approved_modules_travel_only_in_worker_script(self):
+        import runpy
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("clip.mov", "hold.png", "other.png"):
+                (folder / name).write_bytes(b"untrusted fixture")
+            for finish in ("ZuraSwitchXDeliver", "ZuraSwitchXDeliverSegments"):
+                for channel in ("luma", "alpha"):
+                    graph = {
+                        "guide": {"class_type": "ZuraSwitchXGuide", "inputs": {
+                            "source": "clip.mov", "matte": "hold.png", "mask_channel": channel, "white_means": "keep"}},
+                        "scene": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {}},
+                        "finish": {"class_type": finish, "inputs": {
+                            "source": "clip.mov", "keep_matte": "hold.png", "keep_channel": channel}},
+                    }
+                    self.assertIn("keep_matte", worker.MEDIA_FIELDS[finish])
+                    media = jobs.validate(graph, folder)
+                    self.assertEqual(set(media), {"clip.mov", "hold.png"})
+                    self.assertTrue(worker.needs_overlay(graph))
+                    jobs.prepare(folder, graph, media, lambda: False)
+                    with ZipFile(folder / "input.zip") as archive:
+                        self.assertEqual(sorted(archive.namelist()), ["inputs/clip.mov", "inputs/hold.png", "manifest.json"])
+                    for invalid in ({"keep_matte": "other.png"}, {"keep_channel": "blue"}):
+                        with patch.dict(graph["finish"]["inputs"], invalid):
+                            with self.assertRaisesRegex(ValueError, "delivery matte"):
+                                jobs.validate(graph, folder)
+                            with self.assertRaisesRegex(ValueError, "delivery matte"):
+                                worker.validate_graph(graph)
+            # A file from the shot does not override code from the installation.
+            (folder / "switch_x_edges.py").write_text("raise RuntimeError('untrusted fixture')", encoding="utf-8")
+            path = jobs.prepare_worker(folder, graph)
+            script = runpy.run_path(str(path))
+            self.assertEqual(set(script["STUDIO_OVERLAY"]), set(worker.RUNTIME_MODULES))
+            for name, (digest, text) in script["STUDIO_OVERLAY"].items():
+                self.assertEqual(digest, worker.hashlib.sha256(text.encode()).hexdigest())
+                self.assertEqual(text, (ROOT / "artist_studio" / name).read_text(encoding="utf-8"))
+            with patch.object(jobs, "__file__", str(folder / "fake.py")):
+                with self.assertRaisesRegex(ValueError, "reinstall"):
+                    jobs.prepare_worker(folder, graph)
+
     def test_native_graph_from_the_actual_studio_submission_path(self):
         # The browser may use a workstation with no H3 weights. Graph compilation
         # only needs source metadata; neither /object_info nor local /prompt is used.
@@ -108,11 +148,12 @@ console.log(JSON.stringify(await workspace.buildWideGraph({colab:true})));
         for method, role in (("native", "keep"), ("masked", "replace"), ("masked", "keep")):
             for steps in (10, 15, 40):
                 self.check_segmented(routes, method, steps, role)
+        self.check_segmented(routes, "masked", 10, "keep", segmented=False, channel="alpha")
 
-    def check_segmented(self, routes, method, steps, role):
-        with self.subTest(method=method, steps=steps, role=role):
+    def check_segmented(self, routes, method, steps, role, segmented=True, channel="luma"):
+        with self.subTest(method=method, steps=steps, role=role, segmented=segmented, channel=channel):
             config = dict(method=method, steps=steps, source="shot.mov", matte="matte.png", refs=["look.png"],
-                          prompt="Change the light", segmented=True, selectedAudio="dialogue.wav",
+                          prompt="Change the light", segmented=segmented, maskChannel=channel, selectedAudio="dialogue.wav",
                           whiteMeans=role, depthGuide=True, pinnedFrames={"look.png": 49},
                           renderTarget="colab", refineSourceFace=(method == "native"))
             with patch.object(routes, "input_path", side_effect=Path), patch.object(
@@ -128,6 +169,13 @@ console.log(JSON.stringify(await workspace.buildWideGraph({colab:true})));
                 names.append("matte.png")
                 self.assertEqual({item["inputs"]["allow_relight"] for item in graph.values()
                                   if item["class_type"] == "ZuraSwitchXProtectedLatent"}, {role == "keep"})
+            finish = graph["finish"]["inputs"]
+            if method == "masked" and role == "keep":
+                self.assertEqual(finish["keep_matte"], "matte.png")
+                self.assertEqual(finish["keep_channel"], channel)
+            else:
+                self.assertNotIn("keep_matte", finish)
+            self.assertEqual(worker.needs_overlay(graph), method == "masked" and role == "keep")
             self.check_archive(graph, names)
 
 
