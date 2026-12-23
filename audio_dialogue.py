@@ -21,7 +21,7 @@ from aiohttp import web
 import folder_paths
 
 from .longcat import ZuraLongCatVoice, runtime_config
-from .media_source import local_path, require_same_origin
+from .media_source import local_path, dialogue_playback_path, require_same_origin
 
 DEMUX = ['-protocol_whitelist', 'file,pipe', '-format_whitelist',
          'wav,mp3,flac,ogg,aac,mov,matroska,webm,avi,aiff,asf,mpeg,mpegvideo']
@@ -420,7 +420,7 @@ def register_routes(server):
     @server.routes.get('/zura/audio-dialogue/media')
     async def media(request):
         require_same_origin(request)
-        try:return web.FileResponse(local_path(request.query['source']))
+        try:return web.FileResponse(dialogue_playback_path(request.query['source'], audio=True), headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
         except Exception as error:raise web.HTTPBadRequest(text=str(error))
     @server.routes.post('/zura/audio-dialogue/transcribe')
     async def words(request):

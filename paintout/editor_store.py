@@ -30,15 +30,38 @@ class RevisionConflict(ValueError):
 
 def project_root():
     import folder_paths
-    root = Path(folder_paths.get_user_directory()) / "zura" / "paintout" / "projects"
+    user_root = Path(folder_paths.get_user_directory()).resolve()
+    root = _checked_child(user_root, "zura", "paintout", "projects")
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def _checked_child(root, *parts):
+    """Owned project storage never follows redirects into another directory."""
+    root = Path(root).resolve()
+    candidate = root
+    for raw in parts:
+        part = Path(str(raw))
+        if part.is_absolute() or part.drive or len(part.parts) != 1 or str(part) in (".", "..") or ":" in str(part):
+            raise ValueError("Choose a valid Paintout project path.")
+        candidate = candidate / part
+        try:
+            redirected = candidate.is_symlink() or candidate.resolve() != candidate
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("Paintout project storage cannot be resolved.") from exc
+        if redirected:
+            raise ValueError("Paintout project storage cannot be redirected.")
+    return candidate
 
 
 def project_dir(project):
     if not isinstance(project, str) or not _ID.fullmatch(project):
         raise ValueError("Choose a valid Paintout project.")
-    return project_root() / project
+    return _checked_child(project_root(), project)
+
+
+def project_path(project, *parts):
+    return _checked_child(project_dir(project), *parts)
 
 
 def _atomic_json(path, value):
@@ -58,7 +81,7 @@ def _atomic_json(path, value):
 
 
 def _read(project):
-    path = project_dir(project) / "project.json"
+    path = project_path(project, "project.json")
     if not path.is_file():
         raise ValueError("This Paintout project was not found.")
     return json.loads(path.read_text(encoding="utf-8"))
@@ -92,7 +115,7 @@ def save_project(project=None, data=None, expected_revision=None):
                 raise RevisionConflict("Save the project with its current revision.")
         document["data"] = data
         document["revision"] += 1
-        _atomic_json(project_dir(project) / "project.json", document)
+        _atomic_json(project_path(project, "project.json"), document)
         return document
 
 
@@ -107,7 +130,7 @@ def select_mask_revision(project, mask_revision, expected_revision):
             raise ValueError("That mask revision does not belong to this project.")
         document["mask_revision"] = mask_revision
         document["revision"] += 1
-        _atomic_json(project_dir(project) / "project.json", document)
+        _atomic_json(project_path(project, "project.json"), document)
         return document
 
 
@@ -160,7 +183,7 @@ def _mask_manifest(project, revision=None):
         return None
     if not any(entry["revision"] == selected for entry in document["mask_history"]):
         raise ValueError("That mask revision does not belong to this project.")
-    return json.loads((project_dir(project) / "masks" / str(selected) / "manifest.json").read_text(encoding="utf-8"))
+    return json.loads((project_path(project, "masks", str(selected), "manifest.json")).read_text(encoding="utf-8"))
 
 
 def _load_mask(path, width, height):
@@ -189,7 +212,7 @@ def mask_descriptor(project, revision=None):
     manifest = _mask_manifest(project, revision)
     if manifest is None:
         raise ValueError("Create a removal mask before rendering.")
-    empty = project_dir(project) / "masks" / "empty.png"
+    empty = project_path(project, "masks", "empty.png")
     if not empty.is_file():
         Image.new("L", (manifest["width"], manifest["height"])).save(empty)
     files = [manifest["files"].get(str(i), str(empty)) for i in range(manifest["source_count"])]
@@ -210,7 +233,7 @@ def save_mask_choices(project, identity, frame, masks, operation, expected_revis
         document = _read(project)
         _expect(document, expected_revision)
         token = secrets.token_hex(12)
-        directory = project_dir(project) / 'selections' / token
+        directory = project_path(project, 'selections', token)
         directory.mkdir(parents=True)
         try:
             choices = []
@@ -247,7 +270,7 @@ def choose_mask_candidate(body):
         if body.get('expected_revision') is None:
             raise RevisionConflict("Reload the project before choosing a subject.")
         _expect(document, body['expected_revision'])
-        selection = json.loads((project_dir(project) / 'selections' / token / 'manifest.json').read_text(encoding='utf-8'))
+        selection = json.loads((project_path(project, 'selections', token, 'manifest.json')).read_text(encoding='utf-8'))
         source = str(checked_path(body['source']))
         if str(checked_path(document.get('data', {}).get('draft', {}).get('source'))) != source:
             raise ValueError('Choose a subject in its original shot project.')
@@ -259,7 +282,7 @@ def choose_mask_candidate(body):
         index = body['index']
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(selection['choices']):
             raise ValueError("Choose one of the detected subjects.")
-        candidate = project_dir(project) / 'selections' / token / f'{index}.png'
+        candidate = project_path(project, 'selections', token, f'{index}.png')
         commit_mask_pass(project, identity, {selection['frame']: str(candidate)}, selection['operation'],
                          document['revision'], {**selection['metadata'], 'frame':selection['frame'],
                          'method':'subject-choice', 'choice':index}, preserve_protection=True)
@@ -279,7 +302,7 @@ def _mask_seed_response(project, manifest):
     seed = manifest.get('seed') if manifest else None
     if not seed:
         return None
-    expected = project_dir(project) / 'masks' / str(manifest['revision']) / 'seed.png'
+    expected = project_path(project, 'masks', str(manifest['revision']), 'seed.png')
     path = Path(seed['path'])
     if (path.is_symlink() or path.resolve(strict=True) != expected.resolve(strict=True)
             or not path.resolve(strict=True).is_relative_to(project_dir(project).resolve(strict=True))):
@@ -363,7 +386,7 @@ def commit_mask_pass(project, identity, frame_masks, operation, expected_revisio
         area_counts = dict(previous.get('area_counts', {})) if previous else {}
         absent_frames = set(previous.get('absent_frames', [])) if previous else set()
         revision = document["revision"] + 1
-        target = project_dir(project) / "masks" / str(revision)
+        target = project_path(project, "masks", str(revision))
         target.parent.mkdir(parents=True, exist_ok=True)
         width, height, count = identity["width"], identity["height"], identity["count"]
         # Stage an immutable revision; a failed correction must never poison retries.
@@ -428,7 +451,7 @@ def commit_mask_pass(project, identity, frame_masks, operation, expected_revisio
                                                 start_frame=min(frame_masks), end_frame=max(frame_masks), metadata=metadata or {}))
             document["mask_revision"] = revision
             document["revision"] += 1
-            _atomic_json(project_dir(project) / "project.json", document)
+            _atomic_json(project_path(project, "project.json"), document)
         except BaseException:
             shutil.rmtree(target if published else staging, ignore_errors=True)
             raise

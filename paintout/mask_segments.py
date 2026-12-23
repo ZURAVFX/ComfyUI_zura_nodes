@@ -135,7 +135,7 @@ def commit_segment(project, identity, frame_masks, operation, expected, metadata
             segments.append(segment)
         segment['tracked_files'] = _tracked_files(project, manifest, segment) if manifest else {}
         # Raw incoming sources are retained separately from the union forever.
-        owned = store.project_dir(project) / 'segment_sources' / secrets.token_hex(12)
+        owned = store.project_path(project, 'segment_sources', secrets.token_hex(12))
         owned.mkdir(parents=True)
         try:
             for frame, mask in sorted(frame_masks.items()):

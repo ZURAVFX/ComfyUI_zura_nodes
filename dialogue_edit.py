@@ -17,7 +17,7 @@ from aiohttp import web
 
 import folder_paths
 from comfy_api.latest import InputImpl
-from .media_source import local_path, require_same_origin, LOCAL_DEMUX
+from .media_source import local_path, dialogue_playback_path, require_same_origin, LOCAL_DEMUX
 
 
 def ffmpeg(*args, data=None):
@@ -447,9 +447,10 @@ def register_routes(server):
     @server.routes.get('/zura/dialogue/media')
     async def media(request):
         require_same_origin(request)
-        try:path=local_path(request.query['source'])
+        try:path=dialogue_playback_path(request.query['source'])
         except (ValueError,KeyError) as exc:raise web.HTTPBadRequest(text=str(exc))
-        return web.FileResponse(path)
+        # Keep playback private and prevent content sniffing.
+        return web.FileResponse(path, headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 NODE_CLASS_MAPPINGS={'ZuraDialogueSource':ZuraDialogueSource,'ZuraDialogueFinish':ZuraDialogueFinish}

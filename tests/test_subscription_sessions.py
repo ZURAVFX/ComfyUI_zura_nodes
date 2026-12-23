@@ -77,7 +77,9 @@ class SessionTests(unittest.TestCase):
             if len(calls) == 1:
                 return types.SimpleNamespace(status_code=302, headers={'location': 'https://files.oaiusercontent.com/image'}, raise_for_status=lambda: None)
             return types.SimpleNamespace(status_code=200, content=b'image', raise_for_status=lambda: None)
-        with patch.dict(sys.modules, {'curl_cffi': types.SimpleNamespace(requests=types.SimpleNamespace(get=get))}):
+        with patch.dict(sys.modules, {'curl_cffi': types.SimpleNamespace(requests=types.SimpleNamespace(get=get), CurlOpt=types.SimpleNamespace(RESOLVE=10203))}), \
+                patch.object(chatgpt.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', ('93.184.216.34', 443))]), \
+                patch.object(chatgpt, 'getproxies', return_value={}):
             self.assertEqual(chatgpt.download('https://chatgpt.com/backend-api/estuary/content?id=test', 'secret', {'session': 'secret'}), b'image')
         self.assertIn('headers', calls[0][1])
         self.assertNotIn('headers', calls[1][1])

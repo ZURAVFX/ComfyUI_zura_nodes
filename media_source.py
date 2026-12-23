@@ -86,6 +86,19 @@ def local_path(name):
     return path
 
 
+# The raw browser playback routes expose media, not generic contained files.
+DIALOGUE_VIDEO_SUFFIXES = frozenset({'.mov', '.mp4', '.mxf', '.mkv', '.avi', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv'})
+DIALOGUE_AUDIO_SUFFIXES = frozenset({'.wav', '.mp3', '.flac', '.ogg', '.aac', '.m4a', '.aif', '.aiff', '.opus', '.ac3'})
+
+
+def dialogue_playback_path(name, *, audio=False):
+    path = local_path(name)
+    allowed = DIALOGUE_VIDEO_SUFFIXES | (DIALOGUE_AUDIO_SUFFIXES if audio else frozenset())
+    if path.suffix.lower() not in allowed:
+        raise ValueError('Choose a supported dialogue media file.')
+    return path
+
+
 def download_video(url):
     """Remote fetching is unavailable until redirects/subresources are safe."""
     raise ValueError('Download the clip yourself, then use Choose local video to upload it. '

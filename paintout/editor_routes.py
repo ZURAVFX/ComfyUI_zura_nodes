@@ -14,7 +14,7 @@ from PIL import Image
 from aiohttp import web
 
 from .browser import checked_path, grant
-from .editor_store import (_decode_paint, effective_mask, project_dir, load_project, mask_descriptor, source_identity,
+from .editor_store import (_decode_paint, effective_mask, project_dir, project_path, load_project, mask_descriptor, source_identity,
                            commit_mask_pass, project_response, RevisionConflict, choose_mask_candidate)
 from .paintout import describe, read_image, selected_space, COLOUR_SPACES, protection_mask
 from .frame_editor import validate_edit_orientation
@@ -110,7 +110,7 @@ def import_local_image(body):
     limit = 100 * 1024 * 1024
     if original.stat().st_size > limit:
         raise ValueError('The edited frame exceeds 100 MB.')
-    target = project_dir(body['project']) / 'imports' / (secrets.token_hex(12) + original.suffix.lower())
+    target = project_path(body['project'], 'imports', secrets.token_hex(12) + original.suffix.lower())
     target.parent.mkdir(exist_ok=True)
     created = False
     try:
@@ -183,7 +183,7 @@ async def import_frame(request):
         frame = int(fields.get('frame', -1))
         if not 0 <= frame < description['count']:
             raise ValueError('Choose a frame inside the original source.')
-        target = project_dir(project) / 'imports' / (secrets.token_hex(12) + upload[0])
+        target = project_path(project, 'imports', secrets.token_hex(12) + upload[0])
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(upload[1])
         result = await asyncio.to_thread(_validated_frame_result, target, description, frame,
@@ -370,7 +370,7 @@ def export_watermark_mask(body):
     if any(i not in descriptor['covered_frames'] for i in range(start,start+count)):raise ValueError('The mask does not cover the selected clip.')
     rate=Fraction(desc['fps_rational']) if desc.get('fps_rational') else Fraction(str(body.get('fps',25))).limit_denominator(100000)
     if rate<=0:raise ValueError('Choose a valid frame rate.')
-    directory=project_dir(project)/'exports';directory.mkdir(exist_ok=True);filename='watermark_mask_'+secrets.token_hex(12)+'.mkv';target=directory/filename
+    directory=project_path(project,'exports');directory.mkdir(exist_ok=True);filename='watermark_mask_'+secrets.token_hex(12)+'.mkv';target=directory/filename
     cmd=[find_media_tool('ffmpeg'),'-v','error','-y','-f','rawvideo','-pix_fmt','gray','-s',f"{desc['width']}x{desc['height']}",'-r',str(rate),'-i','-','-frames:v',str(count),'-an','-c:v','ffv1','-level','3','-pix_fmt','gray',str(target)]
     process=subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE)
     try:
@@ -404,7 +404,7 @@ async def watermark_mask_file(request):
     try:
         project=request.query['project'];filename=request.query['file'];document=load_project(project)
         if document.get('data',{}).get('workspace')!='watermark' or not re.fullmatch(r'watermark_mask_[0-9a-f]{24}\.mkv',filename):raise ValueError('Choose a saved watermark mask.')
-        path=project_dir(project)/'exports'/filename
+        path=project_path(project,'exports',filename)
         if not path.is_file():raise ValueError('The mask export is unavailable.')
         return web.FileResponse(path,headers={'Content-Disposition':f'attachment; filename="{filename}"','Cache-Control':'no-store'})
     except (ValueError,KeyError,OSError) as error:

@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.8.2 | Media and project reliability
+
+- Strengthen local media and stored project validation.
+- Validate generated image downloads before fetching, including redirects.
+- Retain the existing workflow IDs, model choices and artist controls.
+
 ## 1.8.1 | SwitchX, Face Fix and H3 video quality
 
 - SwitchX uses the source matte at delivery resolution to steady edges around the jaw and neck in Keep and Relight.

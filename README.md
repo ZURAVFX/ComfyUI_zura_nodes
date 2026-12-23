@@ -60,7 +60,9 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-The current public GitHub release is **[Zura Studio 1.8.1](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.1)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
+The current public GitHub release is **[Zura Studio 1.8.2](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.2)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
+
+**1.8.2** strengthens local media, stored project and generated-image download boundaries. The native workflows and model choices are unchanged.
 
 **1.8.1** improves SwitchX jawline stability, Face Fix and H3 video quality. [Read the release notes](CHANGELOG.md) for model changes and upgrade guidance.
 

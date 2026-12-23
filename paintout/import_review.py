@@ -69,7 +69,7 @@ def _png(mask):
 
 def _owned(project, value):
     path = browser.checked_path(value).resolve(strict=True)
-    if not path.is_file() or not path.is_relative_to((store.project_dir(project) / 'imports').resolve()):
+    if not path.is_file() or not path.is_relative_to(store.project_path(project, 'imports')):
         raise ValueError('Import the edited image into this project first.')
     return path
 
@@ -107,7 +107,7 @@ def review_import(body):
         if before != _asset(imported) or identity != store.source_identity(source, core.describe(source)):
             raise ValueError('An image changed during review. Review it again.')
         token = secrets.token_hex(16)
-        directory = store.project_dir(body['project']) / 'import_reviews' / token
+        directory = store.project_path(body['project'], 'import_reviews', token)
         directory.mkdir(parents=True)
         created = []
         try:
@@ -146,8 +146,8 @@ def accept_import_review(body):
         if expected < 0:
             raise store.RevisionConflict('Accept with the current project revision.')
         store._expect(document, expected)
-        directory = store.project_dir(body['project']) / 'import_reviews' / token
-        manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+        directory = store.project_path(body['project'], 'import_reviews', token)
+        manifest = json.loads(store.project_path(body['project'], 'import_reviews', token, 'manifest.json').read_text(encoding='utf-8'))
         if manifest['project'] != body['project'] or manifest['token'] != token or manifest['source'] != identity or manifest['frame'] != frame:
             raise ValueError('This review belongs to different footage or a different source frame.')
         if document['mask_revision'] != manifest['mask_revision']:
@@ -156,7 +156,7 @@ def accept_import_review(body):
         if _asset(imported) != manifest['imported']:
             raise ValueError('The imported image changed after review.')
         original, edited = _pixels(description, frame, imported, manifest['source_colour_space'], manifest['colour_space'])
-        mask_path = directory / ('repair.png' if body['scope'] == 'current' else 'expanded.png')
+        mask_path = store.project_path(body['project'], 'import_reviews', token, 'repair.png' if body['scope'] == 'current' else 'expanded.png')
         if _asset(mask_path) != manifest['masks']['repair' if body['scope'] == 'current' else 'expanded']:
             raise ValueError('The saved review mask changed. Review the image again.')
         with Image.open(mask_path) as image:
@@ -167,7 +167,7 @@ def accept_import_review(body):
         result[mask] = edited[mask]
         if identity != store.source_identity(source, core.describe(source)) or _asset(imported) != manifest['imported']:
             raise ValueError('An image changed during acceptance. Review it again.')
-        target = store.project_dir(body['project']) / 'imports' / ('reviewed_' + secrets.token_hex(16) + '.exr')
+        target = store.project_path(body['project'], 'imports', 'reviewed_' + secrets.token_hex(16) + '.exr')
         try:
             _save_master(target, result.astype(np.float32), manifest['source_colour_space'])
             url = browser.grant(target)
@@ -221,12 +221,12 @@ def import_review_mask(project, token, kind):
         raise ValueError('Choose a valid imported-frame review.')
     if kind not in ('difference', 'repair', 'expanded'):
         raise ValueError('Choose a review mask.')
-    directory = store.project_dir(project) / 'import_reviews' / token
+    directory = store.project_path(project, 'import_reviews', token)
     store.load_project(project)
-    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    manifest = json.loads(store.project_path(project, 'import_reviews', token, 'manifest.json').read_text(encoding='utf-8'))
     if manifest.get('project') != project or manifest.get('token') != token:
         raise ValueError('This review belongs to a different project.')
-    path = directory / (kind + '.png')
+    path = store.project_path(project, 'import_reviews', token, kind + '.png')
     if not path.resolve(strict=True).is_relative_to(directory.resolve(strict=True)):
         raise ValueError('The review mask must belong to this review.')
     if _asset(path) != manifest['masks'][kind]:
