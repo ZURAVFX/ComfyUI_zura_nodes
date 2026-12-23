@@ -15,12 +15,12 @@ export class FaceFixWorkspace extends AlphaWorkspace {
   constructor(owner){
     super(owner,{key:'zura-face-fix-v1',title:'Face Fix',kind:'face_fix'});
     this.page.classList.add('zface-fix-page');
-    this.$('empty').innerHTML='<strong>Restore small, blurry faces</strong><span>Add a finished clip and a clear portrait of the same person.</span>';
+    this.$('empty').innerHTML='<strong>Restore small, blurry faces</strong><span>Add a finished clip and a sharp close-up of the same person.</span>';
     this.$('video').parentElement.setAttribute('aria-label','Face Fix source and result');
     this.$('view').setAttribute('aria-label','Face Fix preview');
     this.$('bar').setAttribute('aria-label','Face Fix progress');
     this.$('view').innerHTML='<option value="source">Source</option><option value="repaired">Repaired</option>';
-    this.page.querySelector('.zalpha-description').textContent='One face track per run. Close-ups stay untouched and the source soundtrack is kept. Use a single shot.';
+    this.page.querySelector('.zalpha-description').textContent='Choose a portrait with a similar angle and expression. Check blinks and smiles in the result.';
     this.page.querySelector('.zalpha-scale').hidden=true;
     this.page.querySelector('.zalpha-model').textContent='MiniMax H3 · Ref2VA';
     this.quality=h3QualitySlider(h3Steps(this.state.steps),steps=>{
@@ -34,10 +34,12 @@ export class FaceFixWorkspace extends AlphaWorkspace {
       if(event.key!=='Escape')return;
       this.$('quality-menu').open=false;this.$('quality-label').focus();event.stopPropagation();
     };
-    this.page.querySelector('.zalpha-scale').insertAdjacentHTML('afterend','<label class="zc-tool" title="Follow the original face during rendering and protect the expression when blending. Turn off for a stronger portrait-led repair."><input type="checkbox" data-preserve-expression> Preserve expression</label>');
+    this.page.querySelector('.zalpha-scale').insertAdjacentHTML('afterend','<label class="zc-tool" title="Use the original performance as a guide. This can make the repair much subtler."><input type="checkbox" data-preserve-expression> Preserve expression</label>');
     this.$('preserve-expression').onchange=event=>{
       if(this.busy())return;
-      this.state.preserveExpression=event.target.checked;this.save();this.message('');this.render();
+      this.state.preserveExpression=event.target.checked;this.save();
+      this.message(event.target.checked?'Preserve expression keeps more of the original face. The repair may be subtle.':'The portrait guides the repair. Check blinks and smiles.');
+      this.render();
     };
     this.$('source-meta').insertAdjacentHTML('beforebegin','<button type="button" class="zc-attachment" data-add-portrait><span>Add portrait</span></button><input type="file" data-portrait-file accept="image/png,image/jpeg,image/webp" hidden/>');
     this.$('generate').insertAdjacentHTML('beforebegin','<label class="zc-tool">Face track <input type="number" min="0" max="7" step="1" data-face-track aria-label="Tracked face index" title="SAM face track index: try 0 first, then another index for a different face" style="width:3.3rem"/></label>');
@@ -71,7 +73,7 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     if(this.source?.frames>FACE_FIX_MAX_FRAMES){this.message('Trim the clip to 120 frames or fewer.');return;}
     super.fullClip();
   }
-  faceOptions(){return {faceIndex:this.state.faceIndex??0,preserveExpression:this.state.preserveExpression!==false,steps:h3Steps(this.state.steps)};}
+  faceOptions(){return {faceIndex:this.state.faceIndex??0,preserveExpression:this.state.preserveExpression===true,steps:h3Steps(this.state.steps)};}
   sourceOptions(){return {...super.sourceOptions(),portrait:this.state.portrait??null,...this.faceOptions()};}
   initialFrameCount(frames){return Math.min(FACE_FIX_MAX_FRAMES,frames);}
   config(){return {...super.config(),reference:this.state.portrait??null,...this.faceOptions()};}
@@ -87,7 +89,8 @@ export class FaceFixWorkspace extends AlphaWorkspace {
   }
   updateAvailability(){
     this.checkedSteps=h3Steps(this.state.steps);
-    this.availability=faceFixAvailability(this.modelInfo,this.checkedSteps);
+    this.checkedPreserve=this.state.preserveExpression===true;
+    this.availability=faceFixAvailability(this.modelInfo,this.checkedSteps,this.checkedPreserve);
     const route=this.checkedSteps===40?'h3_reference_core_full':'face_fix';
     this.modelDownloads.setMissingContext(route,this.availability.missing,'Face Fix');
     this.$('model-downloads').hidden=this.availability.ready;
@@ -111,7 +114,7 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     super.render();
     const portrait=this.$('add-portrait');if(!portrait)return;
     const config=this.config(),busy=this.busy();
-    if(this.modelInfo&&this.checkedSteps!==config.steps)this.updateAvailability();
+    if(this.modelInfo&&(this.checkedSteps!==config.steps||this.checkedPreserve!==config.preserveExpression))this.updateAvailability();
     this.quality.value=config.steps;this.quality.disabled=busy;
     this.$('quality-label').textContent=(config.steps===40?'Full':'Turbo')+' · '+config.steps+' steps';
     if(busy)this.$('quality-menu').open=false;

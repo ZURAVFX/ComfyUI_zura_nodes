@@ -25,7 +25,9 @@ export function faceFixValidation(c){
 
 export function buildFaceFixGraph(c,info={},check=true){
   if(check){const error=faceFixValidation(c);if(error)throw Error(error);}
-  const preserveExpression=c.preserveExpression!==false;
+  // Keep the portrait-led repair for new shots and older saved workspaces.
+  // Performance conditioning and the conservative stitch are an explicit opt-in.
+  const preserveExpression=c.preserveExpression===true;
   const stitchInputs=info?.ZuraFaceFixStitch?.input;
   if(check&&preserveExpression&&stitchInputs&&!stitchInputs.optional?.preserve_expression){
     throw Error('Restart ComfyUI after updating Zura Nodes to use Preserve expression, or turn it off for the original blend.');
@@ -75,9 +77,9 @@ export function buildFaceFixGraph(c,info={},check=true){
   node('save','ZuraSaveFaceFix',{images:fixed,selection:ref('source',1),filename_prefix:'ZURA STUDIO/face_fix/Face_Fix',report:ref('stitch',1)},'Saving with the original soundtrack');
   return graph;
 }
-export function faceFixAvailability(info={},steps){
+export function faceFixAvailability(info={},steps,preserveExpression=false){
   steps=h3Steps(steps);
-  const required=[...new Set(Object.values(buildFaceFixGraph({steps},info,false)).map(node=>node.class_type))];
+  const required=[...new Set(Object.values(buildFaceFixGraph({steps,preserveExpression},info,false)).map(node=>node.class_type))];
   const missing=required.filter(node=>!info[node]);
   for(const [,node,input,options] of models)if(info[node]&&!installed(info,node,input,options))missing.push(options[0]);
   missing.push(...h3QualityMissing(info,steps));

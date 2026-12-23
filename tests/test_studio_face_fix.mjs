@@ -9,7 +9,17 @@ assert.match(faceFixValidation({...c,reference:null}),/portrait/);
 assert.match(faceFixValidation({...c,faceIndex:1.5}),/track/);
 assert.match(faceFixValidation({...c,frameCount:13}),/120 frames/);
 assert.match(faceFixValidation({...c,sourceWidth:8000,sourceHeight:8000}),/Shorten/);
-const g=buildFaceFixGraph(c);
+const follow={...c,preserveExpression:true};
+const g=buildFaceFixGraph(follow);
+assert.deepEqual(buildFaceFixGraph(c),buildFaceFixGraph({...c,preserveExpression:false}));
+for(const steps of [10,15,40]){
+  const portrait=buildFaceFixGraph({...c,steps});
+  assert.equal(portrait.sigmas.inputs.denoise,.5);
+  assert.equal(portrait.sigmas.inputs.steps,steps);
+  assert.equal(portrait.performance,undefined);
+  assert.equal(portrait.stitch.inputs.preserve_expression,undefined);
+  assert.deepEqual(portrait.condition.inputs['ref_images.ref_image_0'],['portrait',0]);
+}
 for(const node of Object.values(g))for(const value of Object.values(node.inputs))if(Array.isArray(value))assert.ok(g[value[0]],value[0]);
 assert.ok(Object.values(g).every(n=>!/(PixelAI|MVEx|VOSR|VHS|InsightFace|KJ|Impact|H3FaceTrackCrop|H3FaceStitch)/i.test(n.class_type)));
 assert.equal(g.masks.inputs.object_indices,'2');
@@ -33,7 +43,7 @@ assert.deepEqual([g.shift.inputs.shift_video,g.shift.inputs.shift_audio],[12,3])
 assert.deepEqual(g.diff.inputs.model,['shift',0]);
 assert.equal(g.sparse,undefined);
 for(const steps of [10,11,12,13,14,15,40]){
-  const graph=buildFaceFixGraph({...c,steps});
+  const graph=buildFaceFixGraph({...follow,steps});
   assert.equal(graph.sigmas.inputs.steps,steps);
   assert.equal(graph.sigmas.inputs.denoise,.16);
   assert.equal(graph.stitch.inputs.preserve_expression,true);
@@ -64,7 +74,10 @@ delete fullInfo.LoraLoaderModelOnly;
 assert.deepEqual(faceFixAvailability(fullInfo,40),{ready:true,missing:[]});
 info.LoraLoaderModelOnly.input.required.lora_name=['COMBO',{options:['H3/'+g.turbo.inputs.lora_name]}];
 assert.deepEqual(faceFixAvailability(info),{ready:true,missing:[]});
-assert.throws(()=>buildFaceFixGraph(c,info),/Restart ComfyUI/);
+assert.throws(()=>buildFaceFixGraph(follow,info),/Restart ComfyUI/);
+const noScale={...info};delete noScale.ImageScale;
+assert.ok(faceFixAvailability(noScale).ready);
+assert.deepEqual(faceFixAvailability(noScale,10,true).missing,['ImageScale']);
 assert.doesNotThrow(()=>buildFaceFixGraph({...c,preserveExpression:false},info));
 info.ZuraFaceFixStitch.input.optional={preserve_expression:['BOOLEAN',{default:false}]};
 assert.match(buildFaceFixGraph(c,info).base.inputs.unet_name,/^models\//);

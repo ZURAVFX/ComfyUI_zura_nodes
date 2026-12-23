@@ -18,7 +18,7 @@ export const PARTNER_MODES=Object.freeze({
   swap:{node:'MinimaxHailuo03MaxRecastNode',publisher:'minimax',title:'MiniMax H3 Max Recast',sizes:common.slice(0,2),image:'Character photo',multiple:true,
     hint:'5–30 seconds, up to 15 seconds per shot. One photo per person, left to right. Replaces whole people using the original performance and sound.'},
   camera:{node:'MinimaxHailuo03MaxCameraControlNode',publisher:'minimax',title:'MiniMax H3 Max Camera',sizes:common,
-    hint:'Animate one source frame with an orbit and zoom. The camera path and performance are generated. Use Local to track the original video.'},
+    hint:'Cloud generates a new camera move and performance from one source frame. Product shapes and lettering may change. Use Local to guide the move with your video.'},
   extend_length:{node:'MinimaxHailuo03MaxExtendVideoNode',publisher:'minimax',title:'MiniMax H3 Max Extend',sizes:[...common,'2K'],
     hint:'Continue 1.625–60 seconds of footage. The whole shot is rendered at the chosen resolution, including the original section and sound.'},
   outpaint:{node:'MinimaxHailuo03MaxReframeVideoNode',publisher:'minimax',title:'MiniMax H3 Max Reframe',sizes:common,

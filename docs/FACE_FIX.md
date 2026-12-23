@@ -6,7 +6,9 @@ Open **Video → Face Fix** and load a finished SDR clip. Choose a continuous sh
 
 Add a clear portrait of the same person and choose **Fix face**. Track 0 selects the first face found by SAM 3.1. Choose another track to restore a different person. Compare **Source** and **Repaired** in motion, especially during blinks, speech and smiles.
 
-**Preserve expression** is on by default. MiniMax H3 uses the moving face crop as a performance reference and the portrait for identity. Studio keeps more of the original face wherever the repair changes its expression or loses detail. Turn this off for a stronger portrait-led repair. Check facial movement carefully in that mode.
+The default repair uses your portrait as the only identity reference. Choose a sharp close-up with a similar angle, lighting and expression. A neutral portrait can flatten a smile or change a blink. Cropping a tiny face from the shot provides little new detail.
+
+Turn on **Preserve expression** for speech, smiles or blinks that the portrait changes. MiniMax H3 also receives the tracked face crop as a performance reference. Studio blends more of the source back wherever the repair changes an expression or loses detail. This can make the repair very subtle. The frame count in the report tells you how many frames were processed, not how much detail improved.
 
 **Quality** starts at 10 steps with LightX2V Turbo. Choose up to 15 steps or move the slider to Full for 40 steps without Turbo. Local rendering requires the H3 Ref2VA weights, compatible H3 video and audio VAEs, the H3 text encoder and the SAM 3.1 multiplex checkpoint. Studio lists any missing files.
 

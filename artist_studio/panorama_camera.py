@@ -1,4 +1,4 @@
-"""DA3 camera guides, LTX video generation and direct product reprojection."""
+"""Cached DA3 scene guides and LTX camera generation for short video shots."""
 from __future__ import annotations
 
 import copy
@@ -80,17 +80,8 @@ def plan(source, config):
         raise ValueError('Choose a continuous camera shot of up to 5 seconds and 361 source frames.')
     if not (256 <= width <= 4096 and 256 <= height <= 4096 and width % 8 == 0 and height % 8 == 0):
         raise ValueError('Use dimensions from 256 to 4096, in multiples of 8.')
-    orbit = config.get('product_orbit', False)
-    if not isinstance(orbit, bool):
-        raise ValueError('Choose Camera or Product orbit.')
-    if orbit:
-        arc = config.get('orbit_arc', 6)
-        if type(arc) not in (int, float) or not math.isfinite(arc) or not 1 <= abs(arc) <= 8:
-            raise ValueError('Choose a left or right arc of 1° to 8°.')
-        if frames * width * height > 260_000_000:
-            raise ValueError('Shorten the product shot or reduce its resolution to fit 260 megapixels in total.')
-    two_stage = not orbit and bool(config.get('two_stage', False))
-    grid = 8 if orbit else 128 if two_stage else 64
+    two_stage = bool(config.get('two_stage', False))
+    grid = 128 if two_stage else 64
     rw, rh = math.ceil(width / grid) * grid, math.ceil(height / grid) * grid
     if rw * rh > 8_388_608:
         raise ValueError('Choose a camera canvas up to 8.39 MP, including model padding.')
@@ -98,8 +89,6 @@ def plan(source, config):
                 'start_frame': start_frame, 'duration': frames/fps, 'frames': frames, 'fps': fps,
                 'width': width, 'height': height, 'model': MODELS['geometry'][1],
                 'solve_resolution': 504, 'window': 12, 'overlap': 3, 'geometry_mode': 'temporal_scene'}
-    if orbit:
-        geometry.update(product_orbit=True, orbit_arc=arc)
     if contract is not None:
         from ..comfylink.frame_contract import validate_interval
         geometry['ae_frame_contract']=validate_interval(contract,frames=frames,fps=fps,width=width,height=height)
@@ -136,10 +125,6 @@ def camera_state(raw, selection):
 
 
 def build_graph(source, selection, state, stage, *, warp=None, look=None, prompt='', seed=1052):
-    if selection.get('product_orbit'):
-        if stage != 'render' or look or warp:
-            raise ValueError('Product orbit uses the original clip. Switch to LTX for a camera guide or look image.')
-        return _product_graph(source, selection)
     if stage not in ('geometry', 'warp', 'render'):
         raise ValueError('Choose scene preparation, camera preview or render.')
     g = {}
@@ -242,42 +227,6 @@ def build_graph(source, selection, state, stage, *, warp=None, look=None, prompt
         from .attention import adapt_attention
         return adapt_attention(g)
     return g
-
-
-def _product_graph(source, selection):
-    p = selection
-    graph = {}
-
-    def node(key, kind, title, **inputs):
-        graph[key] = {'class_type': kind, 'inputs': inputs, '_meta': {'title': title}}
-        return [key, 0]
-
-    frames = node('source', 'VHS_LoadVideo', 'Read the selected product shot',
-                  video=source['file'], force_rate=0, custom_width=p['width'], custom_height=p['height'],
-                  frame_load_cap=p['frames'], skip_first_frames=p['start_frame'], select_every_nth=1,
-                  format='AnimateDiff')
-    frames = node('source_frames', 'ZuraCameraPadFrames', 'Check the selected frame count',
-                  image=frames, frames=p['frames'], required_source_frames=p['frames'])
-    count = min(5, p['frames'])
-    views = None
-    for i in range(count):
-        index = round(i * (p['frames'] - 1) / (count - 1))
-        single = node(f'view_{i}', 'ImageFromBatch', f'Sample product frame {index + 1}',
-                      image=frames, batch_index=index, length=1)
-        views = single if i == 0 else node(f'batch_{i}', 'ImageBatch', 'Collect product views',
-                                           image1=views, image2=single)
-    model = node('da3', 'LoadDA3Model', 'Load product depth model',
-                 model_name=MODELS['geometry'][1], weight_dtype='fp32')
-    geometry = node('depth', 'DA3Inference', 'Estimate depth in one shared solve', da3_model=model,
-                    image=views, resolution=504, resize_method='upper_bound_resize', mode='multiview',
-                    **{'mode.ref_view_strategy': 'first', 'mode.pose_method': 'cam_dec'})
-    images = node('orbit', 'ZuraProductOrbit', 'Move around the centre of the shot',
-                  images=frames, geometry=geometry, arc=p['orbit_arc'])
-    audio = {'audio': ['source', 2]} if source.get('has_audio') else {}
-    video = node('video', 'CreateVideo', 'Keep the selected timing', images=images, fps=p['fps'], **audio)
-    node('save', 'ZuraSaveProRes4444', 'Save the product shot', video=video,
-         filename_prefix='ZURA STUDIO/camera/product')
-    return graph
 
 
 def cache_path(key):

@@ -35,11 +35,8 @@ function localDraft(o,mode){
       prompt:s.$('prompt')?.value||s.config.image_prompt,startTime:s.config.length_mode==='original'?0:s.config.start,
       seconds:s.config.length_mode==='original'?0:s.config.duration};
     case 'camera':{
-      const {start,duration,product_orbit,orbit_arc}=o.panorama.config(),source=o.panorama.state.source;
-      // The hosted camera's positive azimuth moves right. Local arcs start
-      // half a sweep before centre and positive moves left.
-      return {source,startTime:start,duration:source?duration:undefined,
-        ...(product_orbit?{azimuth:-orbit_arc,prompt:''}:{prompt:o.panorama.$('prompt')?.value})};
+      const {start,duration}=o.panorama.config(),source=o.panorama.state.source;
+      return {source,startTime:start,duration:source?duration:undefined,prompt:o.panorama.$('prompt')?.value};
     }
     case 'outpaint':return {source:o.outpaint.source,startTime:+o.outpaint.$('start').value,seconds:+o.outpaint.$('duration').value,
       ...cloudCanvas(o.outpaint),prompt:o.outpaint.$('prompt')?.value};
@@ -263,10 +260,6 @@ class HostedShot{
     const loadRefs=newShot||changed('refs')||this.retryRefs;
     this.uploading=true;this.message('');
     if(newShot||changed('prompt'))this.$('prompt').value=draft.prompt||'';
-    if(this.mode==='camera'&&Number.isFinite(draft.azimuth)&&(newShot||changed('azimuth'))){
-      this.$('azimuth').value=draft.azimuth;
-      this.message('Cloud starts from one frame and generates a new move. Check the orbit and product details.');
-    }
     if(draft.ratio&&(newShot||changed('ratio')||changed('approximate'))){
       this.$('ratio').value=draft.ratio;
       if(draft.approximate)this.message('Cloud uses the closest available canvas, '+draft.ratio+'. Check the framing before rendering.');
