@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.8.1 | SwitchX, Face Fix and H3 video quality
+
+- SwitchX uses the source matte at delivery resolution to steady edges around the jaw and neck in Keep and Relight.
+- Face Fix uses a stronger portrait reference by default. Choose Preserve expression for a gentler correction.
+- Local H3 video uses LightX2V Turbo at 10 to 15 steps. Move the quality slider to Full for 40 steps with Turbo off. The private Director H3 preset is unchanged.
+- Extend Length matches the new segment more closely to the original shot. Check the join for exposure changes before delivery.
+- Choose MAGI-2 or H3 Max Recast for new Cloud character replacements. Viggle Remix V4 is no longer offered for new jobs. Existing jobs can still be recovered.
+- Use Change Camera Angle for people and centred subjects. Large moves can distort outlines and lettering.
+
+If you run your own [Plate workers](docs/DEPLOY_PLATE.md), rebuild H3 and combined deployments with the updated LightX2V model inventory. Users of hosted models do not need to deploy workers.
+
 ## 1.8.0 | Cloud rendering across Studio
 
 - Add reviewed Comfy Credits routes to image generation, edits, audio separation and the remaining video workspaces. Preserve local drafts when switching render location.

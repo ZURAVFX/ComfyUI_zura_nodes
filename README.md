@@ -60,9 +60,11 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-The current public GitHub release is **[Zura Studio 1.8.0](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.0)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
+The current public GitHub release is **[Zura Studio 1.8.1](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.1)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
 
-**1.8.0** adds Local and Cloud choices across Studio. Keep your local draft while you review the selected model, media and cost before submitting a paid job. Hosted models use your ComfyUI sign-in. [Shared Cloud](docs/DIRECTOR_COMFY_CLOUD.md) uses your connected Comfy Cloud workspace. [Compare models and limits](docs/STUDIO_CLOUD_ROUTES.md) or [install the update](INSTALL_STUDIO.md).
+**1.8.1** improves SwitchX jawline stability, Face Fix and H3 video quality. [Read the release notes](CHANGELOG.md) for model changes and upgrade guidance.
+
+Choose Local or Cloud in Studio. Keep your local draft while you review the selected model, media and cost before submitting a paid job. Hosted models use your ComfyUI sign-in. [Shared Cloud](docs/DIRECTOR_COMFY_CLOUD.md) uses your connected Comfy Cloud workspace. [Compare models and limits](docs/STUDIO_CLOUD_ROUTES.md) or [install the update](INSTALL_STUDIO.md).
 
 Zura Studio remains free to open and use normally, without a ComfyLink licence. The separate native ComfyLink After Effects plug-in is optional and is not bundled here. Existing [Relight](docs/RELIGHT_MODELS.md), [Director](docs/DIRECTOR_STUDIO.md), [Paintout](PAINTOUT.md), [alpha extraction](docs/LTX_ALPHA.md), [Ripple editing](docs/RIPPLE_STUDIO.md) and [painted image edits](docs/IMAGE_EDIT_AREA.md) remain available.
 
