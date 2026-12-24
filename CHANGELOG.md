@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.8.3 | Graph View and video trims
+
+- Graph View now opens your edited settings in Face Fix, Extract alpha, Extract passes and Frame interpolation. Restore the original settings to inspect the submitted graph again.
+- Face Fix now sets its initial trim and frame limit from the source resolution. A 3840 × 2160 clip starts with up to 30 frames.
+- The video reader now keeps decoded frames in a writable buffer, removing a PyTorch warning in Frame interpolation and Face Fix.
+
 ## 1.8.2 | Media and project reliability
 
 - Strengthen local media and stored project validation.

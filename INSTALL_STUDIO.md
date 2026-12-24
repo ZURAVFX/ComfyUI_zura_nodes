@@ -17,7 +17,7 @@ Choose **Shared Cloud** on a supported shot or **Cloud → Shared timeline** in 
 
 ## Windows setup if Manager does not offer the release
 
-1. Download **Zura-Studio-Setup-Windows-1.8.2.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.2). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
+1. Download **Zura-Studio-Setup-Windows-1.8.3.zip** from [the official GitHub release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.3). Choose **Extract All** in Downloads. Keep the setup folder beside the launcher.
 2. Close ComfyUI after your queue finishes. Double-click **Install Zura Studio.cmd** and choose your trusted **ComfyUI** folder or its Windows portable parent folder. You can also drag that folder onto the launcher.
 3. Check the folder, Python and proposed changes. Type **Y** and press Enter to continue. If Python packages are missing, setup uses the selected environment's pip and needs internet access. Setup does not download models or start cloud services.
 4. Start ComfyUI, refresh your browser and choose **Zura Studio → Setup**.
@@ -28,7 +28,7 @@ For an upgrade, setup shows the backup location beside `custom_nodes`. To roll b
 
 ## Manual installation
 
-Download **ComfyUI_zura_nodes-1.8.2.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.2). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
+Download **ComfyUI_zura_nodes-1.8.3.zip** from [GitHub Releases](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.3). Extract the ZIP into `ComfyUI/custom_nodes`. The ZIP already contains the `ComfyUI_zura_nodes` folder. Check that `requirements.txt` is directly inside that folder.
 
 For Windows portable, open Command Prompt in the portable folder and run
 
