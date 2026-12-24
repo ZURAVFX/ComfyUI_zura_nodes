@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {InterpolationWorkspace,buildInterpolationGraph,interpolationAvailability,interpolationValidation} from '../web/studio_interpolation.js';
 import {VIDEO_WORKFLOWS} from '../web/studio_composer.js';
+import {submitOwnedGraph} from '../web/studio_owned_jobs.js';
+import {inspectStudioGraph} from '../web/studio_graph_view.js';
 
 const config={source:'source.mp4',sourceFrames:12,sourceWidth:160,sourceHeight:96,
   sequenceFps:24000/1001,startFrame:2,frameCount:8,multiplier:2,multiplyFPS:true};
@@ -34,4 +36,41 @@ const valid={filename:'finished.mp4',type:'output'};
 assert.equal(ui.parseOutput({outputs:{save:{videos:[{filename:'tmp.mp4',type:'temp'},valid]}}},config).file,valid);
 assert.equal(ui.parseOutput({outputs:{save:{videos:[{filename:'original.mov',type:'input'}]}}},config),null);
 assert.ok(VIDEO_WORKFLOWS.some(([id])=>id==='interpolation'));
+
+// A late acknowledgement must keep the settings sent with the prompt, even
+// when Graph View reopens from persisted storage after the user edits them.
+const stored=new Map(), reads=[], opened=[];
+const studio={graph:{available:true,openApiGraph:async payload=>opened.push(payload)},
+  showComfyGraph(){},message(text){throw Error(text);}};
+const owner={mode:'interpolation',studio,api:{clientId:'test',async fetchApi(path){
+  reads.push(path);
+  return {ok:true,json:async()=>({film:{prompt:[0,'film',submitted]}})};
+}}};
+const makeUI=state=>Object.assign(Object.create(InterpolationWorkspace.prototype),{
+  owner,api:owner.api,kind:'interpolation',state,source:{path:'moving.mp4',width:192,height:128,frames:6,fps:24},
+  storage:{setItem:(k,v)=>stored.set(k,v),getItem:k=>stored.get(k)},
+  save(){},render(){},startPolling(){},$(){return {};},
+});
+const original={startFrame:0,frameCount:6,multiplier:2,multiplyFPS:true};
+const shot=makeUI(original), sent=shot.config(), submitted=shot.buildGraph(sent);
+owner.fetch=async(path,body)=>{
+  assert.equal(path,'/prompt');
+  assert.deepEqual(body.prompt,submitted);
+  shot.state={...original,multiplyFPS:false};
+  return {prompt_id:'film'};
+};
+await submitOwnedGraph(shot,submitted,sent,'auto',{zura_interpolation:true},{prepareDelivery:false});
+assert.equal(shot.job.id,'film');
+owner.interpolation=makeUI(shot.state);
+await inspectStudioGraph(owner);
+assert.deepEqual(reads,[],'A changed FPS mode must bypass the old receipt');
+const draft=opened.pop();
+assert.equal(draft.verbatim,false);
+assert.equal(draft.graph.source.inputs.multiply_fps,false);
+owner.interpolation.state=original;
+await inspectStudioGraph(owner);
+assert.deepEqual(reads,['/history/film']);
+const exact=opened.pop();
+assert.equal(exact.verbatim,true);
+assert.deepEqual(exact.graph,submitted);
 console.log('Frame interpolation menu, native FILM wiring, FPS choices and setup gates passed.');

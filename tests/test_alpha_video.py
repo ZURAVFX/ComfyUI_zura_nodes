@@ -23,6 +23,19 @@ alpha = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(alpha)
 
 
+class FrameBufferTests(unittest.TestCase):
+    def test_partial_reads_keep_writable_independent_rgb_buffers(self):
+        # FFmpeg can split a frame across pipe reads. FILM and Face Fix pass
+        # the resulting buffer directly to torch.frombuffer.
+        pipe = io.BytesIO(bytes(range(8)))
+        chunks = types.SimpleNamespace(read=lambda n: pipe.read(min(n, 2)))
+        frame = alpha._read_exact(chunks, 6)
+        self.assertFalse(memoryview(frame).readonly)
+        pixels = torch.frombuffer(frame, dtype=torch.uint8).reshape(1, 2, 3)
+        self.assertEqual(alpha._read_exact(chunks, 6), bytes([6, 7]))
+        self.assertEqual(pixels.tolist(), [[[0, 1, 2], [3, 4, 5]]])
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and FFprobe required")
 class AlphaVideoTests(unittest.TestCase):
     def setUp(self):

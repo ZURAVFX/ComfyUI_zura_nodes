@@ -127,13 +127,14 @@ def _progress(total):
 
 
 def _read_exact(stream, count):
+    """Keep the per-frame buffer writable for torch.frombuffer in video readers."""
     data = bytearray()
     while len(data) < count:
         block = stream.read(count - len(data))
         if not block:
             break
         data.extend(block)
-    return bytes(data)
+    return data
 
 
 def _check_cancelled():
