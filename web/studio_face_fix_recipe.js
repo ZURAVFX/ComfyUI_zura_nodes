@@ -13,13 +13,21 @@ const candidates=(info,node,input)=>{
 const installed=(info,node,input,options)=>Array.isArray(candidates(info,node,input))?candidates(info,node,input).find(name=>typeof name==='string'&&options.some(basename=>name.split(/[\\/]/).at(-1).toLowerCase()===basename.toLowerCase())):null;
 
 export const FACE_FIX_MAX_FRAMES=120;
+// Match the source pixel budget enforced by ZuraInterpolationSource.read_range.
+export function faceFixFrameLimit(width,height){
+  return Math.min(FACE_FIX_MAX_FRAMES,Math.floor(250_000_000/(width*height)));
+}
+
 export function faceFixValidation(c){
   if(!c.source)return 'Add a finished video.';
   if(!c.reference?.file)return 'Add a clear portrait of the face you want to restore.';
   if(!Number.isInteger(c.faceIndex)||c.faceIndex<0||c.faceIndex>7)return 'Choose a face track from 0 to 7.';
+  if(![c.sourceWidth,c.sourceHeight].every(n=>Number.isSafeInteger(n)&&n>=64))return 'Choose a source at least 64 pixels wide and high.';
+  if(!Number.isSafeInteger(c.sourceFrames)||c.sourceFrames<5)return 'Choose a clip with at least 5 frames.';
+  const limit=faceFixFrameLimit(c.sourceWidth,c.sourceHeight);
+  if(limit<5)return 'Choose a lower resolution. Five frames exceed the Face Fix limit at this size.';
   if(!Number.isInteger(c.startFrame)||c.startFrame<0||!Number.isInteger(c.frameCount)||c.frameCount<5||
-      c.frameCount>FACE_FIX_MAX_FRAMES||c.startFrame+c.frameCount>c.sourceFrames)return 'Select 5 to 120 frames from a single shot.';
-  if(c.sourceWidth*c.sourceHeight*c.frameCount>250_000_000)return 'Shorten the selected range for this source resolution.';
+      c.frameCount>limit||c.startFrame+c.frameCount>c.sourceFrames)return `Select 5 to ${limit} frames from a single shot.`;
   return '';
 }
 

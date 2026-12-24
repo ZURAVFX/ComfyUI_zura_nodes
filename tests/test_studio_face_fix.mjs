@@ -8,7 +8,12 @@ assert.ok(VIDEO_WORKFLOWS.some(([id,label])=>id==='face_fix'&&label==='Face Fix'
 assert.match(faceFixValidation({...c,reference:null}),/portrait/);
 assert.match(faceFixValidation({...c,faceIndex:1.5}),/track/);
 assert.match(faceFixValidation({...c,frameCount:13}),/120 frames/);
-assert.match(faceFixValidation({...c,sourceWidth:8000,sourceHeight:8000}),/Shorten/);
+assert.match(faceFixValidation({...c,sourceWidth:8000,sourceHeight:8000}),/lower resolution/);
+assert.match(faceFixValidation({...c,sourceWidth:undefined}),/64 pixels/);
+assert.match(faceFixValidation({...c,sourceFrames:4}),/at least 5 frames/);
+const uhd={...c,sourceWidth:3840,sourceHeight:2160,sourceFrames:120};
+assert.equal(faceFixValidation({...uhd,frameCount:30}),'');
+assert.match(faceFixValidation({...uhd,frameCount:31}),/30 frames/);
 const follow={...c,preserveExpression:true};
 const g=buildFaceFixGraph(follow);
 assert.deepEqual(buildFaceFixGraph(c),buildFaceFixGraph({...c,preserveExpression:false}));

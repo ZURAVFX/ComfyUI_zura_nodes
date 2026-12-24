@@ -79,6 +79,11 @@ export function studioGraphScope(ui,kind){
       c.audioEnabled,c.steps,c.fast,c.twoStage,c.seed,c.random,c.prompt,endpoint(c.first),endpoint(c.last),
       endpoint(c.audio),c.custom_loras,c.wan_high_loras,c.wan_low_loras]));
   }
+  if(['alpha','face_fix','passes','interpolation'].includes(kind)&&typeof ui.config==='function'){
+    // These workspaces expose only render inputs in config(). Keep preview
+    // state out of the key and never persist a second copy of media paths.
+    return kind+':v2:'+fingerprint(JSON.stringify([!!ui.creditMode,ui.config()]));
+  }
   if(kind==='audio'){
     const file=ui.$('file').files?.[0];
     return JSON.stringify([kind,!!ui.cloud,file?.name,file?.size,file?.lastModified,String(ui.graphOverlap??ui.$('overlap')?.value??'')]);

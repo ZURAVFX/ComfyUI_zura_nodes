@@ -1,7 +1,7 @@
 import {AlphaWorkspace} from './studio_alpha.js';
 import {h3QualitySlider,h3Steps} from './studio_h3_quality.js';
 import {attachmentFileURL,removableAttachment,setAttachmentThumbnail} from './studio_composer_patterns.js';
-import {buildFaceFixGraph,faceFixAvailability,faceFixOutput,faceFixValidation,FACE_FIX_MAX_FRAMES} from './studio_face_fix_recipe.js';
+import {buildFaceFixGraph,faceFixAvailability,faceFixOutput,faceFixValidation,faceFixFrameLimit,FACE_FIX_MAX_FRAMES} from './studio_face_fix_recipe.js';
 
 export class FaceFixWorkspace extends AlphaWorkspace {
   // The local saver still writes an MP4 when there was no eligible face.
@@ -70,12 +70,19 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     finally{if(revision===this.revision&&!this.disposed){this.picking=false;this.uploadController=null;this.render();}}
   }
   fullClip(){
-    if(this.source?.frames>FACE_FIX_MAX_FRAMES){this.message('Trim the clip to 120 frames or fewer.');return;}
+    if(!this.source||this.busy())return;
+    const limit=faceFixFrameLimit(this.source.width,this.source.height);
+    if(this.source.frames>limit||this.source.frames<5){
+      this.message(this.validation({...this.config(),startFrame:0,frameCount:this.source.frames}));
+      return;
+    }
     super.fullClip();
   }
   faceOptions(){return {faceIndex:this.state.faceIndex??0,preserveExpression:this.state.preserveExpression===true,steps:h3Steps(this.state.steps)};}
   sourceOptions(){return {...super.sourceOptions(),portrait:this.state.portrait??null,...this.faceOptions()};}
-  initialFrameCount(frames){return Math.min(FACE_FIX_MAX_FRAMES,frames);}
+  initialFrameCount(frames){
+    return Math.min(frames,Math.max(5,faceFixFrameLimit(this.source.width,this.source.height)));
+  }
   config(){return {...super.config(),reference:this.state.portrait??null,...this.faceOptions()};}
   runLabel(){return 'Restoring face';}
   actionLabel(){return 'Fix face';}
@@ -127,9 +134,13 @@ export class FaceFixWorkspace extends AlphaWorkspace {
     this.$('face-track').value=String(config.faceIndex);this.$('face-track').disabled=busy;
     const preserve=this.$('preserve-expression');
     preserve.checked=config.preserveExpression;preserve.disabled=busy;
-    this.$('count').min='5';this.$('count').max=String(Math.min(FACE_FIX_MAX_FRAMES,this.source?.frames||FACE_FIX_MAX_FRAMES));
-    this.$('full-clip').hidden=!this.source||this.source.frames>FACE_FIX_MAX_FRAMES;
-    if(this.source)this.$('selection-range').textContent=`${config.frameCount} frames · ${(config.frameCount/this.fps()).toFixed(2)}s · 120 frames max`;
+    const limit=this.source?faceFixFrameLimit(config.sourceWidth,config.sourceHeight):FACE_FIX_MAX_FRAMES;
+    this.$('count').min='5';
+    this.$('count').max=String(this.source?Math.min(limit,config.sourceFrames-config.startFrame):limit);
+    this.$('start').max=String(Math.max(0,(config.sourceFrames||0)-5));
+    this.$('full-clip').hidden=!this.source||config.sourceFrames>limit||config.sourceFrames<5;
+    if(this.source)this.$('selection-range').textContent=limit<5?'Choose a lower resolution':
+      `${config.frameCount} frames · ${(config.frameCount/this.fps()).toFixed(2)}s · ${limit} frames max`;
     this.$('size').hidden=true;
   }
 }

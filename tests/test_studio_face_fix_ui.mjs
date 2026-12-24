@@ -62,6 +62,26 @@ assert.equal(ui.quality.disabled,true);
 ui.submitting=false;ui.render();assert.equal(preserve.disabled,false);
 assert.equal(ui.quality.disabled,false);
 assert.equal(ui.$('generate').disabled,false);
+// Exercise the decoded-frame budget with metadata only, without allocating UHD frames.
+for(const [width,height,limit] of [[1920,1080,120],[3840,2160,30],[2160,3840,30],[4096,2160,28],[7680,4320,7]]){
+  ui.setSource({...info,width,height,frames:120});
+  assert.equal(ui.config().frameCount,limit,width+' x '+height);
+  assert.equal(ui.$('count').max,String(limit));
+  assert.equal(ui.$('full-clip').hidden,limit<120);
+  assert.ok(ui.$('selection-range').textContent.includes(limit+' frames max'));
+  assert.equal(ui.$('generate').disabled,false);
+  assert.equal(ui.buildGraph(ui.config()).source.inputs.frame_count,limit);
+  ui.fullClip();
+  assert.equal(ui.config().frameCount,limit,'Full clip must respect the same pixel budget');
+}
+ui.setSource({...info,width:3840,height:2160,frames:60});
+ui.setTrim({start:0,duration:31/24});
+assert.equal(ui.$('generate').disabled,true);
+assert.match(ui.$('status').textContent,/30 frames/);
+ui.setTrim({start:50/24,duration:10/24});
+assert.equal(ui.$('count').max,'10');
+assert.equal(ui.$('generate').disabled,false);
+ui.setSource(info);
 ui.setTrim({start:1,duration:1});
 assert.deepEqual([ui.config().startFrame,ui.config().frameCount],[24,24]);
 ui.$('face-track').value='4';ui.$('face-track').onchange({target:ui.$('face-track')});
