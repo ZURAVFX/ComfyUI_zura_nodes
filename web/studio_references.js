@@ -17,6 +17,7 @@ import {LTXLoras} from './studio_ltx_loras.js';
 import {StudioModelDownloads} from './studio_model_download.js';
 import {AttachmentPreview,setAttachmentVideoThumbnail,waitForAttachmentPlayback} from './studio_composer_patterns.js';
 
+import {MAGI_LOCAL,localMagiReady,localMagiGraph,localMagiSelected,localReferenceConfig,renderLocalReference,magiSetup} from './studio_magi_local.js';
 const KEY='zura-reference-video-v1';
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const view=(api,file,type='input')=>api.apiURL('/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type}));
@@ -45,7 +46,11 @@ export class ReferenceVideoWorkspace {
       <div class="zf-viewer"><div id="zr-empty"><h3>Build a video from references</h3><p>Add images, motion clips or audio, then describe how to use them.</p></div><div id="zr-image-slot" hidden></div><video id="zr-result" controls playsinline hidden></video><div id="zr-progress" hidden><strong id="zr-progress-title">Queued</strong><button id="zr-cancel" type="button">Cancel run</button><button id="zr-recover" type="button" hidden>Retry recovery</button><button id="zr-receipt" type="button" hidden>Clear tracking</button><progress id="zr-bar" max="100" aria-label="Video generation progress"></progress><span id="zr-progress-detail"></span></div><p id="zr-message" role="status" hidden></p></div>
       <form class="zf-composer zc-prompt-card"><div class="zc-composer-attachments zr-attachments" id="zr-attachments"><div id="zr-assets" class="zr-assets"></div>${Object.entries(KINDS).map(([kind,type])=>`<button type="button" class="zc-attachment" data-add="${kind}">${icons[type==='audio'?'audio':type]}<span>Add ${kind}</span></button><input id="zr-${kind}" type="file" accept="${type}/*" multiple hidden/>`).join('')}</div>
       <label for="zr-prompt" class="zc-sr-only">Describe your video</label><textarea id="zr-prompt" maxlength="12000" required placeholder="Describe the scene. Use tags such as <Picture 1> and <Video 1> to name your references…"></textarea>
-      <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><div class="zc-tool-group" role="group" aria-label="Model and workflow"><label class="zc-tool zc-model-control" hidden><select id="zr-cloud-profile" aria-label="Shared Cloud H3 preset"><option value="quality">Ref2VA · 20 steps</option><option value="turbo">Ref2VA Turbo · 8 steps</option></select>${icons.chevron}</label><label class="zc-tool zc-model-control zf-model">${icons.model}<span class="zc-sr-only">H3 reference model</span><select id="zr-model" aria-label="H3 reference model"><option value="ref2va">MiniMax H3</option><option value="viggle">H3 · Viggle</option></select>${icons.chevron}</label></div><div class="zc-tool-group" role="group" aria-label="Video size and length">
+      <div class="zc-prompt-bottom"><div class="zc-prompt-tools"><div class="zc-tool-group" role="group" aria-label="Model and workflow"><label class="zc-tool zc-model-control" hidden><select id="zr-cloud-profile" aria-label="Shared Cloud H3 preset"><option value="quality">Ref2VA · 20 steps</option><option value="turbo">Ref2VA Turbo · 8 steps</option></select>${icons.chevron}</label><label class="zc-tool zc-model-control zf-model">${icons.model}<span class="zc-sr-only">Reference model</span><select id="zr-model" aria-label="Reference model"><option value="ref2va">MiniMax H3</option><option value="viggle">H3 · Viggle</option><option value="magi2_local">MAGI-2 · Local</option></select>${icons.chevron}</label></div><div class="zc-tool-group" role="group" aria-label="Video size and length">
+      <details class="zc-tool-popup" id="zr-magi-settings" hidden><summary><span id="zr-magi-summary">1080p · 25 fps</span>${icons.chevron}</summary><div class="zc-tool-panel"><strong>MAGI-2 · Local · 8 steps fixed</strong>
+      <label>Format<select id="zr-magi-aspect"><option>Auto</option><option>Portrait</option><option>Landscape</option></select></label>
+      <label>Seconds<input id="zr-magi-duration" type="number" min="2" max="15" step="0.04" value="10"/></label>
+      <p>Video guides set the aspect ratio and length. Set the video window in Advanced settings. Silent SDR output. <a href="https://huggingface.co/sand-ai/MAGI-2/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licence terms</a></p></div></details>
       <details class="zc-tool-popup"><summary aria-label="Output resolution">${icons.size}<span id="zr-size-label"></span>${icons.chevron}</summary><div class="zc-tool-panel zc-resolution-panel"><div class="zc-resolution-header"><strong>Output resolution</strong></div><label class="zf-presets">Size<select id="zr-size-preset"><option value="source_size">Source size</option><option value="source">Match source ratio</option>${FRAME_SIZE_PRESETS.map(p=>`<option value="${p.id}" ${p.id==='landscape'?'selected':''}>${p.label}</option>`).join('')}<option value="custom">Custom dimensions</option></select></label><label class="zf-presets" id="zr-megapixels-setting">Megapixels<select id="zr-megapixels">${FRAME_MEGAPIXELS.map(n=>`<option value="${n}" ${n===1?'selected':''}>${n} MP</option>`).join('')}</select></label><div class="zf-dimensions" id="zr-custom-size"><label>Width (px)<input id="zr-width" type="number" min="256" max="4096" step="32" value="1344"/></label><label>Height (px)<input id="zr-height" type="number" min="256" max="4096" step="32" value="768"/></label></div><p id="zr-size-hint" class="zc-resolution-hint" aria-live="polite"></p></div></details>
       <label class="zc-tool zc-model-control">${icons.clock}<span class="zc-sr-only">Clip length</span><select id="zr-length" aria-label="Clip length">${lengths.map(n=>`<option value="${n}" ${n===CAP.defaultFrames?'selected':''}>${(n/CAP.fps).toFixed(2)}s</option>`).join('')}</select>${icons.chevron}</label>
       </div><div class="zc-tool-group zr-guidance-tools" role="group" aria-label="Reference guidance" hidden><label id="zr-first-frame-control" class="zc-tool zc-model-control" hidden>${icons.image}<span class="zc-sr-only">First frame</span><select id="zr-first-frame" aria-label="First frame" aria-describedby="zr-note"><option value="">Start: Reference only</option></select>${icons.chevron}</label>
@@ -57,7 +62,7 @@ export class ReferenceVideoWorkspace {
     this.$('progress').classList.add('zs-progress-row');
     this.modelDownloads=new StudioModelDownloads(this.$('model-downloads'),(path,body)=>this.fetch('/zura/studio'+path,body),()=>this.loadModels());
     this.modelPicker=this.modelDownloads.attachPicker?.(this.$('model'),{
-      resolveOption:val=>({key:val,steps:val==='viggle'?Number(this.$('steps').value):this.h3Steps,readyOverride:val===this.$('model').value?this.availability?.ready:undefined})
+      resolveOption:val=>val===MAGI_LOCAL?{key:MAGI_LOCAL,readyOverride:localMagiReady(this.modelInfo)}:({key:val,steps:val==='viggle'?Number(this.$('steps').value):this.h3Steps,readyOverride:val===this.$('model').value?this.availability?.ready:undefined})
     });
     this.loras=new LTXLoras(this.page.querySelector('.zc-prompt-tools'),(path,body)=>this.fetch(path,body),()=>this.busy(),()=> 'h3',true);
     this.loras.setValue(draft.custom_loras);this.loras.onchange=()=>{this.save();this.render();};
@@ -74,6 +79,10 @@ export class ReferenceVideoWorkspace {
     },this.page.ownerDocument);
     this.qualityPopup=h3QualityPopup(this.h3Quality);
     this.$('model').closest('label').after(this.qualityPopup);
+    for(const id of ['magi-duration','magi-aspect']){
+      if(draft[id]!=null)this.$(id).value=draft[id];
+      this.$(id).onchange=()=>{this.save();this.render();};
+    }
     this.$('random').checked=draft.random!==false;
     this.$('first-frame').onchange=()=>{this.firstFrame=this.$('first-frame').value;this.save();this.render();this.$('result').pause();this.$('result').hidden=true;this.preview();};
     this.$('audio-direction').onchange=()=>{this.audioDriver=this.$('audio-direction').value;this.save();this.render();};
@@ -159,14 +168,15 @@ export class ReferenceVideoWorkspace {
     const steps=model==='viggle'?Number(this.$('steps').value):this.h3Steps;
     const speedup=model==='viggle'||steps===40?'quality':'turbo';
     const cloud=this.sharedMode?{engine:'h3',model:'ref2va',speedup:this.$('cloud-profile').value,steps:this.$('cloud-profile').value==='quality'?20:8}:{};
-    return {sizePreset:preset,images:this.assets.images.map(a=>({...a})),videos:this.assets.videos.map(a=>({...a})),audios:this.assets.audios.map(a=>({...a})),audioDriver:this.audioDriver,firstFrame:this.firstFrame,model,speedup,refImageSize:this.$('ref-size').value,prompt:this.$('prompt').value,width:Number(this.$('width').value),height:Number(this.$('height').value),...size,frames:Number(this.$('length').value),steps,seed:Number(this.$('seed').value),random:this.$('random').checked,custom_loras:this.loras.value(),...cloud};}
-  build(c=this.config()){return buildReferenceVideoGraph(c,this.modelInfo);}
+    const config={sizePreset:preset,images:this.assets.images.map(a=>({...a})),videos:this.assets.videos.map(a=>({...a})),audios:this.assets.audios.map(a=>({...a})),audioDriver:this.audioDriver,firstFrame:this.firstFrame,model,speedup,refImageSize:this.$('ref-size').value,prompt:this.$('prompt').value,width:Number(this.$('width').value),height:Number(this.$('height').value),...size,frames:Number(this.$('length').value),steps,seed:Number(this.$('seed').value),random:this.$('random').checked,custom_loras:this.loras.value(),...cloud};
+    return localMagiSelected(this)?localReferenceConfig(this,config):config;}
+  build(c=this.config()){return c.engine===MAGI_LOCAL?localMagiGraph(c):buildReferenceVideoGraph(c,this.modelInfo);}
   save(){
     const viggleSteps=Number(this.$('steps').value);
     const draft={h3Steps:this.h3Steps,viggleSteps,steps:this.$('model').value==='viggle'?viggleSteps:this.h3Steps,
       audioDriver:this.audioDriver,firstFrame:this.firstFrame,custom_loras:this.loras.value()};
     for(const id of ['model','prompt','width','height','length','seed','size-preset','megapixels','ref-size'])draft[id]=this.$(id).value;
-    draft.random=this.$('random').checked;
+    draft['magi-duration']=this.$('magi-duration').value;draft['magi-aspect']=this.$('magi-aspect').value;draft.random=this.$('random').checked;
     try{
       this.storage.setItem(KEY,JSON.stringify({assets:this.assets,draft,job:this.job,pendingSubmission:this.pendingSubmission,items:this.items}));
       return true;
@@ -181,12 +191,16 @@ export class ReferenceVideoWorkspace {
       !!config.images.length,!!config.videos.length,!!config.audios.length,config.videos.some(video=>video.audioFile)]);
     if(this.modelInfo===this.lastModelInfo&&key===this.availabilityKey)return;
     this.lastModelInfo=this.modelInfo;this.availabilityKey=key;
+    if(config.engine===MAGI_LOCAL){
+      this.availability={ready:localMagiReady(this.modelInfo),missing:[magiSetup]};
+      this.modelDownloads?.setMissingContext(MAGI_LOCAL,[], 'MAGI-2 · Local');return;
+    }
     if(this.modelInfo)this.availability=referenceVideoAvailability(this.modelInfo,config);
     this.modelDownloads?.setMissingContext(config.model==='viggle'?'viggle':'h3_reference',this.availability?.missing,undefined,{steps:config.steps});
   }
   async loadModels(){if(this.loading)return;this.loading=true;this.modelError='';this.render();try{this.modelInfo=await this.fetch('/object_info');this.selectAvailability();}catch(e){this.modelError='Could not check installed models. Refresh generation settings.';this.message(e.message);}finally{this.loading=false;this.render();}}
   close(){this.sharedDialog?.close('cancel');FrameVideoWorkspace.prototype.close.call(this);}
-  open(){this.closed=false;if(this.sharedMode&&!this.busy())void this.checkSharedConnection();this.modelDownloads?.resume();attachWorkspaceSamplePreview(this);if(!this.sharedMode&&!this.availability)this.loadModels();if(this.job||this.pendingSubmission)this.startPolling();}
+  open(){this.closed=false;if(this.sharedMode&&!this.busy())void this.checkSharedConnection();this.modelDownloads?.resume();attachWorkspaceSamplePreview(this);if(!this.sharedMode&&!this.modelInfo)this.loadModels();if(this.job||this.pendingSubmission)this.startPolling();}
   async uploadFiles(files,requiredKind){
     if(this.busy()||!files.length)return;const counts=Object.fromEntries(Object.keys(KINDS).map(k=>[k,this.assets[k].length]));
     const classified=files.map(file=>({file,kind:mediaKind(file)}));
@@ -203,7 +217,7 @@ export class ReferenceVideoWorkspace {
         const asset=await response.json();
         if(!response.ok)throw new Error(asset.error||'Upload failed. Completed references are kept; retry the remaining files.');
         const path=video?asset.file.split('/'):null,filename=video?path.pop():asset.name,subfolder=video?path.join('/'):asset.subfolder||'';
-        const videoMetadata=video?{...asset,sourceDuration:asset.duration,duration:initialVideoWindow(asset.duration)}:{};
+        const videoMetadata=video?{...asset,sourceDuration:asset.duration,duration:localMagiSelected(this)?Math.min(15,asset.duration):initialVideoWindow(asset.duration)}:{};
         this.assets[kind].push({...videoMetadata,file:[subfolder,filename].filter(Boolean).join('/'),filename,subfolder,name:file.name});
         this.save();
       }
@@ -215,7 +229,7 @@ export class ReferenceVideoWorkspace {
   render(){
     const busy=this.busy(),c=this.config(),audioSources=referenceAudioSources(c);
     if(!this.sharedMode)this.selectAvailability(c);
-    let error='';try{validateReferenceVideoConfig(c,{shared:this.sharedMode});}catch(e){error=e.message;}
+    let error='';try{if(c.engine!==MAGI_LOCAL)validateReferenceVideoConfig(c,{shared:this.sharedMode});}catch(e){error=e.message;}
     this.loras.setBusy(busy);
     this.$('first-frame-control').hidden=!c.images.length;
     this.page.querySelector('.zr-guidance-tools').hidden=!c.images.length&&!audioSources.length;
@@ -272,7 +286,7 @@ export class ReferenceVideoWorkspace {
         });
       }
     }
-    const timingKey=JSON.stringify([this.assets.videos.map(video=>video.file),this.assets.audios.map(audio=>audio.file),audioSources.map(source=>source.tag),!!selectedAudio,busy]);
+    const timingKey=JSON.stringify([c.engine,this.assets.videos.map(video=>video.file),this.assets.audios.map(audio=>audio.file),audioSources.map(source=>source.tag),!!selectedAudio,busy]);
     if(timingKey!==this.timingKey){
       this.timingKey=timingKey;
       const sections=['videos','audios'].flatMap(kind=>this.assets[kind].map((asset,i)=>{
@@ -282,7 +296,7 @@ export class ReferenceVideoWorkspace {
         return `<div class="zr-timing"><strong>${escape(name)}${source}</strong>${video?`<label>Start (seconds)<input type="number" min="0" step="0.1" data-ref-field="start" data-kind="${kind}" data-index="${i}"/></label>`:''}<label>${video?'Use':'Reference context'} (seconds)<input type="number" min="${video?2:0.5}" max="${video?15:10}" step="${video?'any':'0.1'}" data-ref-field="duration" data-kind="${kind}" data-index="${i}"/></label></div>`;
       }));
       if(selectedAudio)sections.push('<p>Follow Audio uses the vocal from the selected start for the output clip length. Reference context only limits its separate sound reference.</p>');
-      if(this.assets.videos.length)sections.push('<p>Video references use the first 3 seconds by default. Choose a window of 2–15 seconds. It ends at the end of the source clip. Add a separate audio reference to use a soundtrack.</p>');
+      if(c.engine===MAGI_LOCAL)sections.push('<p>The selected guide window sets the output length. Use 2–15 seconds.</p>');else if(this.assets.videos.length)sections.push('<p>Video references use the first 3 seconds by default. Choose a window of 2–15 seconds. It ends at the end of the source clip. Add a separate audio reference to use a soundtrack.</p>');
       this.$('ref-timing').innerHTML=sections.join('');
     }
     for(const field of this.$('ref-timing').querySelectorAll('[data-ref-field]')){
@@ -292,18 +306,28 @@ export class ReferenceVideoWorkspace {
       if(this.page.ownerDocument.activeElement!==field&&field.value!==String(value))field.value=String(value);
     }
     renderSharedReferences(this,c,busy);
+    renderLocalReference(this,c,busy);
     this.h3Quality.hidden=this.sharedMode||c.model!=='ref2va';
     this.qualityPopup.sync(c.steps,this.h3Quality.hidden);
     this.h3Quality.disabled=busy||!!this.reviewing;
     if(!this.h3Quality.hidden)this.h3Quality.value=c.steps;
     this.$('steps').closest('label').hidden=this.sharedMode||c.model!=='viggle';
   }
-  async generate(){if(this.$('size-preset').value==='custom'&&['width','height'].some(k=>this.$(k).commitDimension?.()===false)){this.message('Enter a whole number for width and height.');return;}if(this.sharedMode)return submitSharedFrames(this);if(this.busy()||this.reviewing)return;this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message('');this.render();try{if(!this.availability?.ready)throw new Error('Install the required H3 reference models and refresh.');const config=this.config();if(config.random)config.seed=crypto.getRandomValues(new Uint32Array(1))[0];const graph=await this.loras.patch(this.build(config),config.custom_loras),previewMethod=await nativePreviewMethod(this.api,'h3');await submitOwnedGraph(this,graph,config,previewMethod,{zura_reference_video:true});}catch(e){this.message(e.message);}finally{if(this.submitAttempt===attempt){this.submitting=false;this.submitAttempt=null;this.render();}}}
+  async generate(){if(!localMagiSelected(this)&&this.$('size-preset').value==='custom'&&['width','height'].some(k=>this.$(k).commitDimension?.()===false)){this.message('Enter a whole number for width and height.');return;}if(this.sharedMode)return submitSharedFrames(this);if(this.busy()||this.reviewing)return;this.submitting=true;const attempt={};this.submitAttempt=attempt;this.message('');this.render();try{if(localMagiSelected(this)){
+      if(!localMagiReady(this.modelInfo))throw Error(magiSetup);
+      const c=this.config();
+      if(c.random)c.seed=crypto.getRandomValues(new Uint32Array(1))[0];
+      if(this.studio.aeSession||['input','output'].some(k=>this.owner.outputSettings?.delivery?.[k]==='hdr'))throw Error('Open local MAGI-2 in standalone SDR ComfyUI.');
+      await submitOwnedGraph(this,this.build(c),c,'none',{zura_reference_video:true},{prepareDelivery:false});
+      return;
+    }
+    if(!this.availability?.ready)throw new Error('Install the required H3 reference models and refresh.');const config=this.config();if(config.random)config.seed=crypto.getRandomValues(new Uint32Array(1))[0];const graph=await this.loras.patch(this.build(config),config.custom_loras),previewMethod=await nativePreviewMethod(this.api,'h3');await submitOwnedGraph(this,graph,config,previewMethod,{zura_reference_video:true});}catch(e){this.message(e.message);}finally{if(this.submitAttempt===attempt){this.submitting=false;this.submitAttempt=null;this.render();}}}
   async graph(){
     if(this.sharedMode){
       const {graph}=sharedReferencePlan(this.job?.config||this.config());
       return openStudioGraph(this.studio,graph,'Reference video · Shared Cloud source','reference_video',{exact:true});
     }
+    if(localMagiSelected(this))return openStudioGraph(this.studio,this.build(),'MAGI-2 · Local · 8 fixed','reference_video',{exact:true});
     const config=this.config();await openStudioGraph(this.studio,await this.loras.patch(this.build(config),config.custom_loras||[]),'Reference video · Current settings','reference_video');}
 }
 

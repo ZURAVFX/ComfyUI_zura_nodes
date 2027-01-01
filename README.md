@@ -2,6 +2,8 @@
 
 Video, image and audio tools with a guided **Zura Studio** interface and editable native ComfyUI graphs.
 
+**MAGI-2 licence** · The [MAGI Model Community License](https://huggingface.co/sand-ai/MAGI-2/blob/main/LICENSE) applies to the optional MAGI-2 model, including its use restrictions, Annex 1, Section III on commercial use and Section V.2 on model training. Commercial use, including internal evaluation or training at a for-profit organisation, requires prior written authorisation from Sand AI. See [MAGI-2 setup and terms](MAGI2_LOCAL.md).
+
 **Cloud preview on this branch** adds a Local / Cloud choice across Studio. In **Video > Add, remove & replace**, choose Add or Replace and select **Cloud > Runway Aleph 2** for up to five timed edits, or **LTX Shot Edit** for up to ten. [Compare routes, models and limits](docs/STUDIO_CLOUD_ROUTES.md) before rendering with Comfy Credits.
 
 [Zura Nodes product page](https://zuravfx.com/products/zura-nodes/)
@@ -60,9 +62,9 @@ Use your own ComfyUI host and port if they differ.
 
 ## Current release
 
-The current public GitHub release is **[Zura Studio 1.8.3](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.8.3)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
+The current public GitHub release is **[Zura Studio 1.9.0](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/tag/v1.9.0)**. Use the [latest release](https://github.com/ZURAVFX/ComfyUI_zura_nodes/releases/latest) for the most recent notes and downloads, or follow the [installation guide](INSTALL_STUDIO.md).
 
-**1.8.3** keeps Graph View in sync with edited video settings, fits Face Fix trims to the source resolution and removes a frame buffer warning.
+**1.9.0** adds local MAGI-2 for Windows x64 with NVIDIA CUDA. Choose **MAGI-2 · Local** in **Reference to Video** or **Viewport to Render**. Use **Install** beside the model to download the missing files and prepare the runtime. Both modes use eight fixed steps and the MAGI-2 refiner for silent 1080p video at 25 fps.
 
 **1.8.2** strengthens local media, stored project and generated-image download boundaries. The native workflows and model choices are unchanged.
 

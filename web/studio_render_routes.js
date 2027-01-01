@@ -131,6 +131,10 @@ export function studioRenderRoute(creative) {
   const {route,detail}=rows[id], {studio,director}=creative;
   const describe=(label,text=detail)=>({id,label,detail:text});
   const page=creative.mode==='references'?creative.referencesVideo:creative[creative.mode];
+  if(creative.mode==='references'&&page?.$?.('model')?.value==='magi2_local'&&!page.sharedMode||
+      creative.mode==='video'&&studio?.config?.workflow_mode==='viewport'&&studio.config.engine==='magi2_local')
+    return describe('MAGI-2 · Local','8 fixed steps · 1080p with MAGI-2 refiner · 25 fps · Silent. Commercial use needs a written Sand AI licence.');
+
   const plate=creative.mode==='paintout'?creative.plate:null;
   const remove=plate?.action==='remove'&&!plate.legacyH3Remove?.()?creative.paintout?.sharedPlate:null;
   if(creative.mode==='passes'&&page?.creditMode&&page.sharedPass)return describe('Shared Cloud');

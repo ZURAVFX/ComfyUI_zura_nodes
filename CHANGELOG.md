@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.9.0 | Local MAGI-2
+
+Choose **MAGI-2 · Local** in **Reference to Video** or **Viewport to Render**. Use **Install** beside the model to download the missing files and prepare the runtime. Both modes use eight fixed steps and the MAGI-2 refiner for silent 1080p video at 25 fps.
+
+**MAGI-2 licence** · The [MAGI Model Community License](https://huggingface.co/sand-ai/MAGI-2/blob/main/LICENSE) applies to the optional MAGI-2 model, including its use restrictions, Annex 1, Section III on commercial use and Section V.2 on model training. Commercial use, including internal evaluation or training at a for-profit organisation, requires prior written authorisation from Sand AI. See [MAGI-2 setup and terms](MAGI2_LOCAL.md).
+
 ## 1.8.3 | Graph View and video trims
 
 - Graph View now opens your edited settings in Face Fix, Extract alpha, Extract passes and Frame interpolation. Restore the original settings to inspect the submitted graph again.

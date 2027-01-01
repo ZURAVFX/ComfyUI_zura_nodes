@@ -8,7 +8,7 @@ const setupIncomplete='Setup is incomplete. Check the selected workflow’s addi
 // Model packages are allowlisted by the backend. Fetching the list never starts a download.
 const h3Variants=['openjutsu_h3','h3_head','h3_reference_core','h3_first_last','h3_plate_fill','h3_ripple','h3_ripple_fill'];
 const h3Package=(id,steps)=>Number(steps)===40&&h3Variants.includes(id)?id+'_full':id;
-const PACKAGE_IDS=['h3_head','h3_ripple_fill',...h3Variants.map(id=>id+'_full'),'switchx_face_refine','ltx_paint_vfx','panorama_hdri','ltx25_camera','panorama_geometry','openjutsu_h3','sam31','h3_reference_core','h3_extend_turbo','h3_extend_quality','wan_animate_2','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_int8_vae','h3_control','h3_crossview','h3_first_last','h3_ripple','h3_plate_fill','ltx_ripple','ltx_alpha','relayvsr_x2','relayvsr_x2_bf16','seedvr2_7b_x2','ltx25_latent_x2','ltx25_tiled_x2','ltx25_hdr_refine_x2','ltx25_core','ltx25_full_vae','ltx25_refine','ltx25_sdr_hdr','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_ingredients','ltx25_day_to_night','ltx25_water_simulation','ltx25_colorization','ltx25_restore','ltx25_deblur','ltx25_decompression','ltx25_pixel_x2','ltx25_slow_motion','ltx25_cinemagraph','ltx25_distillation','ltx25_temporal_x2','ltx25_outpaint','ltx25_in_outpaint','ltx_control','flux2_klein_start','flux2_klein_9b','flux2_klein_9b_bf16','flux3_klein','flux3_klein_bf16','zimage_turbo','qwen2511','qwen21','flux2_dev','ph3_image_edit'];
+const PACKAGE_IDS=['magi2_local','h3_head','h3_ripple_fill',...h3Variants.map(id=>id+'_full'),'switchx_face_refine','ltx_paint_vfx','panorama_hdri','ltx25_camera','panorama_geometry','openjutsu_h3','sam31','h3_reference_core','h3_extend_turbo','h3_extend_quality','wan_animate_2','wan21_relight','wan22_animate_core','wan22_pose','wan22_style','wan22_first_last','h3_birefnet','h3_head_acceleration','h3_head_adapters','h3_taomate','h3_int8_vae','h3_control','h3_crossview','h3_first_last','h3_ripple','h3_plate_fill','ltx_ripple','ltx_alpha','relayvsr_x2','relayvsr_x2_bf16','seedvr2_7b_x2','ltx25_latent_x2','ltx25_tiled_x2','ltx25_hdr_refine_x2','ltx25_core','ltx25_full_vae','ltx25_refine','ltx25_sdr_hdr','ltx25_text_encoder','ltx25_text_int8','ltx25_clean_plate','ltx25_ingredients','ltx25_day_to_night','ltx25_water_simulation','ltx25_colorization','ltx25_restore','ltx25_deblur','ltx25_decompression','ltx25_pixel_x2','ltx25_slow_motion','ltx25_cinemagraph','ltx25_distillation','ltx25_temporal_x2','ltx25_outpaint','ltx25_in_outpaint','ltx_control','flux2_klein_start','flux2_klein_9b','flux2_klein_9b_bf16','flux3_klein','flux3_klein_bf16','zimage_turbo','qwen2511','qwen21','flux2_dev','ph3_image_edit'];
 const ROUTE_NAMES={panorama:'Change camera angle',openjutsu:'OpenJutsu character replacement',wan2:'Wan Animate 2',wan:'Wan 2.2 character replacement',wan21_relight:'Wan 2.1 relight',h3_camera:'H3 camera angle',h3_head_swap:'H3 head swap',h3_viewport:'H3 viewport to final',h3:'MiniMax H3',local:'LTX 2.5',local_scene:'LTX 2.5 whole scene',h3_first_last:'H3 first & last frame',ltx_first_last:'LTX first & last frame',wan_first_last:'Wan first & last frame',h3_reference:'H3 reference video',ltx_outpaint_hdr_long:'LTX long HDR frame extension',ltx_outpaint_hdr:'LTX HDR frame extension',ltx_outpaint_expand:'LTX frame extension',ltx_outpaint_black:'LTX black-area fill',ltx_outpaint_long:'LTX long frame extension',paintout_targeted:'Targeted paintout',paintout_full:'Full-scene clean plate',hdr_sdr:'SDR to HDR',hdr_native:'HDR to HDR',ltx_hdr_endpoints:'LTX native HDR first and last frame'};
 
 const MANUAL_SOURCES={
@@ -25,6 +25,7 @@ const leafKey=file=>String(file?.filename||file||'').replaceAll('\\','/').split(
 const downloadSvg='<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m-3-3 3 3 3-3M3 13h10"/></svg>';
 
 export const MODEL_OPTION_PACKAGES={
+  magi2_local:['magi2_local'],
   local:['ltx25_core','ltx25_text_int8'],
   local_scene:['ltx25_core','ltx25_text_int8'],
   local_viewport:['ltx25_core','ltx25_text_int8','ltx_control'],
@@ -158,6 +159,12 @@ export class StudioModelDownloads {
   }
   applyMissingContext(){
     if(!this.missingContext){this.setContext(null);return;}
+    if(this.missingContext.route==='magi2_local'){
+      const pack=this.packages.find(p=>p.id==='magi2_local');
+      this.setContext({route:'magi2_local',files:(pack?.files||[]).map(f=>({...f,ready:f.installed&&!f.incomplete})),
+        missingNodes:[],label:'MAGI-2 · Local'},true);
+      return;
+    }
     const {route,missing,label,steps}=this.missingContext,files=[],missingNodes=[];
     for(const name of missing){
       if(typeof name!=='string')continue;
@@ -348,7 +355,7 @@ export class StudioModelDownloads {
       for(const file of pack.files||[]){
         const key=fileKey(file),leaf=leafKey(file);
         // A fallback package may share a VAE or checkpoint with unrelated recipes.
-        if(!ids.includes(pack.id)&&statusMap.get(leaf)!==false)continue;
+        if(!ids.includes(pack.id)&&(pack.id==='magi2_local'||statusMap.get(leaf)!==false))continue;
         const alreadyReady=optionKey==='h3_director_local'&&leaf===directorVaeName
           ? file.installed===true&&!file.incomplete&&!!file.director_vae?.sha256
           : file.installed===true||statusMap.get(leaf)===true;
@@ -445,7 +452,7 @@ export class StudioModelDownloads {
     for(const file of pack.files){if(file.director_vae){this.files.append(this.el('p','Installed: '+file.director_vae.label+' · '+gb(file.director_vae.size_bytes)));continue;}const p=this.el('p',`${file.installed?'Installed':file.incomplete?'Existing file differs; check its version before moving it':'Needed'} · ${file.filename} · ${gb(file.size_bytes)}`);p.className='gs-note';const actions=this.browserActions(pack,file);if(actions)p.append(actions);this.files.append(p);}
     this.files.append(this.el('p','Review each source’s terms and access requirements before downloading:'));
     if(pack.license_url)this.files.append(this.link('Review licence',pack.license_url),document.createElement('br'));
-    for(const repo of [...new Set(pack.files.map(file=>file.repo))]){const link=this.el('a',repo);link.href=`https://huggingface.co/${repo}`;link.target='_blank';link.rel='noopener noreferrer';this.files.append(link,document.createElement('br'));}
+    for(const repo of [...new Set(pack.files.map(file=>file.repo).filter(Boolean))]){const link=this.el('a',repo);link.href=`https://huggingface.co/${repo}`;link.target='_blank';link.rel='noopener noreferrer';this.files.append(link,document.createElement('br'));}
     const blocked=pack.files.some(file=>file.incomplete);const button=this.el('button',this.job||this.starting?'Download in progress':blocked?'Check existing files':pack.remaining_bytes?'Download missing files':'Files installed');button.type='button';button.disabled=!!this.job||this.starting||this.uncertain||blocked||!pack.remaining_bytes;button.onclick=()=>this.start(pack.id);this.actions.append(button);
   }
   async start(id){

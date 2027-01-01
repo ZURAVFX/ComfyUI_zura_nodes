@@ -1,0 +1,275 @@
+{
+  "nodes.py": {
+    "changes": [
+      {
+        "line": 1598,
+        "remove": 0,
+        "insert": [
+          "        # ZURA_LOCAL: matching the refiner's training ratio avoids offset contours.\n",
+          "        if size in (stage.EIGHT_FAST, stage.FAST_1080, \"1080p standard (1920 x 1088)\") and (samples[\"width\"],samples[\"height\"]) in ((384,672),(672,384)):\n",
+          "            from .backend.small_start import enlarge_picture\n",
+          "            from .backend.pipeline import free_memory\n",
+          "            import os\n",
+          "            if os.environ.get(\"MAGI2_SAVE_BASE\") == \"1\":\n",
+          "                from .backend.saved_clip import save\n",
+          "                print(\"[MAGI2-Refiner] Base comparison clip:\", save(samples), flush=True)\n",
+          "            path = resolve_asset(\"vae\", \"Wan2.2_VAE.pth\")\n",
+          "            free_memory(device)\n",
+          "            started = time.perf_counter()\n",
+          "            th, tw = (56,32) if samples[\"height\"] > samples[\"width\"] else (32,56)\n",
+          "            clips = samples.get(\"video_lats\") or [samples[\"video_lat\"]]\n",
+          "            enlarged = []\n",
+          "            for clip in clips:\n",
+          "                mm.throw_exception_if_processing_interrupted()\n",
+          "                enlarged.append(enlarge_picture(clip.to(device), th, tw, path).cpu())\n",
+          "            samples = {**samples, \"video_lat\": enlarged[0], \"video_lats\": enlarged,\n",
+          "                       \"width\":tw*16, \"height\":th*16}\n",
+          "            print(f\"[MAGI2-Refiner] Prepared {tw*16}x{th*16} input in {time.perf_counter()-started:.1f}s\", flush=True)\n"
+        ]
+      },
+      {
+        "line": 1619,
+        "remove": 0,
+        "insert": [
+          "            # ZURA_LOCAL: the optional new size enables whole-clip block processing.\n"
+        ]
+      },
+      {
+        "line": 1630,
+        "remove": 0,
+        "insert": [
+          "                fast_1080=(size in (stage.FAST_1080,stage.EIGHT_FAST)),\n",
+          "                fused=(size==stage.EIGHT_FAST),\n"
+        ]
+      }
+    ],
+    "sha256": "d17c973791338101a87dba2916ef1065c43483910cad5d574976af1759400718"
+  },
+  "backend/pipeline.py": {
+    "changes": [
+      {
+        "line": 2236,
+        "remove": 0,
+        "insert": [
+          "    if samples.get(\"eight_fused\",False) and device.type==\"cuda\" and hasattr(turbo,\"decoder\") and Path(video_decoder_path).is_dir():\n",
+          "        # EIGHT_FAST only. All other presets retain the normal TurboVAED path.\n",
+          "        from .fast_turbo import enable\n",
+          "        turbo = enable(turbo)\n",
+          "        print(\"[MAGI2] Using fused TurboVAED\",flush=True)\n"
+        ]
+      }
+    ],
+    "sha256": "c1a19d7749950c2bf8d0a6cfaad2347f45e412671323e7803b04a02f1fec7a63"
+  },
+  "backend/refiner.py": {
+    "changes": [
+      {
+        "line": 37,
+        "remove": 0,
+        "insert": [
+          "# ZURA_LOCAL: additional opt-in delivery sizes. Never change the native defaults.\n",
+          "FAST_1080 = \"1080p CUDA (1920 x 1088)\"\n",
+          "EIGHT_FAST = \"1080p CUDA Plus (1920 x 1088)\"\n"
+        ]
+      },
+      {
+        "line": 38,
+        "remove": 0,
+        "insert": [
+          "    EIGHT_FAST: (1920,1088),\n",
+          "    FAST_1080: (1920,1088),\n",
+          "    \"1080p standard (1920 x 1088)\": (1920,1088),\n"
+        ]
+      },
+      {
+        "line": 157,
+        "remove": 0,
+        "insert": [
+          "    fused = False\n",
+          "\n"
+        ]
+      },
+      {
+        "line": 179,
+        "remove": 2,
+        "insert": [
+          "            for s in range(span.start, span.stop, 32768):\n",
+          "                e = min(s + 32768, span.stop)\n"
+        ]
+      },
+      {
+        "line": 187,
+        "remove": 1,
+        "insert": [
+          "        def rows(at, kind, keys, values, near=None):\n"
+        ]
+      },
+      {
+        "line": 195,
+        "remove": 3,
+        "insert": [
+          "            if near is not None:\n",
+          "                from .fast_windows import attend\n",
+          "                y = attend(q, keys, values, near, 128, 64, 8, 2)\n",
+          "            else:\n",
+          "                q = q.view(batch, many, KEY_HEADS, 4, DIM).transpose(1, 2).reshape(batch, KEY_HEADS, many * 4, DIM)\n",
+          "                y = F.scaled_dot_product_attention(q, keys, values)\n",
+          "                y = y.view(batch, KEY_HEADS, many, 4, DIM).transpose(1, 2).reshape(-1, HEADS, DIM)\n"
+        ]
+      },
+      {
+        "line": 204,
+        "remove": 0,
+        "insert": [
+          "            if self.fused:\n",
+          "                # Gather K and V inside attention, so the query block sets the memory budget.\n",
+          "                step = max(1, 4096 // q_at.shape[1])\n"
+        ]
+      },
+      {
+        "line": 207,
+        "remove": 1,
+        "insert": [
+          "                if self.fused:\n",
+          "                    rows(q_at[s:s+step], VIDEO, k, v, near)\n",
+          "                else:\n",
+          "                    rows(q_at[s:s + step], VIDEO, k[near].transpose(1, 2), v[near].transpose(1, 2))\n"
+        ]
+      },
+      {
+        "line": 216,
+        "remove": 3,
+        "insert": [
+          "            for s in range(start, stop, 8192):\n",
+          "                e = min(s + 8192, stop)\n",
+          "                h = F.linear(self.norm(\"mlp.pre_norm\", x[s:e], kind).bfloat16(), up)\n",
+          "                if self.fused and h.numel() % 2048 == 0:\n",
+          "                    from .fast_windows import activate\n",
+          "                    x[s:e] += F.linear(activate(h),down).to(x.dtype)\n",
+          "                    del h\n",
+          "                    continue\n",
+          "                h = h.float()\n"
+        ]
+      },
+      {
+        "line": 687,
+        "remove": 1,
+        "insert": [
+          "def predict(latent, text, ends: dict, layer, budget: int = 1 << 18, tick=None, dtype=None, fused=False):\n"
+        ]
+      },
+      {
+        "line": 712,
+        "remove": 1,
+        "insert": [
+          "        block = Layer(layer(i), i)\n",
+          "        block.fused = fused\n",
+          "        x = block(x, video, cos, sin, blocks, budget)\n",
+          "        del block\n"
+        ]
+      },
+      {
+        "line": 859,
+        "remove": 0,
+        "insert": [
+          "    fast_1080=False,\n",
+          "    fused=False,\n"
+        ]
+      },
+      {
+        "line": 877,
+        "remove": 0,
+        "insert": [
+          "        # Use the bundled flat-block predictor. Work on the complete video,\n",
+          "        # including the final partial time block. Keep KV on the card and use\n",
+          "        # bfloat16 residual storage for full-length clips on 16 GiB boards.\n",
+          "        # The normal streaming path remains available for low memory and tiles.\n",
+          "        if fast_1080 and dev.type == \"cuda\" and not max_frames and not picture_parts:\n",
+          "            count = t*h*w\n",
+          "            full = count*(WIDTH*4 + KEY_HEADS*DIM*4) + 7_000_000_000\n",
+          "            compact = count*(WIDTH*2 + KEY_HEADS*DIM*4) + 6_000_000_000\n",
+          "            room = min(avail_vram, torch.cuda.mem_get_info(dev)[0] + torch.cuda.memory_reserved(dev) - torch.cuda.memory_allocated(dev))\n",
+          "            if compact < room:\n",
+          "                storage = torch.float32 if full < room else torch.bfloat16\n",
+          "                def tell(i):\n",
+          "                    if progress: progress(i+1, LAYERS)\n",
+          "                    elif tick: tick(i)\n",
+          "                if say: say(f\"[MAGI2-Refiner] Zura CUDA {count} tokens, state {storage}, fused={fused}\")\n",
+          "                try:\n",
+          "                    pred = predict(x.to(dev), words.to(dev), ends, get, budget=131072, tick=tell, dtype=storage, fused=fused)\n",
+          "                    acc = x - pred.cpu()\n",
+          "                    del pred\n",
+          "                    if not acc.isfinite().all(): raise ValueError(\"Nonfinite CUDA refinement\")\n",
+          "                    out.append(acc.reshape(*clip.shape[:-4], *acc.shape[1:]).float().cpu())\n",
+          "                    continue\n",
+          "                except torch.cuda.OutOfMemoryError:\n",
+          "                    if say: say(\"[MAGI2-Refiner] CUDA path out of memory, retrying with standard tiling\")\n",
+          "                torch.cuda.empty_cache()\n"
+        ]
+      },
+      {
+        "line": 929,
+        "remove": 0,
+        "insert": [
+          "        \"eight_fused\": bool(fused),\n"
+        ]
+      }
+    ],
+    "sha256": "6386ab427032156846692aff1821e258ba69257e5bb5832c07830cae9af5afb5"
+  },
+  "backend/qwen_w4a8.py": {
+    "changes": [
+      {
+        "line": 401,
+        "remove": 8,
+        "insert": [
+          "        if has_visual and self.device.type == \"cuda\" and not torch.backends.cuda.is_flash_attention_available():\n",
+          "            # Windows builds without flash SDPA may materialise a quadratic\n",
+          "            # matrix for GQA. Use the same groups with explicit repeated KV.\n",
+          "            # Keep the shared mask builder and other model instances untouched.\n",
+          "            import copy\n",
+          "            from transformers import AttentionInterface\n",
+          "            from transformers.integrations.sdpa_attention import repeat_kv\n",
+          "            def windows_sdpa(module, query, key, value, attention_mask, dropout=0.0, scaling=None, **kwargs):\n",
+          "                groups = query.shape[1] // key.shape[1]\n",
+          "                key, value = repeat_kv(key, groups), repeat_kv(value, groups)\n",
+          "                causal = attention_mask is None and query.shape[2] > 1 and module.is_causal\n",
+          "                out = torch.nn.functional.scaled_dot_product_attention(\n",
+          "                    query, key, value, attn_mask=attention_mask, dropout_p=dropout, scale=scaling, is_causal=causal)\n",
+          "                return out.transpose(1, 2).contiguous(), None\n",
+          "            AttentionInterface.register(\"magi2_windows_sdpa\", windows_sdpa)\n",
+          "            for layer in self.model.language_model.layers:\n",
+          "                if hasattr(layer, \"self_attn\"):\n",
+          "                    attn = layer.self_attn\n",
+          "                    attn.config = copy.copy(attn.config)\n",
+          "                    attn.config._attn_implementation = \"magi2_windows_sdpa\"\n",
+          "\n",
+          "        if has_visual:\n",
+          "            # Only decoder layer 61 is consumed. Retaining all 65 hidden\n",
+          "            # states for a video prompt can exceed a 16 GiB card by itself.\n",
+          "            keep = []\n",
+          "            def capture(mod, args, output):\n",
+          "                keep.append(output[0, prompt_start:].to(device=\"cpu\", dtype=torch.bfloat16))\n",
+          "            hook = self.model.language_model.layers[self.feature_layer].register_forward_hook(capture)\n",
+          "            print(f\"[MAGI2] Encoding {embeds.shape[1]} tokens with a single retained text feature\", flush=True)\n",
+          "            try:\n",
+          "                self.model(inputs_embeds=embeds, position_ids=positions, attention_mask=inputs[\"attention_mask\"],\n",
+          "                           use_cache=False, output_hidden_states=False)\n",
+          "            finally:\n",
+          "                hook.remove()\n",
+          "            feature, = keep\n",
+          "        else:\n",
+          "            result = self.model(\n",
+          "                inputs_embeds=embeds,\n",
+          "                position_ids=positions,\n",
+          "                attention_mask=inputs[\"attention_mask\"],\n",
+          "                use_cache=False,\n",
+          "                output_hidden_states=True,\n",
+          "            )\n",
+          "            feature = result.hidden_states[-3][0, prompt_start:].to(device=\"cpu\", dtype=torch.bfloat16)\n"
+        ]
+      }
+    ],
+    "sha256": "b44e4e67847bc4780ef37f1daa2dfe25c39ac471dee41560305c7c40019689b7"
+  }
+}

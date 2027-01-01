@@ -70,7 +70,7 @@ NODE_DISPLAY_NAME_MAPPINGS.update(QWEN_DESIGN_NAMES)
 
 WEB_DIRECTORY = "./web"
 PACKAGE_ROOT = Path(__file__).resolve().parent
-__version__ = "1.8.3"
+__version__ = "1.9.0"
 
 
 def _register_routes():
@@ -330,6 +330,9 @@ from .artist_studio.partner_media import PARTNER_NODES
 from .artist_studio.plate_guide_file import ZuraPlateGuideFile
 NODE_CLASS_MAPPINGS["ZuraPlateGuideFile"] = ZuraPlateGuideFile
 NODE_CLASS_MAPPINGS.update(PARTNER_NODES)
+from .artist_studio.magi2_local import ZuraMagi2Local
+NODE_CLASS_MAPPINGS["ZuraMagi2Local"] = ZuraMagi2Local
+NODE_DISPLAY_NAME_MAPPINGS["ZuraMagi2Local"] = "Zura Studio · MAGI-2 Local (8 fixed)"
 NODE_CLASS_MAPPINGS.update(ZuraVideoCreditSource=ZuraVideoCreditSource, ZuraVideoCreditAlphaOutput=ZuraVideoCreditAlphaOutput,
                            ZuraVideoCreditUpscaleOutput=ZuraVideoCreditUpscaleOutput)
 if getattr(PromptServer, "instance", None) is not None:

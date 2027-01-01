@@ -508,6 +508,13 @@ CATALOG["switchx_face_refine"] = dict(name="SwitchX · face refinement", gated=F
                      232_589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4")])
 
 
+# The portable component participates in the normal catalogue and job lifecycle.
+if __package__:
+    from .. import magi2_runtime as magi_runtime
+else:
+    import magi2_runtime as magi_runtime
+CATALOG[magi_runtime.ID] = magi_runtime.recipe()
+
 # Existing installations can use either exact published Flux VAE layout.
 # Keep the selected pack's download URL, size and digest unchanged.
 from functools import lru_cache
@@ -606,13 +613,16 @@ def inspect(model_id, locations, filenames=None):
     recipe = CATALOG[model_id]
     files = []
     for item in recipe['files']:
+        if item.get('portable'):
+            files.append(magi_runtime.runtime_status(item))
+            continue
         relative = Path(*item['filename'].replace('\\', '/').split('/'))
         roots = locations.get(item['folder'], [])
         if not roots:
             raise ValueError("ComfyUI has no configured model folder for " + item['folder'])
         candidates = [Path(root) / relative for root in roots
                       if (Path(root) / relative).is_file()]
-        if not candidates and filenames:
+        if not candidates and filenames and item['folder'] != 'magi2':
             leaf = item['filename'].replace('\\', '/').rsplit('/', 1)[-1]
             candidates = [Path(root) / name for name in filenames.get(item['folder'], ())
                           if name.replace('\\', '/').rsplit('/', 1)[-1] == leaf
@@ -730,6 +740,11 @@ class DownloadManager:
             if not isinstance(file_keys, list) or not file_keys or any(not isinstance(key, str) or key not in unique for key in file_keys):
                 raise ValueError('Choose files from the selected model packages.')
             unique = {key: unique[key] for key in dict.fromkeys(file_keys)}
+        if magi_runtime.ID in ids:
+            # Always complete a runtime alongside weights, including a file-level retry.
+            for component in inspect(magi_runtime.ID,self.locations)['files']:
+                if not component['installed']:
+                    unique[(component['folder']+'/'+component['filename']).lower()] = component
         recipe = {'files': list(unique.values()), 'remaining_bytes': sum(item['size_bytes'] for item in unique.values() if not item['installed'])}
         incomplete = next((item for item in recipe['files'] if item['incomplete']), None)
         if incomplete:
@@ -758,6 +773,11 @@ class DownloadManager:
                         token = get_token()
                     except (ImportError, OSError):
                         token = None
+            stop = self._jobs[job_id]['cancel']
+            needed = [f for f in recipe['files'] if f['folder']=='magi2' and not f['installed']]
+            if needed:
+                magi_runtime.preflight(self.locations['magi2'][0],
+                    sum(f['size_bytes'] for f in needed if not f.get('portable')))
             for item in recipe['files']:
                 if item['installed']:
                     continue
@@ -767,6 +787,18 @@ class DownloadManager:
                         job['phase'] = 'cancelled'
                         return
                     job.update(phase='downloading', current_file=item['filename'])
+                if item.get('portable'):
+                    offset = self._jobs[job_id]['done_bytes']
+                    def report(label, count):
+                        with self._lock:
+                            self._jobs[job_id].update(current_file=label, done_bytes=offset+count)
+                    try:
+                        magi_runtime.provision(stop, report)
+                    except magi_runtime.Cancelled:
+                        with self._lock:
+                            self._jobs[job_id].update(phase='cancelled')
+                        return
+                    continue
                 destination = Path(item['destination'])
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 _check_publish_supported(destination.parent, job_id)
@@ -840,6 +872,9 @@ def folder_locations(folder_paths, folders):
     locations = {}
     base = _default_models_root(folder_paths)
     for folder in folders:
+        if folder=='magi2':
+            locations[folder]=[str(magi_runtime.model_root(base))]
+            continue
         try:
             roots = folder_paths.get_folder_paths(folder)
         except KeyError:
@@ -872,6 +907,8 @@ def register(routes, response):
                 manager.filenames[folder] = []
 
     def import_item(model_id, filename):
+        if model_id == magi_runtime.ID and filename == magi_runtime.RUNTIME:
+            raise ValueError('Use Install to prepare the portable runtime.')
         if model_id not in CATALOG or not any(item['filename'] == filename for item in CATALOG[model_id]['files']):
             raise ValueError('Choose a model file from the package list.')
         refresh_locations()

@@ -1,0 +1,246 @@
+{
+  "1": {
+    "class_type": "MAGI2LoadModel",
+    "inputs": {
+      "model": "qtip_15_mix_sharded",
+      "ram_gb": 23,
+      "vram_preset": "Manual",
+      "vram_cache_gb": 0.0,
+      "experts_per_batch": 128,
+      "token_chunk": 4096,
+      "prefetch": true,
+      "fast_grouped_mm": true,
+      "direct_io": true,
+      "model_path_override": "",
+      "progressive_experts_dir": "Auto",
+      "progressive_bpw": "Auto",
+      "keep_in_ram": false,
+      "entropack_compute": "BF16 (Exact)"
+    }
+  },
+  "2": {
+    "class_type": "MAGI2W4A8TextEncode",
+    "inputs": {
+      "text_encoder": "auto",
+      "prompt": "",
+      "tokenizer_dir": "",
+      "references": [
+        "25",
+        0
+      ]
+    }
+  },
+  "3": {
+    "class_type": "MAGI2EmptyLatent",
+    "inputs": {
+      "width": 384,
+      "height": 672,
+      "seconds": 10,
+      "fps": 12.5,
+      "batch_size": 1,
+      "vae_name": "auto"
+    }
+  },
+  "4": {
+    "class_type": "MAGI2Sampler",
+    "inputs": {
+      "model": [
+        "8",
+        0
+      ],
+      "positive": [
+        "2",
+        0
+      ],
+      "latent_image": [
+        "3",
+        0
+      ],
+      "seed": 42,
+      "steps": 8,
+      "sampler_name": "euler",
+      "scheduler": "magi2_shifted",
+      "speed_mode": "Exact",
+      "live_metrics": true,
+      "top_k": 8,
+      "video_shift": 7.0,
+      "audio_shift": 3.0,
+      "attention_backend": "Spark",
+      "spark_keep_percent": 30,
+      "spark_warmup": "Kitchen Attention",
+      "preview_step": 0,
+      "save_resume_checkpoint": false,
+      "ref_latents": [
+        "22",
+        0
+      ],
+      "grow": "Off",
+      "show_simulations": false
+    }
+  },
+  "5": {
+    "class_type": "MAGI2Decode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "video_decoder": "auto",
+      "audio_decoder": "auto",
+      "tile_size": 576,
+      "audio_stats_override": "",
+      "clip_index": 0
+    }
+  },
+  "6": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "11",
+        0
+      ],
+      "fps": [
+        "5",
+        2
+      ]
+    }
+  },
+  "7": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "6",
+        0
+      ],
+      "filename_prefix": "MAGI2",
+      "format": "mp4",
+      "codec": "auto"
+    }
+  },
+  "20": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "21": {
+    "class_type": "MAGI2W4A8ReferenceMedia",
+    "inputs": {
+      "image": [
+        "20",
+        0
+      ],
+      "image_path": "",
+      "video_path": "",
+      "audio_path": "",
+      "include_video_audio": false,
+      "video": [
+        "30",
+        0
+      ]
+    }
+  },
+  "22": {
+    "class_type": "MAGI2W4A8EncodeReferences",
+    "inputs": {
+      "references": [
+        "25",
+        0
+      ],
+      "vae": "Wan2.2_VAE.pth",
+      "audio_decoder": "ear_vae",
+      "audio_stats_override": ""
+    }
+  },
+  "23": {
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": ""
+    }
+  },
+  "24": {
+    "class_type": "EmptyAudio",
+    "inputs": {
+      "duration": 10,
+      "sample_rate": 44100,
+      "channels": 1
+    }
+  },
+  "25": {
+    "class_type": "MAGI2W4A8ReferenceMedia",
+    "inputs": {
+      "prev_refs": [
+        "21",
+        0
+      ],
+      "audio": [
+        "24",
+        0
+      ],
+      "include_video_audio": false,
+      "image_path": "",
+      "audio_path": "",
+      "video_path": ""
+    }
+  },
+  "10": {
+    "class_type": "MAGI2Refiner",
+    "inputs": {
+      "samples": [
+        "4",
+        0
+      ],
+      "positive": [
+        "2",
+        0
+      ],
+      "refiner": "magi2_refiner/magi2_refiner_int8_convrot.safetensors",
+      "one_step_lora": "magi2_refiner_distill_1step_lora.safetensors",
+      "size": "1080p CUDA Plus (1920 x 1088)",
+      "seed": 42,
+      "noise": 220,
+      "text": "Plain prompt",
+      "enabled": true,
+      "seconds_at_once": 0.0,
+      "picture_parts": 0
+    }
+  },
+  "11": {
+    "class_type": "ImageCrop",
+    "inputs": {
+      "image": [
+        "5",
+        0
+      ],
+      "width": 1080,
+      "height": 1920,
+      "x": 4,
+      "y": 0
+    }
+  },
+  "8": {
+    "class_type": "MAGI2W4A8LoadLoRA",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "lora": "magi2_dmd2_v3_4-6step_WIP_g0042.safetensors",
+      "strength": 1.0,
+      "lora_path_override": "",
+      "skip_layers": "auto",
+      "first_step": 1,
+      "last_step": 0
+    }
+  },
+  "30": {
+    "class_type": "MAGI2LocalViewport",
+    "inputs": {
+      "video": [
+        "23",
+        0
+      ],
+      "guide_size": "224 x 400"
+    }
+  }
+}

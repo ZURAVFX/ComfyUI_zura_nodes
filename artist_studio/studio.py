@@ -20,6 +20,7 @@ from PIL import Image
 import folder_paths
 
 from .availability import require_verified_setup, head_swap_setup, camera_setup
+from . import magi2_local
 from .viewport_camera import uses_footage as ltx_viewport_camera
 
 HERE = Path(__file__).parent
@@ -40,6 +41,7 @@ STAGES = {
     "wan_speech": "07B_Wan_Speech_Performance",
     "wan_cleanup": "07C_Wan_Memory_HandOff",
 }
+STAGES["magi2_local"] = "MAGI-2 Local"
 STAGES.update({"ltx25_" + phase: "LTX 2.5 " + phase for phase in
                ("text", "motion", "stage1", "upscale", "refine", "decode", "cleanup")})
 DEFAULTS = {"engine": "local", "background": "keep", "scope": "person", "prompt": "", "image_prompt": "",
@@ -159,7 +161,7 @@ def clean_config(value):
     if c['opening_api_quality'] not in ('auto', 'low', 'medium', 'high', 'xhigh', 'max'):
         raise ValueError("Choose a supported OpenAI image quality.")
     opening_limits = raster_limits(c['opening_model'])
-    for key, options in [("engine", ("local", "h3", "wan", "wan2", "seedance")), ("background", ("keep", "restyle")),
+    for key, options in [("engine", ("local", "h3", "wan", "wan2", "seedance", "magi2_local")), ("background", ("keep", "restyle")),
                          ("quality", ("fast", "detailed")),
                          ("ltx_output", ("sdr", "hlg_video", "hlg_and_exr", "acescg_exr")),
                          ("exr_storage", ("half", "float32")),
@@ -215,6 +217,10 @@ def clean_config(value):
     c["preserve_identity"] = bool(c["preserve_identity"]) and c["workflow_mode"] == "relight"
     if c["preserve_people"] and (c["engine"] != "h3" or c["workflow_mode"] != "motion"):
         raise ValueError("Keep original people currently supports H3 scene transformation only.")
+    if c["engine"] == "magi2_local":
+        if c["workflow_mode"] != "viewport":
+            raise ValueError("Local MAGI-2 requires Viewport to Render.")
+        c.update(resolution=1920, delivery_mode="native", edit_area="scene", h3_character_method="control")
     c["viewport_render"] = c["workflow_mode"] == "viewport"
     c["h3_viewport_direct"] = bool(c["h3_viewport_direct"])
     if not c["viewport_render"] or c["engine"] != "h3":
@@ -906,6 +912,8 @@ def apply_opening_loras(project, graph, *, camera=False):
 
 
 def build_graph(project, stage, use_cache=True, run_id=None):
+    if stage == "magi2_local":
+        return magi2_local.viewport_graph(project, check_asset)
     graph = _build_native_graph(project, stage, use_cache=use_cache, run_id=run_id)
     contract = project.get('config', {}).get('ae_frame_contract')
     intermediate_h3=(stage=='h3' and project.get('config',{}).get('delivery_mode')=='enhanced1080')
@@ -1468,6 +1476,9 @@ def editable_graph(project, stage="auto"):
     """Export a snapshot without queuing, spending credits or changing approvals."""
     p = copy.deepcopy(project)
     p["config"] = clean_config(p["config"])
+    if p["config"].get("engine") == "magi2_local":
+        require_verified_setup(p["config"], stage)
+        return build_graph(p, "magi2_local"), "magi2_local"
     if h3_viewport_direct(p) and stage in ("auto", "animate", "h3"):
         return build_graph(p, "h3"), "h3"
     if ltx_viewport_camera(p["config"]):
@@ -2329,6 +2340,10 @@ class Studio:
                              if a.get("type") == "output" and a.get("subfolder", "").replace("\\", "/") == "genj/final"
                              and a.get("filename", "").startswith("studio_" + p["id"] + "_openjutsu")
                              and a["filename"].endswith((".mov",".mp4")))
+            elif stage == "magi2_local":
+                video = next(a for a in outputs.get("save", {}).get("images", [])
+                             if a.get("type") == "output" and a.get("subfolder") == "genj/final"
+                             and re.fullmatch(r"MAGI2_[0-9a-f]{32}\.mp4", a.get("filename","")))
             elif action.get("h3_viewport_native_export"):
                 videos = [a for a in outputs.get("h3_export", {}).get("images", [])
                           if a.get("type") == "output" and a.get("filename", "").endswith(".mov")]
@@ -2388,6 +2403,8 @@ class Studio:
                 actual = inspect_video(path, expected_fps=24)
                 item.update(label="LTX 2.5 · Viewport camera", output_raster=actual,
                             duration=actual["frames"] / actual["fps"])
+            if stage == "magi2_local":
+                item.update(label="MAGI-2 · Local · 8 steps fixed", resolution=1920, delivery_mode="native")
             append_result_once(p, item)
             if stage == "draft":
                 text = "\n".join(s for value in outputs.values() for s in value.get("text", []))
@@ -2504,6 +2521,10 @@ class Studio:
 
     async def action(self, p, stage, body):
         self.collect(p)
+        if p["config"].get("engine") == "magi2_local":
+            require_verified_setup(p["config"], stage)
+            magi2_local.runtime()
+            stage = "magi2_local"
         approve_opening = stage == "animate"
         # Existing H3 relight projects use Wan 2.1 for their next action.
         # Never alter the graph of an action already running.
@@ -3106,7 +3127,7 @@ def register():
             "missing_openjutsu_nodes": openjutsu["missing_nodes"],
             "h3_attention_backends": h3_attention_capabilities(nodes.NODE_CLASS_MAPPINGS),
             "wan_speech": wan_speech_readiness(),
-            "engine_ready": {"openjutsu": openjutsu["ready"], "design": design["ready"], "h3_camera": camera["ready"], "wan2": wan2["ready"], "local": all(models[key] for key in masked_keys) and not missing_ltx_nodes,
+            "engine_ready": {"magi2_local": magi2_local.ready(), "openjutsu": openjutsu["ready"], "design": design["ready"], "h3_camera": camera["ready"], "wan2": wan2["ready"], "local": all(models[key] for key in masked_keys) and not missing_ltx_nodes,
                              "local_scene": all(models[key] for key in scene_keys) and all(detectors.values()) and not missing_ltx_scene_nodes,
                              "local_viewport": ltx_viewport["ready"],
                              "h3": all(h3_models.values()) and not missing_h3_nodes,

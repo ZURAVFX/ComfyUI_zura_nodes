@@ -141,6 +141,7 @@ export class VideoComposer {
     this.videoModelPicker=studio.modelDownloads?.attachPicker?.(model.querySelector('#zc-video-model'),{
       resolveOption:val=>{
         const ms=studio.modelStatus;
+        if(val==='magi2_local')return {key:val,readyOverride:ms?.engine_ready?.magi2_local===true};
         if(val==='seedance')return {key:'seedance',provider:true,readyOverride:true};
         if(val==='relight-ltx')return {key:'ltx_ripple'};
         if(val==='relight-h3')return {key:'h3_ripple',steps:this.ripple?.state?.h3Steps};
@@ -358,7 +359,7 @@ export class VideoComposer {
     this.syncTarget((s.directH3Viewport?.()||ltxViewport)&&s.host?.kind==='comfy'&&!s.aeSession,cloud,working);
     const select=this.root.querySelector('#zc-video-model'),radios=Array.from(this.root.querySelectorAll('input[name="gs-engine"]')).filter(r=>!r.closest('label').hidden);
     const key=radios.map(r=>r.value+':'+r.disabled).join('|')+':'+s.config.workflow_mode;
-    if(select.dataset.choices!==key){select.replaceChildren();for(const radio of radios){const option=document.createElement('option');option.value=radio.value;option.textContent={local:'LTX 2.5',h3:'MiniMax H3',wan:'Wan 2.2',wan2:'Wan Animate 2',wan21:'Wan 2.1',seedance:'Seedance'}[radio.value];option.disabled=radio.disabled;select.append(option);}if(s.config.workflow_mode==='relight')for(const [value,label]of [['relight-ltx','LTX 2.5'],['relight-h3','MiniMax H3']]){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.dataset.choices=key;}
+    if(select.dataset.choices!==key){select.replaceChildren();for(const radio of radios){const option=document.createElement('option');option.value=radio.value;option.textContent={local:'LTX 2.5',h3:'MiniMax H3',magi2_local:'MAGI-2 · Local',wan:'Wan 2.2',wan2:'Wan Animate 2',wan21:'Wan 2.1',seedance:'Seedance'}[radio.value];option.disabled=radio.disabled;select.append(option);}if(s.config.workflow_mode==='relight')for(const [value,label]of [['relight-ltx','LTX 2.5'],['relight-h3','MiniMax H3']]){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.dataset.choices=key;}
     select.value=s.config.workflow_mode==='relight'&&s.config.relight_engine==='wan21'?'wan21':s.config.engine;select.disabled=working||!!this.workspace.relightSwitchPending;
     // Choosing a video engine can return the shot to its starting-image step.
     // Keep that engine selector mounted so the artist can always switch back.
@@ -452,6 +453,19 @@ export class VideoComposer {
       }
     }
     this.length.querySelector('summary').setAttribute('aria-label','Clip length: '+this.root.querySelector('#zc-tool-length').textContent);
+    if(s.magiViewport?.()){
+      this.audio.hidden=true;
+      this.resolution.hidden=true;
+      this.settings.hidden=false;
+      footageButton.parentElement.hidden=!footage;
+      lengthLabel.textContent=(s.config.length_mode==='original'?'Full clip':s.config.duration+'s')+' · 25 fps';
+      lengthLabel.title='1080p · 8 steps fixed · MAGI-2 refiner · Silent';
+      if(!footage)this.attachment('source',source,source?'Viewport video':'Add viewport video');
+      this.root.querySelector('#zc-attach-frame').parentElement.hidden=false;
+      this.root.querySelector('#zc-attach-refs').parentElement.hidden=false;
+      this.addReference.hidden=!s.references.length;
+      this.addReference.disabled=working||s.references.length>=s.appearanceReferenceLimit();
+    }
     this.ltxOutput?.sync(stage);
   }
 }

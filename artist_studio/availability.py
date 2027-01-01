@@ -43,6 +43,11 @@ def relight_setup(config):
 
 
 def verified_setup(config, *, native_hdr_source=False):
+    if config.get("engine") == "magi2_local":
+        return (config.get("workflow_mode") == "viewport" and config.get("edit_area") == "scene"
+                and not native_hdr_source and not any(config.get(k) for k in (
+                    "ae_frame_contract", "custom_loras", "audio_id", "remove_text", "preserve_people",
+                    "h3_head_swap", "refine_lips", "lip_sync", "viewport_footage_id")))
     if config.get("h3_character_method") == "openjutsu":
         return (config.get("engine") == "h3" and config.get("workflow_mode") == "swap"
                 and config.get("scope") == "person" and config.get("mask_method") == "auto"
@@ -85,6 +90,12 @@ def verified_setup(config, *, native_hdr_source=False):
 def require_verified_setup(config, stage=None, *, native_hdr_source=False):
     if not verified_setup(config, native_hdr_source=native_hdr_source):
         raise ValueError(UNAVAILABLE)
+    if config.get("engine") == "magi2_local":
+        if stage not in (None, "auto", "animate", "magi2_local"):
+            raise ValueError("Use the local MAGI-2 viewport action.")
+        return
+    if stage == "magi2_local":
+        raise ValueError("Select MAGI-2 in Viewport to Render.")
     stages = {"auto", "prepare", "approve", "design", "animate", "create_look"}
     if camera_setup(config):
         if stage is not None and stage not in ("auto", "design", "animate", "create_look", "h3"):
