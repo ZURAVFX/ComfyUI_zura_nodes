@@ -14,6 +14,9 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+# Load PyAV before patch.dict restores sys.modules between tests. Reloading
+# its native types can leave frames incompatible with the video reformatter.
+import av
 import numpy as np
 from aiohttp import web
 from PIL import Image
